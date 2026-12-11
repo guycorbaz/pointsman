@@ -72,7 +72,8 @@ Moves no OKR directly; every later epic ships through it.
 ## Notes
 
 - Assumption: the image is published as `gcorbaz/pointsman` on Docker Hub, as Kesh is published as `gcorbaz/kesh`.
-- Assumption: the minimal web page uses the same Rust stack as Kesh (tokio, axum); the architecture spine may revise it before E02.
+- Open question: which Rust stack serves the minimal web page and later the UI? Owner: Winston, in the architecture spine, before story 1 starts.
+- Decision (2026-12-11): the administrator wants the architecture reviewed with Winston before the Rust stack is chosen; story 1 waits on it.
 - Assumption: E01-REQ-04 (image sanity build on pull requests) is derived, not from the PRD nor Kesh; it catches a broken image before a tag.
 - Decision (2026-12-11): story 2 waits on story 1 for the Cargo project, the Dockerfile and the version page.
 - Decision (2026-12-11): the page shows the `Cargo.toml` version; the smoke test compares it with the tag stripped of its suffix, as in Kesh.

@@ -64,4 +64,4 @@ Verify: Open a pull request: every CI check is green; push a commit with a fake 
 ## Notes
 
 - Person step: the administrator turns on branch protection for `main`, requiring the CI checks to pass before merging.
-- Assumption: the stack is Rust with tokio and axum, as in Kesh (epic Notes).
+- Unknown: which Rust stack serves the page; settled by Winston's architecture spine before this story starts (epic Notes).

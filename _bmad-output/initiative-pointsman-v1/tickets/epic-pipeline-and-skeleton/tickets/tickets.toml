@@ -4,6 +4,7 @@
 id = 1
 type = "story"
 title = "Every change is checked in CI"
+unknown = "Which Rust stack does the architecture spine choose for the web page?"
 description = "A pull request on the new Cargo project runs format, lint, build, tests, a secret scan and an image sanity build, and the minimal web page answers from a locally built container, which the release story reuses. The story also records the build, test and lint commands in AGENTS.md, and the administrator protects `main` so failing checks block merging."
 verify = "Open a pull request: every CI check is green; push a commit with a fake token in a file: the secret scan fails; run the image locally: the page shows Pointsman and its version and loads nothing from outside the container; AGENTS.md lists the build, test and lint commands."
 covers = ["E01-REQ-01", "E01-REQ-02", "E01-REQ-03", "E01-REQ-04", "E01-REQ-05", "E01-REQ-13"]
