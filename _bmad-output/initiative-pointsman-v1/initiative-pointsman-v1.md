@@ -129,10 +129,10 @@ Epics of v1, in build order (detail and "saved for this epic" notes in the PRD's
 - Decision (2026-12-11, after the workflow and records reviews): each destination declares its consumer's behaviour (takes the file, keeps it, or unknown); by default Pointsman never deletes a copy without a person's confirmation, and a configuration setting lets the administrator allow deletion where the consumer permits it; a written destination contract states what Pointsman guarantees to any consumer.
 - Decision (2026-12-11): INV-1 is restated as all or nothing for what Pointsman may remove; anything left downstream is reported and tracked, and a partially delivered document records its delivered copies.
 - Decision (2026-12-11): Pointsman is not an archive; legal retention belongs to the archive downstream, and once a copy is taken the consumer's copy and trail are the record of reference (settles OQ-6).
-- Decision (2026-12-11): the default retention of originals becomes 90 days; "routed" means delivered and verified, not accepted.
-- Decision (2026-12-11): a consistent nightly snapshot of `/data` and a written restore procedure move ahead of E07; after a restore, documents not yet routed are held for verification.
-- Decision (2026-12-11): routings before E06 are real copies, not trials; the plan must protect them accordingly.
-- Decision (2026-12-11): trashing a document needs a business-grade safeguard.
+- Decision (2026-12-11): the default retention of originals becomes 90 days; "routed" means delivered and verified, not accepted; a content-free incident opens when a copy to a consumer that takes files is still present after a configured delay.
+- Decision (2026-12-11): a consistent nightly snapshot of `/data` and a written restore procedure move into E02; after a restore, documents not yet routed are held for verification.
+- Decision (2026-12-11): routings before E06 are real copies, not trials; a minimal duplicate guard (a fingerprint already seen holds the document until a person confirms) moves into E02.
+- Decision (2026-12-11): trashing a document is reserved to the administrator role and asks for confirmation.
 - Decision (2026-12-11): per-queue access rights are in v1 (settles OQ-7).
 - Decision (2026-12-11): the median triage time is computed without the person's identity; each routing still records its actor.
 - Decision (2026-12-11): v1 includes a journal export, a journal retention default at least as long as the retention of originals, and security events in E06 (user created, role changed, logins, opening a retained original).
