@@ -72,6 +72,12 @@ A person routes a scanned invoice to Kesh and Paperless with one choice, copies 
 
 ## Notes
 
+- Decision (2026-12-11): zero-byte files are not taken; they carry no information (E02-OQ-7).
+- Decision (2026-12-11): scanners write to their own folders, outside `A_traiter`; intake takes top-level files only and ignores subfolders (E02-OQ-11, E02-REQ-25).
+- Decision (2026-12-11): anyone on the local network may configure Pointsman during the trial period before E06 (E02-OQ-14).
+- Decision (2026-12-11): entries show in configuration order, with move up and move down in the configurator (E02-OQ-15).
+- Decision (2026-12-11): iPad Safari shows the whole PDF in the preview (E02-OQ-3).
+- Waits on the administrator's NAS trial on 2026-12-12 because: whether Paperless ignores `.pointsman-*.part` files and whether the shares accept hard links decides S3 (E02-OQ-2).
 - Decision (2026-12-11): configuration and intake follow the architecture spine: AD-5 and AD-20 (OQ-3), AD-7 (OQ-4); exact keys are settled at E02 refinement.
 - Open question: do Paperless and Kesh ignore `.pointsman-*.part` files in their folders, and does the iPad preview show a whole PDF? Owners per the architecture spine, Open questions; before E02 is refined.
 - Decision (2026-12-11): until E06, the journal records one implicit actor for every routing (AD-14, INV-8).
