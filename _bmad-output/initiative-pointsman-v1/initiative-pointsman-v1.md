@@ -57,10 +57,10 @@ Epics of v1, in build order (detail and "saved for this epic" notes in the PRD's
 | ID | Epic | Done when | Needs |
 | --- | --- | --- | --- |
 | E01 | Pipeline and skeleton | A version tag produces a published image that starts on the NAS from a Docker Compose file and shows its minimal web page | — |
-| E02 | First switch | A scanned invoice reaches Kesh and Paperless from one choice, copies verified | E01 |
+| E02 | First switch | A scanned invoice reaches Kesh and Paperless from one choice, copies verified, with inputs, destinations, queues, entries and routes set in the web configurator | E01 |
 | E03 | Safe routing | A routing undone from the history puts the document back in its queue, and a dropped duplicate is held | E02 |
 | E04 | Dynamic queues | A project created this morning can receive a document this afternoon without a configuration change | E02, E03 |
-| E05 | Configuration | Every route in use today can be created, changed and removed from the web UI, without importing a TOML file | E02, E03, E04 |
+| E05 | Configuration | A route is tried on a queued document without effect, an earlier configuration revision is made active again, and an entry holding documents cannot be removed | E02, E03, E04 |
 | E06 | Users and alerts | A failed route while nobody watches reaches the administrator by email within the OKR-4 band | E03, E05 |
 | E07 | Install for others | An outside person runs Pointsman from the published image and configures three routes, following the documentation alone | E01, E05, E06 |
 
@@ -127,7 +127,7 @@ Epics of v1, in build order (detail and "saved for this epic" notes in the PRD's
 - Decision (2026-12-11): Pointsman enters real use only once users are configurable (end of E06); routings before that are trials, and OKR readings start after E06.
 - Assumption: until E06, the journal records one implicit actor for every routing, since no real use happens before then (INV-8).
 - Open question: are per-user or per-group access rights on paths (inputs, queues, destinations) in v1, and which epic owns them? Owner: administrator, with John; before E06 starts.
-- Decision (2026-12-11): epics build in one linear chain, E01 to E07; departs from the PRD Needs column because E03 to E06 share the queue model, the configuration schema and the UI. Each epic that adds settings extends the editor and its validation.
+- Decision (2026-12-11): epics build in one linear chain, E01 to E07; departs from the PRD Needs column because E03 to E06 share the queue model, the configuration schema and the UI. Each epic that adds settings extends the web configurator and its validation in the same change, from E02 on.
 - Decision (2026-12-11): the PRD Epic map is authoritative on which epic moves which OKR; the OKR table's Owning Children follow it, and the PRD OKR table must catch up.
 - Source conflict: the PRD Epic map says E03 resumes routes after a restart, INV-9 says Pointsman reports them as incomplete; E03 follows INV-9 until the PRD is corrected.
 - Open question: OKR-3 has no baseline ("unknown"); who records the current rate of corrected routings, and when? Owner: administrator; before the first monthly reading.
@@ -137,5 +137,6 @@ Epics of v1, in build order (detail and "saved for this epic" notes in the PRD's
 - Decision (2026-12-11): alert emails and digests carry no detail, only that work is waiting or an error needs handling; resolves the SMTP conflict (CAP-9).
 - Decision (2026-12-11): the v2 agent and OCR (CAP-11) run locally, inside the organization; resolves the hosting conflict.
 - Assumption: "locally, in principle" admits no configured exception to an outside AI service, by INV-13.
+- Decision (2026-12-11): the administrator wants the web configurator from E02 (relayed by Winston, AD-20 amended); E02 configures what it introduces, E03 and E04 add their settings, E05 completes it with dry run, revision history and rollback, and removal rules.
 - Waits on the PRD because: INV-13, INV-14, the decisions above and the configuration model of AD-5 and AD-20 (no configuration volume, no hand-edited file) are not yet in prd-pointsman.md; the architecture spine prevails meanwhile.
 - Decision (2026-12-11): the administrator's household is the first user, but Pointsman must also work in an SME environment; stakes are launch, not personal use, and every epic is judged against both.

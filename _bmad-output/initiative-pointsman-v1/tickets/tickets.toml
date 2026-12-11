@@ -13,7 +13,7 @@ okrs = []
 id = 2
 slug = "epic-first-switch"
 title = "E02: First switch"
-description = "A scanned invoice reaches Kesh and Paperless from one choice in the web UI, copies verified, and the routing is recorded in the journal. It sets the queue model and configuration format that later epics extend."
+description = "A scanned invoice reaches Kesh and Paperless from one choice in the web UI, copies verified, and the routing is recorded in the journal, with inputs, destinations, queues, entries and routes set in the web configurator. It sets the queue model, the configuration format and the configurator that later epics extend."
 covers = ["E02", "CAP-1", "CAP-2", "CAP-5", "CAP-6", "CAP-7"]
 okrs = ["OKR-1"]
 after = [{ epic = 1, needs = "the CI pipeline, the published image and the minimal web page" }]
@@ -40,10 +40,10 @@ after = [{ epic = 2, needs = "the queue model, the triage UI and the configurati
 id = 5
 slug = "epic-configuration"
 title = "E05: Configuration"
-description = "Every route in use today can be created, changed and removed from the web UI, validated and tried on a queued document, without importing a TOML file."
+description = "The web configurator gains a dry run of a route on a queued document, the revision history with rollback, and the rules that keep an entry holding documents from being removed."
 covers = ["E05", "CAP-7"]
 okrs = ["OKR-3", "OKR-5"]
-after = [{ epic = 2, needs = "the configuration format and route execution" }, { epic = 3, needs = "retention and fingerprint settings, which the editor validates" }, { epic = 4, needs = "option lists, to edit routes that use them" }]
+after = [{ epic = 2, needs = "the configuration format and route execution" }, { epic = 3, needs = "the configurator with retention and fingerprint settings" }, { epic = 4, needs = "the configurator with option lists and exclusions" }]
 
 [[epic]]
 id = 6
@@ -52,7 +52,7 @@ title = "E06: Users and alerts"
 description = "Users log in under two roles, two triagers work at once, the UI speaks English and French, and a failed route reaches the administrator by a content-free email within the OKR-4 band."
 covers = ["E06", "CAP-6", "CAP-8", "CAP-9", "CAP-10"]
 okrs = ["OKR-1", "OKR-4", "OKR-5"]
-after = [{ epic = 3, needs = "incidents and the journal of failed and refused routes" }, { epic = 5, needs = "the route editor, which roles gate and the UI translates" }]
+after = [{ epic = 3, needs = "incidents and the journal of failed and refused routes" }, { epic = 5, needs = "the complete configurator, which roles gate" }]
 
 [[epic]]
 id = 7
@@ -61,4 +61,4 @@ title = "E07: Install for others"
 description = "An outside person runs Pointsman from the published image and configures three routes, following the documentation alone."
 covers = ["E07", "CAP-13"]
 okrs = ["OKR-5"]
-after = [{ epic = 1, needs = "the published image and the Docker Compose file" }, { epic = 5, needs = "the route editor, so routes are configured without the file" }, { epic = 6, needs = "login, roles, SMTP and languages, which the install guide documents" }]
+after = [{ epic = 1, needs = "the published image and the Docker Compose file" }, { epic = 5, needs = "the complete configurator, which the install guide documents" }, { epic = 6, needs = "login, roles, SMTP and languages, which the install guide documents" }]

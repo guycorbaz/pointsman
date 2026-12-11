@@ -18,7 +18,7 @@ risk: high
 
 ## Description
 
-Delivers intake from one or more inputs, a queue per input and routes from a configuration imported as TOML on the web UI's configuration page (AD-20), triaged in the web UI with a preview. It sets the queue model, the configuration format and the journal that later epics extend. Derived from the [initiative](../../initiative-pointsman-v1.md) and the [PRD Epic map](../../prd-pointsman/prd-pointsman.md#epic-map).
+Delivers intake from one or more inputs, a queue per input, and a web configurator for the inputs, destinations, queues, entries and routes it introduces, with TOML import and export on the same page (AD-20); documents are triaged in the web UI with a preview. It sets the queue model, the configuration format and the journal that later epics extend. Derived from the [initiative](../../initiative-pointsman-v1.md) and the [PRD Epic map](../../prd-pointsman/prd-pointsman.md#epic-map).
 
 ## Outcome
 
@@ -47,10 +47,14 @@ A person routes a scanned invoice to Kesh and Paperless with one choice, copies 
 - A file still being written in the input is not taken (INV-7).
 - A route to a missing destination is refused before the first copy and the document stays queued (INV-5).
 - Each routing appears in the journal with its actor (INV-8).
+- On an empty database, the web UI opens the configurator; the administrator sets an input, two destinations, a queue, an entry and its route there, without a TOML file.
+- An invalid configuration (loop, missing destination, duplicate name) is refused, from the configurator or an import, with each error and its field or line.
+- A configuration exported as TOML and imported again gives the same configuration.
 
 ## Boundaries
 
-- Non-goal: the configuration editor; until E05 the configuration page imports and exports TOML only (AD-20).
+- Non-goal: dry run, revision history with rollback, and removal rules for entries; E05 owns them.
+- Non-goal: settings of retention, fingerprints, option lists and exclusions; E03 and E04 add them to the configurator.
 - Non-goal: retention, undo and the fingerprint index; E03 owns them.
 - Non-goal: nested queues and option lists; E04 owns them.
 - Non-goal: real use; Pointsman enters real use only after E06.

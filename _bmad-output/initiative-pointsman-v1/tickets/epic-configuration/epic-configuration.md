@@ -18,11 +18,11 @@ risk: high
 
 ## Description
 
-Delivers the route editor in the web UI, validation, and a dry run on a queued document. Derived from the [initiative](../../initiative-pointsman-v1.md) and the [PRD Epic map](../../prd-pointsman/prd-pointsman.md#epic-map).
+Completes the web configurator started in E02: a dry run of a route on a queued document, the history of configuration revisions with rollback, and the removal rules for entries. Derived from the [initiative](../../initiative-pointsman-v1.md) and the [PRD Epic map](../../prd-pointsman/prd-pointsman.md#epic-map).
 
 ## Outcome
 
-The administrator creates, changes and removes routes from the web UI, without importing a TOML file.
+The administrator tries a route before trusting it, and recovers from a wrong configuration by making an earlier revision active again.
 
 ## OKRs
 
@@ -38,15 +38,14 @@ The administrator creates, changes and removes routes from the web UI, without i
 
 ## Done when
 
-- Every route in use today can be created, changed and removed from the web UI, without importing a TOML file.
-- An invalid configuration (loop, missing destination, duplicate name) is refused with the line to fix.
+- An earlier configuration revision is made active again from the web UI, and routings record the revision that ran them.
 - A dry run on a queued document shows what the route would do, without effect.
 - An entry whose queue holds documents cannot be removed, and the history keeps past routings readable.
 
 ## Boundaries
 
-- Non-goal: role-based access to the editor; E06 adds it.
-- Non-goal: settings added by later epics; each later epic extends the editor and its validation.
+- Non-goal: role-based access to the configurator; E06 adds it.
+- Non-goal: creating and changing inputs, destinations, queues, entries and routes; the configurator does it from E02, and each epic adds its own settings.
 
 ## References
 
