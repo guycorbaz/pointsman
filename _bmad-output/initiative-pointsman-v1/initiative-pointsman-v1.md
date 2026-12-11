@@ -126,7 +126,17 @@ Epics of v1, in build order (detail and "saved for this epic" notes in the PRD's
 - Parked: E09, CAP-12 — forward-to mailbox input, and with it the OKR-1 Excellent band (emailed documents included); waits for a v2 initiative.
 - Decision (2026-12-11): Pointsman enters real use only once users are configurable (end of E06); routings before that are trials, and OKR readings start after E06.
 - Decision (2026-12-11): until E06, the journal records one implicit actor for every routing; the architecture spine fixes it (AD-14).
-- Open question: OQ-7 — are per-user or per-group access rights on paths (inputs, queues, destinations) in v1, and which epic owns them? Owner: administrator, with John; before E06 starts.
+- Decision (2026-12-11, after the workflow and records reviews): each destination declares its consumer's behaviour (takes the file, keeps it, or unknown); by default Pointsman never deletes a copy without a person's confirmation, and a configuration setting lets the administrator allow deletion where the consumer permits it; a written destination contract states what Pointsman guarantees to any consumer.
+- Decision (2026-12-11): INV-1 is restated as all or nothing for what Pointsman may remove; anything left downstream is reported and tracked, and a partially delivered document records its delivered copies.
+- Decision (2026-12-11): Pointsman is not an archive; legal retention belongs to the archive downstream, and once a copy is taken the consumer's copy and trail are the record of reference (settles OQ-6).
+- Decision (2026-12-11): the default retention of originals becomes 90 days; "routed" means delivered and verified, not accepted.
+- Decision (2026-12-11): a consistent nightly snapshot of `/data` and a written restore procedure move ahead of E07; after a restore, documents not yet routed are held for verification.
+- Decision (2026-12-11): routings before E06 are real copies, not trials; the plan must protect them accordingly.
+- Decision (2026-12-11): trashing a document needs a business-grade safeguard.
+- Decision (2026-12-11): per-queue access rights are in v1 (settles OQ-7).
+- Decision (2026-12-11): the median triage time is computed without the person's identity; each routing still records its actor.
+- Decision (2026-12-11): v1 includes a journal export, a journal retention default at least as long as the retention of originals, and security events in E06 (user created, role changed, logins, opening a retained original).
+- Decision (2026-12-11): the v2 agent boundary is fixed now: a proposal is its own noun, an agent never executes, and confirming a held document, undo, resolving an incident and configuring are person-only actions.
 - Decision (2026-12-11): epics build in one linear chain, E01 to E07; departs from the PRD Needs column because E03 to E06 share the queue model, the configuration schema and the UI. Each epic that adds settings extends the web configurator and its validation in the same change, from E02 on.
 - Decision (2026-12-11): the PRD Epic map is authoritative on which epic moves which OKR; the OKR table's Owning Children follow it, and the PRD OKR table must catch up.
 - Open question: OQ-8 — OKR-3 has no baseline ("unknown"); who records the current rate of corrected routings, and when? Owner: administrator; before the first monthly reading.
