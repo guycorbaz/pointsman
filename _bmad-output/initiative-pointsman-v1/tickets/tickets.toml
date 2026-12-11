@@ -40,7 +40,7 @@ after = [{ epic = 2, needs = "the queue model, the triage UI and the configurati
 id = 5
 slug = "epic-configuration"
 title = "E05: Configuration"
-description = "Every route in use today can be created, changed and removed from the web UI, validated and tried on a queued document, without opening the configuration file."
+description = "Every route in use today can be created, changed and removed from the web UI, validated and tried on a queued document, without importing a TOML file."
 covers = ["E05", "CAP-7"]
 okrs = ["OKR-3", "OKR-5"]
 after = [{ epic = 2, needs = "the configuration format and route execution" }, { epic = 3, needs = "retention and fingerprint settings, which the editor validates" }, { epic = 4, needs = "option lists, to edit routes that use them" }]

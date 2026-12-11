@@ -8,6 +8,8 @@ invariants: [INV-11, INV-12, INV-13]
 sources:
   - _bmad-output/initiative-pointsman-v1/initiative-pointsman-v1.md
   - _bmad-output/initiative-pointsman-v1/prd-pointsman/prd-pointsman.md
+companions:
+  - _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md
 refined: true
 risk: low
 ---
@@ -48,6 +50,12 @@ Moves no OKR directly; every later epic ships through it.
 - **E01-REQ-12 — Compose start:** WHEN the administrator runs the Docker Compose file on the NAS, the container shall start and serve the minimal web page.
 - **E01-REQ-13 — Self-contained page:** The minimal web page shall load no resource from outside the container (INV-13).
 - **E01-REQ-14 — Image secret scan:** WHEN the release pipeline has built an image, it shall scan the image for passwords, tokens and keys, and push nothing on a finding (INV-12).
+- **E01-REQ-16 — Health endpoint:** WHEN `/health` is requested, Pointsman shall answer that it runs and report its version.
+- **E01-REQ-17 — Port from the environment:** Pointsman shall listen on the port the container's environment sets, with a default when none is set.
+- **E01-REQ-18 — Container health:** The image shall report the container's health to Docker without any extra tool in the image.
+- **E01-REQ-19 — Non-root:** The container shall run Pointsman without root privileges.
+- **E01-REQ-20 — Translations complete:** IF a UI string exists in English or French only, THEN CI shall fail.
+- **E01-REQ-21 — Missing NAS folder:** IF a folder the Docker Compose file mounts is missing on the NAS, THEN the container shall not start.
 - **E01-REQ-15 — Pre-release tags only:** IF a version tag is outside `0.x`, THEN the release pipeline shall build and push nothing; E07 lifts this rule.
 
 ## Done when
@@ -67,12 +75,14 @@ Moves no OKR directly; every later epic ships through it.
 
 - parent — _bmad-output/initiative-pointsman-v1/initiative-pointsman-v1.md, sections Capabilities, Invariants, Notes
 - prd — _bmad-output/initiative-pointsman-v1/prd-pointsman/prd-pointsman.md, section Epic map, E01 (saved notes)
+- architecture — _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md, sections AD-1 to AD-4, AD-17, AD-19, Stack, Structural seed and operations
 - pattern — Kesh release pipeline (`.github/workflows/release.yml` in the Kesh repository): build on tag, smoke-test, then push
 
 ## Notes
 
-- Assumption: the image is published as `gcorbaz/pointsman` on Docker Hub, as Kesh is published as `gcorbaz/kesh`.
-- Open question: which Rust stack serves the minimal web page and later the UI? Owner: Winston, in the architecture spine, before story 1 starts.
+- Decision (2026-12-11): the image is published as `gcorbaz/pointsman` (architecture spine, Deployment).
+- Decision (2026-12-11): the architecture spine settles the stack and container contract: AD-2 (axum, askama, htmx), AD-3, AD-4 (Fluent from E01), AD-17, AD-19 (Rust 1.100.1, edition 2024); E01-REQ-16 to E01-REQ-21 come from it.
+- Assumption: the image builds on Debian trixie (architecture spine, Structural seed); story 1 confirms the tags.
 - Decision (2026-12-11): the administrator wants the architecture reviewed with Winston before the Rust stack is chosen; story 1 waits on it.
 - Assumption: E01-REQ-04 (image sanity build on pull requests) is derived, not from the PRD nor Kesh; it catches a broken image before a tag.
 - Decision (2026-12-11): story 2 waits on story 1 for the Cargo project, the Dockerfile and the version page.

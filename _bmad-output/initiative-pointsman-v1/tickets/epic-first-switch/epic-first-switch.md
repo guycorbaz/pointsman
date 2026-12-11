@@ -8,6 +8,8 @@ invariants: [INV-1, INV-2, INV-4, INV-5, INV-7, INV-8, INV-11, INV-13]
 sources:
   - _bmad-output/initiative-pointsman-v1/initiative-pointsman-v1.md
   - _bmad-output/initiative-pointsman-v1/prd-pointsman/prd-pointsman.md
+companions:
+  - _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md
 refined: false
 risk: high
 ---
@@ -16,7 +18,7 @@ risk: high
 
 ## Description
 
-Delivers one input, one queue and routes from a hand-edited configuration file, triaged in the web UI with a preview. It sets the queue model, the configuration format and the journal that later epics extend. Derived from the [initiative](../../initiative-pointsman-v1.md) and the [PRD Epic map](../../prd-pointsman/prd-pointsman.md#epic-map).
+Delivers intake from one or more inputs, a queue per input and routes from a configuration imported as TOML on the web UI's configuration page (AD-20), triaged in the web UI with a preview. It sets the queue model, the configuration format and the journal that later epics extend. Derived from the [initiative](../../initiative-pointsman-v1.md) and the [PRD Epic map](../../prd-pointsman/prd-pointsman.md#epic-map).
 
 ## Outcome
 
@@ -48,7 +50,7 @@ A person routes a scanned invoice to Kesh and Paperless with one choice, copies 
 
 ## Boundaries
 
-- Non-goal: a route editor; routes are written in the configuration file by hand until E05.
+- Non-goal: the configuration editor; until E05 the configuration page imports and exports TOML only (AD-20).
 - Non-goal: retention, undo and the fingerprint index; E03 owns them.
 - Non-goal: nested queues and option lists; E04 owns them.
 - Non-goal: real use; Pointsman enters real use only after E06.
@@ -60,7 +62,6 @@ A person routes a scanned invoice to Kesh and Paperless with one choice, copies 
 
 ## Notes
 
-- Open question: OQ-3 — format and layout of the single configuration; owner: Winston, at E02 inception.
-- Open question: OQ-4 — how Pointsman decides a file from a scanner or Synology Drive is complete; owner: Winston, at E02 inception.
-- Open question: which epic measures the median triage time (≤ 30 s counter-metric), and from what signal? Owner: administrator; before E02 is refined.
+- Decision (2026-12-11): configuration and intake follow the architecture spine: AD-5 and AD-20 (OQ-3), AD-7 (OQ-4); exact keys are settled at E02 refinement.
+- Open question: do Paperless and Kesh ignore `.pointsman-*.part` files in their folders, and does the iPad preview show a whole PDF? Owners per the architecture spine, Open questions; before E02 is refined.
 - Assumption: until E06, the journal records one implicit actor for every routing (INV-8).

@@ -8,6 +8,8 @@ invariants: [INV-5, INV-11]
 sources:
   - _bmad-output/initiative-pointsman-v1/initiative-pointsman-v1.md
   - _bmad-output/initiative-pointsman-v1/prd-pointsman/prd-pointsman.md
+companions:
+  - _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md
 refined: false
 risk: high
 ---
@@ -20,7 +22,7 @@ Delivers the route editor in the web UI, validation, and a dry run on a queued d
 
 ## Outcome
 
-The administrator creates, changes and removes routes from the web UI, without opening the configuration file.
+The administrator creates, changes and removes routes from the web UI, without importing a TOML file.
 
 ## OKRs
 
@@ -36,7 +38,7 @@ The administrator creates, changes and removes routes from the web UI, without o
 
 ## Done when
 
-- Every route in use today can be created, changed and removed from the web UI, without opening the configuration file.
+- Every route in use today can be created, changed and removed from the web UI, without importing a TOML file.
 - An invalid configuration (loop, missing destination, duplicate name) is refused with the line to fix.
 - A dry run on a queued document shows what the route would do, without effect.
 - An entry whose queue holds documents cannot be removed, and the history keeps past routings readable.

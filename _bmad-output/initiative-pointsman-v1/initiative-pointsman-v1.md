@@ -6,6 +6,7 @@ sources:
   - _bmad-output/initiative-pointsman-v1/prd-pointsman/prd-pointsman.md
 companions:
   - _bmad-output/initiative-pointsman-v1/prd-pointsman/prd-pointsman.md
+  - _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md
 risk: medium
 ---
 
@@ -59,7 +60,7 @@ Epics of v1, in build order (detail and "saved for this epic" notes in the PRD's
 | E02 | First switch | A scanned invoice reaches Kesh and Paperless from one choice, copies verified | E01 |
 | E03 | Safe routing | A routing undone from the history puts the document back in its queue, and a dropped duplicate is held | E02 |
 | E04 | Dynamic queues | A project created this morning can receive a document this afternoon without a configuration change | E02, E03 |
-| E05 | Configuration | Every route in use today can be created, changed and removed from the web UI, without opening the configuration file | E02, E03, E04 |
+| E05 | Configuration | Every route in use today can be created, changed and removed from the web UI, without importing a TOML file | E02, E03, E04 |
 | E06 | Users and alerts | A failed route while nobody watches reaches the administrator by email within the OKR-4 band | E03, E05 |
 | E07 | Install for others | An outside person runs Pointsman from the published image and configures three routes, following the documentation alone | E01, E05, E06 |
 
@@ -103,19 +104,21 @@ Epics of v1, in build order (detail and "saved for this epic" notes in the PRD's
 - Touch point: Kesh import folder, Paperless consume folder, project `input` folders in `Projets actuels` — receive copies; owners: Kesh, Paperless, administrator.
 - Touch point: SMTP mail server — carries error emails and digests; owner: email provider.
 - Touch point: GitHub (`guycorbaz/pointsman`) and Docker Hub — source, CI, published images; owner: administrator.
-- Touch point: container runtime on the NAS (Docker Compose) — runs the image, holds the internal store and configuration volumes, mounts destinations; owner: administrator (NAS).
+- Touch point: container runtime on the NAS (Docker Compose) — runs the image, holds `/data` (database, configuration revisions, internal store) and the NAS folders under `/nas/` (AD-17); owner: administrator (NAS).
 - Touch point: browsers on the local network — the web UI; owner: users.
 
 ## References
 
 - prd — _bmad-output/initiative-pointsman-v1/prd-pointsman/prd-pointsman.md, sections Shared nouns and seams (vocabulary to use verbatim), Journeys (UJ-1 to UJ-7), Epic map (saved notes per epic), Deferred decisions and risks
 
+- architecture — _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md, sections Invariants and decisions (AD-1 to AD-20), Stack, Capability map
+
 ## Notes
 
 - Open question: OQ-1 — baseline of documents found missing per month today, needed to show OKR-2 progress; owner: administrator; before the first monthly reading.
 - Open question: OQ-2 — who is the outside person who installs and configures Pointsman for OKR-5; owner: administrator; before E07 starts.
-- Open question: OQ-3 — format and layout of the single configuration; owner: Winston, at E02 inception.
-- Open question: OQ-4 — how Pointsman decides a file from a scanner or Synology Drive is complete; owner: Winston, at E02 inception.
+- Decision (2026-12-11): OQ-3 settled by the architecture spine (AD-5, AD-20): the configuration lives in SQLite as whole revisions, set from the web UI; TOML is the import and export format.
+- Decision (2026-12-11): OQ-4 settled by the architecture spine (AD-7): inputs are polled; a file is taken after a quiet period (60 s by default, set per input).
 - Open question: OQ-5 — whether an agent may ever confirm a held duplicate, or only a person; owner: administrator, at v2 inception.
 - Open question: OQ-6 — whether legal retention duties change the defaults for an SME install; owner: administrator; before E07.
 - Decision (2026-12-11): E08 and E09 (v2) leave this initiative; no v2 initiative is created until v2 work starts.
@@ -128,11 +131,11 @@ Epics of v1, in build order (detail and "saved for this epic" notes in the PRD's
 - Decision (2026-12-11): the PRD Epic map is authoritative on which epic moves which OKR; the OKR table's Owning Children follow it, and the PRD OKR table must catch up.
 - Source conflict: the PRD Epic map says E03 resumes routes after a restart, INV-9 says Pointsman reports them as incomplete; E03 follows INV-9 until the PRD is corrected.
 - Open question: OKR-3 has no baseline ("unknown"); who records the current rate of corrected routings, and when? Owner: administrator; before the first monthly reading.
-- Open question: which epic measures the median triage time (≤ 30 s counter-metric), and from what signal? Owner: administrator; before E02 is refined.
+- Open question: how the OKR measures and the median triage time are read from the journal (a page or an export), and which epic builds it; owner: administrator with Sofia; before the first monthly reading after E06 (architecture spine, deferred decisions).
 - Decision (2026-12-11): an install has at least an administrator and users; the administrator configures, users triage.
 - Decision (2026-12-11): documents, file names and journal contents never leave the organization running Pointsman.
 - Decision (2026-12-11): alert emails and digests carry no detail, only that work is waiting or an error needs handling; resolves the SMTP conflict (CAP-9).
 - Decision (2026-12-11): the v2 agent and OCR (CAP-11) run locally, inside the organization; resolves the hosting conflict.
 - Assumption: "locally, in principle" admits no configured exception to an outside AI service, by INV-13.
-- Waits on the PRD because: INV-13, INV-14 and the two decisions above are not yet in prd-pointsman.md; the source must catch up.
+- Waits on the PRD because: INV-13, INV-14, the decisions above and the configuration model of AD-5 and AD-20 (no configuration volume, no hand-edited file) are not yet in prd-pointsman.md; the architecture spine prevails meanwhile.
 - Decision (2026-12-11): the administrator's household is the first user, but Pointsman must also work in an SME environment; stakes are launch, not personal use, and every epic is judged against both.
