@@ -25,11 +25,11 @@ Judged by the administrator alone. Objective 1 — Nothing forgotten: OKR-1 to O
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Children |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| OKR-1 | Share of incoming documents routed by Pointsman rather than by hand | 0 % | 80 % | 95 % | 100 %, emailed documents included | Journal against the administrator's estimate of documents received; monthly, first 3 months | E02, E04, E09 |
-| OKR-2 | Documents found missing downstream (Kesh reconciliation, project review) per month | "regularly" | ≤ 1 | 0 over 3 months | 0 over 6 months | The administrator's note at each Kesh reconciliation and project review | E03, E04 |
-| OKR-3 | Routings undone or corrected, per 100 documents | unknown | ≤ 5 | ≤ 2 | ≤ 1 | Undo and re-route events in the journal; monthly | E04, E05 |
+| OKR-1 | Share of incoming documents routed by Pointsman rather than by hand | 0 % | 80 % | 95 % | 100 %, emailed documents included | Journal against the administrator's estimate of documents received; monthly, first 3 months | E02, E04, E06 (E09 parked) |
+| OKR-2 | Documents found missing downstream (Kesh reconciliation, project review) per month | "regularly" | ≤ 1 | 0 over 3 months | 0 over 6 months | The administrator's note at each Kesh reconciliation and project review | E03 |
+| OKR-3 | Routings undone or corrected, per 100 documents | unknown | ≤ 5 | ≤ 2 | ≤ 1 | Undo and re-route events in the journal; monthly | E03, E04, E05 (E08 parked) |
 | OKR-4 | Time from a failed route to the administrator's email | n/a | < 24 h | < 1 h | < 15 min | Journal timestamp against email timestamp; at each incident | E06 |
-| OKR-5 | Who installs Pointsman and configures three routes without reading the code | nobody | An outside person, with the administrator's help | An outside person, alone, from the documentation | An SME, alone | Observed once, at the end of v1 | E05, E07 |
+| OKR-5 | Who installs Pointsman and configures three routes without reading the code | nobody | An outside person, with the administrator's help | An outside person, alone, from the documentation | An SME, alone | Observed once, at the end of v1 | E05, E06, E07 |
 
 Counter-metrics: median triage time per document stays ≤ 30 s (guards OKR-1); refused routes stay visible on the error page and never count as success (guards OKR-2).
 
@@ -37,7 +37,7 @@ Counter-metrics: median triage time per document stays ≤ 30 s (guards OKR-1); 
 
 | ID | Capability / Workstream | Owning Children | OKRs Moved |
 | --- | --- | --- | --- |
-| CAP-1 | Intake — take stable files from inputs into the internal store, with their fingerprint | E02, E09 | OKR-1 |
+| CAP-1 | Intake — take stable files from inputs into the internal store, with their fingerprint | E02 (E09 parked) | OKR-1 |
 | CAP-2 | Route execution — run a route all or nothing, verify copies, release the original | E02, E03 | OKR-2 |
 | CAP-3 | Retention and undo — keep originals for the retention period; undo a routing; trash | E03 | OKR-3 |
 | CAP-4 | Duplicate guard — hold documents whose fingerprint is in the fingerprint index | E03 | OKR-2 |
@@ -47,23 +47,21 @@ Counter-metrics: median triage time per document stays ≤ 30 s (guards OKR-1); 
 | CAP-8 | Access — login, two roles, two triagers at once | E06 | OKR-1 |
 | CAP-9 | Alerts — error emails and digest of pending work | E06 | OKR-4 |
 | CAP-10 | Languages — UI in English and French | E06 | OKR-5 |
-| CAP-11 | Agent access (v2) — MCP, one key per agent, OCR, proposed routes and file names | E08 | OKR-3 |
-| CAP-12 | Mailbox input (v2) — forward-to mailbox as an input | E09 | OKR-1 |
+| CAP-11 | Agent access (v2) — MCP, one key per agent, OCR, proposed routes and file names | parked (E08) | OKR-3 |
+| CAP-12 | Mailbox input (v2) — forward-to mailbox as an input | parked (E09) | OKR-1 |
 | CAP-13 | Delivery — CI on GitHub, image builds, Docker Hub publication, Docker Compose file, user documentation | E01, E07 | OKR-5 |
 
-Epics, in build order (detail and "saved for this epic" notes in the PRD's [Epic map](prd-pointsman/prd-pointsman.md#epic-map)):
+Epics of v1, in build order (detail and "saved for this epic" notes in the PRD's [Epic map](prd-pointsman/prd-pointsman.md#epic-map)):
 
 | ID | Epic | Done when | Needs |
 | --- | --- | --- | --- |
 | E01 | Pipeline and skeleton | A version tag produces a published image that starts on the NAS from a Docker Compose file and shows its minimal web page | — |
 | E02 | First switch | A scanned invoice reaches Kesh and Paperless from one choice, copies verified | E01 |
 | E03 | Safe routing | A routing undone from the history puts the document back in its queue, and a dropped duplicate is held | E02 |
-| E04 | Dynamic queues | A project created this morning can receive a document this afternoon without a configuration change | E02 |
-| E05 | Configuration | Every route in use today can be created, changed and removed from the web UI, without opening the configuration file | E02, E04 |
-| E06 | Users and alerts | A failed route while nobody watches reaches the administrator by email within the OKR-4 band | E03 |
-| E07 | Install for others | An outside person runs Pointsman from the published image and configures three routes, following the documentation alone | E01, E05 |
-| E08 | Agent (v2) | An agent proposal is accepted with one keystroke and journaled under the agent's key | E03, E06 |
-| E09 | Mailbox (v2) | A forwarded invoice appears in the queue with no manual save | E02, E03 |
+| E04 | Dynamic queues | A project created this morning can receive a document this afternoon without a configuration change | E02, E03 |
+| E05 | Configuration | Every route in use today can be created, changed and removed from the web UI, without opening the configuration file | E02, E03, E04 |
+| E06 | Users and alerts | A failed route while nobody watches reaches the administrator by email within the OKR-4 band | E03, E05 |
+| E07 | Install for others | An outside person runs Pointsman from the published image and configures three routes, following the documentation alone | E01, E05, E06 |
 
 ## Invariants
 
@@ -99,12 +97,14 @@ Epics, in build order (detail and "saved for this epic" notes in the PRD's [Epic
 - Non-goal: no access from the Internet; remote access is the installer's VPN or proxy.
 - Non-goal: no hard-coded names (Kesh, Paperless, Projects, trash) and no default value that assumes one installation.
 - Non-goal: no multi-tenant SaaS, no phone app; phone users and anyone outside the local network are not users.
-- Non-goal (v2, E08–E09): AI agent over MCP, OCR as a route action, proposed routes and file names, forward-to mailbox input, undo inside Paperless through its API.
+- Non-goal (v2, E08–E09, parked): AI agent over MCP, OCR as a route action, proposed routes and file names, forward-to mailbox input, undo inside Paperless through its API.
 - Non-goal (after v2): splitting scanned stacks on Patch T sheets, an automatic decider, per-input entry lists, previews of Office files.
 - Touch point: scanners and Synology Drive — write new files into the input `A_traiter`; owner: administrator (NAS).
 - Touch point: Kesh import folder, Paperless consume folder, project `input` folders in `Projets actuels` — receive copies; owners: Kesh, Paperless, administrator.
 - Touch point: SMTP mail server — carries error emails and digests; owner: email provider.
 - Touch point: GitHub (`guycorbaz/pointsman`) and Docker Hub — source, CI, published images; owner: administrator.
+- Touch point: container runtime on the NAS (Docker Compose) — runs the image, holds the internal store and configuration volumes, mounts destinations; owner: administrator (NAS).
+- Touch point: browsers on the local network — the web UI; owner: users.
 
 ## References
 
@@ -116,10 +116,19 @@ Epics, in build order (detail and "saved for this epic" notes in the PRD's [Epic
 - Open question: OQ-2 — who is the outside person who installs and configures Pointsman for OKR-5; owner: administrator; before E07 starts.
 - Open question: OQ-3 — format and layout of the single configuration; owner: Winston, at E02 inception.
 - Open question: OQ-4 — how Pointsman decides a file from a scanner or Synology Drive is complete; owner: Winston, at E02 inception.
-- Open question: OQ-5 — whether an agent may ever confirm a held duplicate, or only a person; owner: administrator, at E08 inception.
+- Open question: OQ-5 — whether an agent may ever confirm a held duplicate, or only a person; owner: administrator, at v2 inception.
 - Open question: OQ-6 — whether legal retention duties change the defaults for an SME install; owner: administrator; before E07.
-- Open question: this initiative is titled "Pointsman v1" while the PRD places E08 and E09 (v2) in it; keep them here as later epics, or move them to a separate v2 initiative? Owner: administrator.
+- Decision (2026-12-11): E08 and E09 (v2) leave this initiative; no v2 initiative is created until v2 work starts.
+- Parked: E08, CAP-11 — agent access over MCP, local OCR, proposed routes and file names; waits for a v2 initiative.
+- Parked: E09, CAP-12 — forward-to mailbox input, and with it the OKR-1 Excellent band (emailed documents included); waits for a v2 initiative.
+- Decision (2026-12-11): Pointsman enters real use only once users are configurable (end of E06); routings before that are trials, and OKR readings start after E06.
+- Assumption: until E06, the journal records one implicit actor for every routing, since no real use happens before then (INV-8).
 - Open question: are per-user or per-group access rights on paths (inputs, queues, destinations) in v1, and which epic owns them? Owner: administrator, with John; before E06 starts.
+- Decision (2026-12-11): epics build in one linear chain, E01 to E07; departs from the PRD Needs column because E03 to E06 share the queue model, the configuration schema and the UI. Each epic that adds settings extends the editor and its validation.
+- Decision (2026-12-11): the PRD Epic map is authoritative on which epic moves which OKR; the OKR table's Owning Children follow it, and the PRD OKR table must catch up.
+- Source conflict: the PRD Epic map says E03 resumes routes after a restart, INV-9 says Pointsman reports them as incomplete; E03 follows INV-9 until the PRD is corrected.
+- Open question: OKR-3 has no baseline ("unknown"); who records the current rate of corrected routings, and when? Owner: administrator; before the first monthly reading.
+- Open question: which epic measures the median triage time (≤ 30 s counter-metric), and from what signal? Owner: administrator; before E02 is refined.
 - Decision (2026-12-11): an install has at least an administrator and users; the administrator configures, users triage.
 - Decision (2026-12-11): documents, file names and journal contents never leave the organization running Pointsman.
 - Decision (2026-12-11): alert emails and digests carry no detail, only that work is waiting or an error needs handling; resolves the SMTP conflict (CAP-9).
