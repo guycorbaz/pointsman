@@ -9,7 +9,7 @@ invariants: [INV-12]
 context:
   - _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md
 after: [1]
-refined: false
+refined: true
 hitl: true
 risk: medium
 ---
