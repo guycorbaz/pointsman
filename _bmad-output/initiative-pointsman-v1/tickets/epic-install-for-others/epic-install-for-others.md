@@ -51,5 +51,8 @@ A person outside the household, an SME included, installs and configures Pointsm
 
 ## Notes
 
+- Decision (2026-12-11): the user documentation is written in LaTeX, for quality PDF output; its skeleton (`docs/manual/`) is set up ahead of E07, its content is written in E07.
+- Open question: how the website, README and Docker Hub description reuse the LaTeX manual, since LaTeX produces PDF; owner: administrator, at E07 refinement.
+- Open question: is the manual published in English only, or also in French like the UI? Owner: administrator, at E07 refinement.
 - Open question: OQ-2 — who is the outside person who installs and configures Pointsman for OKR-5; owner: administrator; before E07 starts.
 - Open question: OQ-6 — whether legal retention duties change the defaults for an SME install; owner: administrator; before E07.
