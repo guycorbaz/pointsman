@@ -57,7 +57,7 @@ Cross-cutting signals swept from the PRD Epic map saved notes and the initiative
 
 | Signal | Source | Epics that touch it | Settled by |
 | --- | --- | --- | --- |
-| Configuration format set by E02, imported by hand, then edited in the web UI; every later epic adds settings and validation | E02, E05 notes; initiative decision on linear build | E02–E07 | AD-5, AD-6, AD-20 |
+| Configuration format set by E02 and edited in the web configurator from E02; every later epic adds settings and validation | E02, E05 notes; initiative decision on linear build | E02–E07 | AD-5, AD-6, AD-20 |
 | Queue model with nested queues, Held state, undo | PRD state diagram; E03, E04 | E02, E03, E04, E05 | AD-10, AD-15 |
 | Journal records the actor; implicit actor until E06; agent actor in v2 | INV-8; initiative assumption | E02, E03, E06, (E08) | AD-14 |
 | Incidents from E03 feed emails in E06 | E03 description; E06 | E03, E06 | AD-12, AD-16 |
@@ -136,7 +136,7 @@ Telemetry hooks for the OKRs, all read from the journal (no external telemetry, 
 - **Prevents:** a single-page application and a Node toolchain arriving mid-initiative; two rendering styles side by side.
 - **Rule:** axum serves HTML rendered by askama templates. htmx, vendored into the binary, swaps page fragments. The repository holds no `package.json`.
 - **Rule:** custom JavaScript stays in small files under `assets/js/`, embedded into the binary, with no bundler.
-- **Why:** one developer; askama checks templates at compile time; the queue, preview, history and editor screens are forms and lists. Kesh's Svelte front end costs a second build chain Pointsman does not need.
+- **Why:** one developer; askama checks templates at compile time; the queue, preview, history and configurator screens are forms and lists. Kesh's Svelte front end costs a second build chain Pointsman does not need.
 
 ### AD-3 — Nothing leaves the network except the alert email
 
@@ -159,14 +159,14 @@ Telemetry hooks for the OKRs, all read from the journal (no external telemetry, 
 - **Binds:** E02–E07
 - **Prevents:** two sources of truth (a file edited by hand while the web UI saves elsewhere); a schema migration each time an epic adds a setting; a routing that cannot say which configuration ran it.
 - **Rule:** the database holds the configuration as a list of revisions. Each revision is one whole configuration, stored as canonical TOML text, with its actor and time.
-- **Rule:** Pointsman never changes a stored revision. Each save from the web UI, and each import, adds a new revision; one revision is active.
-- **Rule:** one function, `store::activate_revision`, adds and activates every revision: import, editor save, reactivation and schema conversion all call it.
+- **Rule:** Pointsman never changes a stored revision. Each save from the configurator, and each import, adds a new revision; one revision is active.
+- **Rule:** one function, `store::activate_revision`, adds and activates every revision: import, configurator save, reactivation and schema conversion all call it.
 - **Rule:** `activate_revision` runs the pure validation of `config`, then a state check, then adds the revision, in one transaction. IF either check fails, THEN Pointsman adds nothing and shows each error with its field or line.
 - **Rule:** the state check refuses a revision that removes an input, queue, entry or destination still referenced by a document in `queued`, `held` or `routing`.
 - **Rule:** WHEN `activate_revision` commits, Pointsman swaps the live configuration snapshot at once, without a restart. The next intake scan, the next page and the next routing use the new revision.
 - **Rule:** a routing already running finishes with the revision it started with. Every routing records the revision that ran it.
 - **Rule:** no configuration setting needs a restart. Settings that cannot change while the process runs (the listening port) are environment variables of the container, not configuration.
-- **Rule:** IF a revision shortens `retention_days`, `fingerprint_days` or the journal retention, THEN the editor asks for confirmation before saving; the next purge deletes for good.
+- **Rule:** IF a revision shortens `retention_days`, `fingerprint_days` or the journal retention, THEN the configurator asks for confirmation before saving; the next purge deletes for good.
 - **Rule:** the administrator can make an earlier revision active again; Pointsman converts it to the current schema and adds it as a new revision.
 - **Rule:** `config` holds one conversion function per schema step (`1 → 2`, `2 → 3`), applied in a chain. A new optional key with a default does not change `schema`; a renamed, removed or restructured key does, and adds a conversion.
 - **Rule:** WHEN a new Pointsman version changes the configuration schema, Pointsman converts the active revision into a new revision at start, with actor `system`. Older revisions stay readable as text.
@@ -174,14 +174,16 @@ Telemetry hooks for the OKRs, all read from the journal (no external telemetry, 
 - **Rule:** the configuration holds no secret and no user. The SMTP password lives in a separate database table, entered in the web UI (E06), and never appears in a revision or an export. Users live in the database (AD-14).
 - **Why:** the web UI is the normal way to configure (E05, OKR-5). Whole revisions keep the history, allow a rollback, tie each routing to its configuration, and let an epic add a setting without a migration. Comments give way to `description` fields.
 
-### AD-20 — The web UI configures; TOML is the exchange format
+### AD-20 — A web configurator from E02; TOML is the exchange format
 
 - **Binds:** E02, E05, E06, E07
-- **Prevents:** a configuration that needs a shell to change; an E02 blocked until the editor exists; an install that cannot be repaired when the UI does not start.
-- **Rule:** the web UI is the way to configure Pointsman. From E02, a configuration page imports a TOML file as a new revision and exports the active revision as TOML.
-- **Rule:** E05 adds the editor screens to the same page; each save adds a revision (AD-5).
-- **Rule:** WHEN the database holds no revision, the web UI shows only the configuration page. Before E05 that page offers the import; from E05 it opens the editor on an empty configuration.
-- **Rule:** import and editor save use the same validation code.
+- **Prevents:** a configuration that needs a shell or a hand-written file to change; a configurator built in one block at E05 for settings three epics already fixed; an install that cannot be repaired when the UI does not start.
+- **Rule:** the web UI is the way to configure Pointsman. From E02, a configurator page edits every setting E02 introduces: inputs, destinations, queues, entries and their routes. Each save adds a revision (AD-5).
+- **Rule:** each later epic adds its own settings to the configurator in the change that introduces them (AD-6).
+- **Rule:** from E02, the same page imports a TOML file as a new revision and exports the active revision as TOML.
+- **Rule:** E05 completes the configurator: dry run of a route on a queued document, revision history and rollback, the rules for removing an entry.
+- **Rule:** WHEN the database holds no revision, the web UI shows only the configurator, open on an empty configuration.
+- **Rule:** import and configurator save use the same validation code.
 - **Rule:** the command `pointsman config import -` (through `docker exec`) exists for repair only. The documentation presents it as a last resort.
 - **Rule (E06):** only the administrator role may import, export or save a configuration.
 - **Why:** an outside installer configures from the browser (OKR-5). An exported file serves as a readable backup, as the example in the repository (`examples/pointsman.toml`, placeholders only, INV-12) and as the documentation's reference.
@@ -194,7 +196,7 @@ Telemetry hooks for the OKRs, all read from the journal (no external telemetry, 
 - **Rule:** an input names the queue its documents enter. An entry names the queue it shows in and either a route (an ordered list of actions referring to destinations by `id`) or a queue it opens. A route never holds a condition.
 - **Rule:** a configuration starts with `schema = 1`. Every table rejects unknown keys.
 - **Rule:** the journal stores the `id` and the label of an entry at routing time, so the history stays readable after the entry is removed.
-- **Rule:** an epic that adds a setting adds it to the schema, to the validation, to `examples/pointsman.toml` and to `docs/configuration.md` in the same change.
+- **Rule:** an epic that adds a setting adds it to the schema, to the validation, to the configurator, to `examples/pointsman.toml` and to `docs/configuration.md` in the same change.
 
 Sketch of the exchange format, not a contract (E02 owns the exact keys):
 
@@ -485,7 +487,7 @@ erDiagram
 | E02 First switch | CAP-1, 2, 5, 6, 7 | `config`, `store`, `intake`, `routing`, `queues`, `web` | AD-5–AD-12, AD-14, AD-15, AD-20 |
 | E03 Safe routing | CAP-2, 3, 4 | `store`, `routing`, `jobs` | AD-10–AD-13, AD-16, AD-18 |
 | E04 Dynamic queues | CAP-5, 6 | `queues`, `routing` | AD-6, AD-10, AD-11, AD-15 |
-| E05 Configuration | CAP-7 | `config`, `store`, `web` | AD-5, AD-6, AD-20 |
+| E05 Configuration (completes the configurator) | CAP-7 | `config`, `store`, `web` | AD-5, AD-6, AD-20 |
 | E06 Users and alerts | CAP-6, 8, 9, 10 | `auth`, `alerts`, `i18n`, `web` | AD-4, AD-14, AD-15, AD-16, AD-20 |
 | E07 Install for others | CAP-13 | docs, `compose.yaml` | AD-1, AD-17, AD-20 |
 
@@ -509,3 +511,4 @@ erDiagram
 - Does iPad Safari show a whole PDF in the preview frame, or only page one? Owner: administrator, at E02; fallback is a link opening the PDF in a new tab.
 - Does the container's deletion of a file in `A_traiter` reach the workstations through Synology Drive (risk R1)? Owner: administrator, in J2. AD-7 and INV-3 keep a reappearing file from being routed twice, but not from cluttering the queue.
 - Upstream texts still describe the old configuration: the PRD ("configuration volume", "hand-edited configuration file"), the initiative ("in the container volume"), the E02 ticket and the E05 done-when ("without opening the configuration file"). Owner: Sofia, with John for the PRD; before E02 is refined. AD-5 and AD-20 prevail meanwhile.
+- The configurator starts in E02 (administrator, 2026-12-11): the E02 ticket gains the configurator screens for its own settings, the E05 ticket keeps dry run, revision history and removal rules. Owner: Sofia; before E02 is refined.
