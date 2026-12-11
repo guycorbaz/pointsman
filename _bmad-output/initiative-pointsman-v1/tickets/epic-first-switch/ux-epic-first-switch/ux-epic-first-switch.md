@@ -2,7 +2,7 @@
 title: "E02: First switch — Epic UX"
 template: ux-epic
 label: "Epic UX Design"
-version: 1.1.0
+version: 1.2.0
 status: draft
 created: "2026-12-11"
 updated: "2026-12-11"
@@ -19,6 +19,8 @@ sources:
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/migration-0001.sql
+  - _bmad-output/initiative-pointsman-v1/reviews/review-workflow-2026-12-11.md
+  - _bmad-output/initiative-pointsman-v1/reviews/review-records-2026-12-11.md
 ---
 
 # E02: First switch — Epic UX
@@ -27,22 +29,35 @@ sources:
 
 - [Context and inherited system](#context-and-inherited-system) — what this UX inherits, and why a local DESIGN.md exists
 - [Screens and IA](#screens-and-ia) — queue view, routing result, configurator, import and export, first run
-- [Flows and journeys](#flows-and-journeys) — four flows, with failure branches
-- [States and edge cases](#states-and-edge-cases) — refused, failed, empty, unreachable, stale, invalid
+- [Update after the reviews](#update-after-the-reviews) — what the 2026-12-11 decisions change on screen
+- [Flows and journeys](#flows-and-journeys) — five flows, with failure branches
+- [States and edge cases](#states-and-edge-cases) — refused, failed, partly delivered, held, empty, unreachable, stale, invalid
 - [Component and visual deltas](#component-and-visual-deltas) — entry button, result banner, route editor
 - [Microcopy and accessibility](#microcopy-and-accessibility) — EN and FR copy, floor
-- [Mockups and visual references](#mockups-and-visual-references) — two interactive HTML mockups
+- [Mockups and visual references](#mockups-and-visual-references) — three interactive HTML mockups
 - [System impact and deferred](#system-impact-and-deferred) — tokens to adopt upstream, room left for E03–E06
 - [Alignment with the epic PRD and architecture](#alignment-with-the-epic-prd-and-architecture) — points to agree with John and Winston
-- [Open questions](#open-questions) — Q-1 to Q-13, owners
+- [Open questions](#open-questions) — Q-1 to Q-24, owners
 - [Assumptions](#assumptions) — proposals not confirmed
 
 ## Context and inherited system
 
-- Epic ticket: [E02: First switch](../epic-first-switch.md). Requirements: John's [epic PRD](../prd-epic-first-switch/prd-epic-first-switch.md), draft, E02-REQ-01 to E02-REQ-76 (frozen). Architecture: the [spine](../../../arch-spine-pointsman/arch-spine-pointsman.md) (AD-2, AD-3, AD-4, AD-5, AD-11, AD-14, AD-15, AD-20) and Winston's draft [contract](../arch-epic-first-switch/contract.yaml) (keys, validation codes, routes). Winston's prose [technical design](../arch-epic-first-switch/arch-epic-first-switch.md) (AD-21 to AD-33) appeared during this run and was read before closing.
+- Epic ticket: [E02: First switch](../epic-first-switch.md). Requirements: John's [epic PRD](../prd-epic-first-switch/prd-epic-first-switch.md), draft, E02-REQ-01 to E02-REQ-122 (01–76 frozen; 77–122 added after the reviews, 2026-12-11). Architecture: the [spine](../../../arch-spine-pointsman/arch-spine-pointsman.md) (AD-2, AD-3, AD-4, AD-5, AD-11, AD-14, AD-15, AD-20) and Winston's draft [contract](../arch-epic-first-switch/contract.yaml) (keys, validation codes, routes). Winston's prose [technical design](../arch-epic-first-switch/arch-epic-first-switch.md) (AD-21 to AD-33) appeared during this run and was read before closing.
 - No initiative `ux-system` and no corporate design system exist. This epic therefore writes a small standalone [DESIGN.md](DESIGN.md): system fonts, one accent, status colours, touch-sized controls. It is a seed for a later `ux-system`, not a brand.
 - The behavioural contract is [EXPERIENCE.md](EXPERIENCE.md). This file is its summary and router.
 - Hard constraints honoured: server-rendered askama + htmx, no SPA, no Node (AD-2); no external resource, CSP `default-src 'self'` (AD-3), which also rules out inline styles, inline scripts and `hx-on` handlers in templates; every string through Fluent in English and French (AD-4); PC or iPad Safari on the LAN, never a phone; the PDF preview must be readable; median triage ≤ 30 s.
+
+## Update after the reviews
+
+The administrator's decisions of 2026-12-11 after the [workflow review](../../../reviews/review-workflow-2026-12-11.md) and the [records review](../../../reviews/review-records-2026-12-11.md) are recorded in the [initiative Notes](../../../initiative-pointsman-v1.md#notes) and are settled. What they change on screen, all specified in [EXPERIENCE.md](EXPERIENCE.md):
+
+- **Destination form** ([EXPERIENCE.md#destination-form](EXPERIENCE.md#destination-form)): "What happens to files here" (takes / stays / not known, default not known); "Pointsman may remove its own unchanged copies here without asking" (off by default); name collision (add a number / do not deliver); marker in the folder or the folder above, with the resolved path shown; staging folder warned when inside its destination; plain help under every field, naming no product (INV-11).
+- **Document conditions** in the queue view ([EXPERIENCE.md#document-conditions](EXPERIENCE.md#document-conditions)): partly delivered (delivered and missing copies; the same entry delivers only the missing copies in one tap; another entry asks first, with a leave-or-remove choice per delivered copy), held duplicate (earlier routing shown and linked, "Route anyway"; discard only if provided), open on another screen (read-only, "until hh:mm"; arises from E06), held after a restore ("Verify before routing"). A possibly incomplete file stays in the input (E02-REQ-99) and shows only as a count on the overview.
+- **Configurator Settings** ([EXPERIENCE.md#settings](EXPERIENCE.md#settings)): free-space floor and nightly snapshot (Winston's `[store]`, `[snapshot]`); inputs gain "check that files are complete" and "delete again a file that comes back". One condition panel at the top of the entry column, with a precedence rule; plain queued documents still route in one tap.
+- **Copies left downstream** ([EXPERIENCE.md#removing-a-copy-left-downstream](EXPERIENCE.md#removing-a-copy-left-downstream)): the failure banner lists each copy that stays and why; "may already have been taken" for "keeps" and "not known"; removal by a person through an inline confirmation, only for unchanged copies.
+- **Wording:** "routed" is "delivered and verified", never "accepted"; the success banner and Recent routings say so.
+- **Queue overview** ([EXPERIENCE.md#queue-overview](EXPERIENCE.md#queue-overview)): oldest document age per queue; held and partly delivered counts; input status with counts of files present but not taken by reason; low free space; a routing running too long.
+- **Reserved for later epics** ([EXPERIENCE.md#reserved-for-later-epics](EXPERIENCE.md#reserved-for-later-epics)): trash (administrator only, confirmed, an entry), per-queue access rights, incidents including "copy not taken after delay", security events, journal export.
 
 ## Screens and IA
 
@@ -51,11 +66,13 @@ Full inventory: [EXPERIENCE.md#information-architecture](EXPERIENCE.md#informati
 | Surface | Reached from | Purpose | Covers |
 | --- | --- | --- | --- |
 | [Queue view](EXPERIENCE.md#queue-view) | Nav bar queue link, `/` | One document, its preview, the entries; one tap routes | E02-REQ-32 to E02-REQ-42, E02-REQ-64, E02-REQ-69 to E02-REQ-71 |
+| [Document conditions](EXPERIENCE.md#document-conditions) | Queue view, condition panel | Partly delivered, held duplicate, open on another screen, held after a restore | E02-REQ-88 to E02-REQ-97, E02-REQ-103 |
+| [Queue overview](EXPERIENCE.md#queue-overview) | `/`, nav bar product name | Queues with counts and oldest age; input status; free space; running routing; snapshot failure | E02-REQ-32, E02-REQ-99, E02-REQ-101, E02-REQ-105 to E02-REQ-107, E02-REQ-110, E02-REQ-115 |
 | [Routing result and refusal](EXPERIENCE.md#routing-result-and-refusal) | After an entry tap | Done, refused, failed, routed elsewhere; per destination | E02-REQ-38, E02-REQ-41, E02-REQ-72, E02-REQ-45, E02-REQ-52 |
-| [Configurator](EXPERIENCE.md#configurator) | Nav bar "Configuration" | Destinations, queues, inputs, entries and routes; each save is a revision | E02-REQ-02 to E02-REQ-12, E02-REQ-17, E02-REQ-19 to E02-REQ-21, E02-REQ-60 to E02-REQ-63 |
+| [Configurator](EXPERIENCE.md#configurator) | Nav bar "Configuration" | Destinations (with [the destination form](EXPERIENCE.md#destination-form)), queues, inputs, entries and routes; each save is a revision | E02-REQ-02 to E02-REQ-12, E02-REQ-17, E02-REQ-19 to E02-REQ-21, E02-REQ-60 to E02-REQ-63, E02-REQ-74 |
 | [Import and export](EXPERIENCE.md#import-and-export) | Configurator section | Two-step import with line errors; export of the active revision | E02-REQ-13 to E02-REQ-16, E02-REQ-73 |
 | [First run](EXPERIENCE.md#first-run) | Any URL on an empty database | Configurator alone with a four-step checklist | E02-REQ-01 |
-| [Recent routings](EXPERIENCE.md#recent-routings-conditional) (conditional) | Nav bar | Read-only list; only if E02-REQ-68 stays | E02-REQ-68 |
+| [Recent routings](EXPERIENCE.md#recent-routings) | Nav bar | Read-only list (E02-OQ-8 accepted); target of "See the earlier routing" | E02-REQ-68 |
 | Input status notice | `/`, queue view, configurator | Unavailable input, source kept | E02-REQ-30, E02-REQ-31 |
 
 Non-UI requirements (intake, execution, journal, command-line import) belong to Winston's architecture and the stories S1–S4; the [requirement map](EXPERIENCE.md#requirement-map) lists them.
@@ -64,12 +81,13 @@ Non-UI requirements (intake, execution, journal, command-line import) belong to 
 
 Recorded in [EXPERIENCE.md#key-flows](EXPERIENCE.md#key-flows):
 
-1. **A user routes a scanned invoice (UJ-1, E02-UJ-2).** Climax: one tap, "2 copies verified", next document already showing. Failure: destination missing, same document stays with the reason (UJ-4, E02-UJ-3).
+1. **A user routes a scanned invoice (UJ-1, E02-UJ-2).** Climax: one tap, "2 copies delivered and verified", next document already showing. Failure: destination missing, same document stays with the reason (UJ-4, E02-UJ-3).
 2. **The administrator sets up Pointsman on an empty database (E02-UJ-1).** Checklist in dependency order: destination, queue, input, entry. Failure: a removed destination still used by a route is refused with a link to the step.
 3. **The administrator adds a route (UJ-5).**
 4. **Export, then import elsewhere (E02-UJ-4).** Failure: a duplicate id, listed with its line and the quoted TOML.
+5. **A routing fails after one copy was taken, and is finished later (John's UJ-9).** Climax: one tap on the same entry delivers only the missing copy. Failure: another entry asks first, because the delivered copy stays.
 
-The triage path is designed against the 30 s median: the queue view opens on the oldest document, routing takes one tap with no confirmation, and the next document arrives in the same response.
+The triage path is designed against the 30 s median: the queue view opens on the oldest document, routing takes one tap with no confirmation, and the next document arrives in the same response. Only documents with a condition (held, or partly delivered routed with another entry) cost a second tap.
 
 ## States and edge cases
 
@@ -83,35 +101,40 @@ Matrix: [EXPERIENCE.md#state-patterns](EXPERIENCE.md#state-patterns). Highlights
 - Server unreachable: a danger notice; nothing is assumed routed.
 - Invalid active configuration: a warning on every page.
 - Stale configurator form, field errors with a summary, missing folder as a warning, import errors per line.
+- Failed with copies left downstream: each copy and why it stays; the document becomes partly delivered; "Remove this copy…" with an inline confirmation where removal needs a person.
+- Document conditions: partly delivered, held duplicate, open on another screen (read-only, from E06), held after a restore; one condition panel, precedence in the spine.
+- Overview and every page: files present but not taken (counts by reason, possibly incomplete among them), low free space and intake paused, a stalled executor, a failed snapshot, documents held after a restore.
 - Permission denied and offline: not applicable in E02 (one implicit actor, LAN only). E06 owns login and the error page.
 
 Keyframes for routing in place: `K0 document shown` → `K1 pending, entries disabled` → `K2a success + next document` or `K2b danger + same document`.
 
 ## Component and visual deltas
 
-Visual specs in [DESIGN.md#components](DESIGN.md#components); behaviour in [EXPERIENCE.md#component-patterns](EXPERIENCE.md#component-patterns). New components: nav bar with reserved slots, entry button (label + one-line description, 44px minimum), preview frame with "Open in new tab" or "Download", result banner (success, danger, pending), notice, field error with error summary, route step row (move up, move down, remove; fixed final "Release the original"), first-run checklist, TOML code excerpt.
+Visual specs in [DESIGN.md#components](DESIGN.md#components); behaviour in [EXPERIENCE.md#component-patterns](EXPERIENCE.md#component-patterns). New components: nav bar with reserved slots, entry button (label + one-line description, 44px minimum), preview frame with "Open in new tab" or "Download", result banner (success, danger, pending), notice, field error with error summary, route step row (move up, move down, remove; fixed final "Release the original"), first-run checklist, TOML code excerpt. Added after the reviews: condition panel (warning, never red: the document waits, it is not broken), inline confirmation (never a modal), condition badge, consumer tag, nav attention dot, danger notice.
 
 ## Microcopy and accessibility
 
 - Voice: plain, short, factual; say what happened and what to do; use configured labels. Do/Don't in [EXPERIENCE.md#voice-and-tone](EXPERIENCE.md#voice-and-tone).
-- English and French text for every new string, with Fluent keys aligned to the contract's `config-<code>` rule: [EXPERIENCE.md#microcopy](EXPERIENCE.md#microcopy).
+- English and French text for every new string, with Fluent keys aligned to the contract's `config-<code>` rule: [EXPERIENCE.md#microcopy](EXPERIENCE.md#microcopy) and, for the review update, [Microcopy added after the reviews](EXPERIENCE.md#microcopy-added-after-the-reviews-2026-12-11).
+- Help texts describe what a receiving application does in generic words and never name a product (INV-11); configured labels show as written.
 - Floor (no formal WCAG target): labels on every field, error summary that takes focus, `aria-live` result banner, status by icon and words, 4.5:1 text contrast, `lang` matches the language: [EXPERIENCE.md#accessibility-floor](EXPERIENCE.md#accessibility-floor).
 
 ## Mockups and visual references
 
-Both files are self-contained (inline CSS and JS, no external request), with a state switcher and a device switch. They accept a deep link such as `#state=refused&dev=ipadp&lang=fr`. The spines win on conflict.
+All files are self-contained (inline CSS and JS, no external request), with a state switcher and a device switch. They accept a deep link such as `#state=refused&dev=ipadp&lang=fr`. The spines win on conflict.
 
 | File | Shows | Linked from |
 | --- | --- | --- |
 | [mockups/queue-view.html](mockups/queue-view.html) | Queue view on PC, iPad landscape and portrait, English and French; states: document, routing, done, refused, failed, routed elsewhere, reopened after refusal, no preview, no entries, document list, empty queue, server unreachable, invalid configuration | [EXPERIENCE.md#queue-view](EXPERIENCE.md#queue-view), [#routing-result-and-refusal](EXPERIENCE.md#routing-result-and-refusal) |
-| [mockups/configurator.html](mockups/configurator.html) | Configurator on PC and iPad portrait, English; states: entries list, entry form, entry form with errors, destination with missing folder and staging field, saved, stale form, import and export, import errors, valid import, first run, first run done | [EXPERIENCE.md#configurator](EXPERIENCE.md#configurator), [#import-and-export](EXPERIENCE.md#import-and-export), [#first-run](EXPERIENCE.md#first-run) |
+| [mockups/configurator.html](mockups/configurator.html) | Configurator on PC and iPad portrait, English; states: entries list, entry form, entry form with errors, destination with missing folder and staging field, saved, stale form, import and export, import errors, valid import, first run, first run done. Its destination form predates the reviews: [review-states.html](mockups/review-states.html) wins | [EXPERIENCE.md#configurator](EXPERIENCE.md#configurator), [#import-and-export](EXPERIENCE.md#import-and-export), [#first-run](EXPERIENCE.md#first-run) |
+| [mockups/review-states.html](mockups/review-states.html) | The 2026-12-11 review update on PC and iPad portrait, English and French, with "Show keys" to display each Fluent key; states: overview (oldest age, held and partly delivered counts, input status, low space), failed with a copy left, remove a copy, partly delivered, other entry chosen, held duplicate and its confirmation, open on another screen, held after restore, Settings, destination form (with "also looks into subfolders" and Advanced, both marked pending E02-OQ-29), destination warnings | [EXPERIENCE.md#document-conditions](EXPERIENCE.md#document-conditions), [#queue-overview](EXPERIENCE.md#queue-overview), [#destination-form](EXPERIENCE.md#destination-form) |
 
 The mockups use inline CSS and JS only because they are standalone files; the real templates may not (AD-3).
 
 ## System impact and deferred
 
 - **Upstream adoption:** [DESIGN.md](DESIGN.md) tokens and the nav bar, entry button, result banner and notice components should move to an initiative `ux-system` when one is created (owner: Sally with Sofia; trigger: E03 adds the history and incident screens).
-- **Room left, not built:** History with undo (E03, same `/history` URL), held-duplicate confirmation (E03), nested queues and option lists with search, recents and refresh (E04, inside the entry column), dry run, revision history and rollback (E05, "History" slot in the configurator header), login, user menu, language choice, error page and incidents (E06, reserved nav slots), retention settings with the shortening confirmation (E03, AD-5).
+- **Room left, not built:** History with undo (E03, same `/history` URL), the full held state and incidents (E03; E02 has the minimal guard), trash as an administrator-only entry with confirmation (E03), per-queue access rights and security events (E06), journal export (proposed E06), "expect the file to be taken within" on "takes" destinations (E03/E06), nested queues and option lists with search, recents and refresh (E04, inside the entry column), dry run, revision history and rollback (E05, "History" slot in the configurator header), login, user menu, language choice, error page and incidents (E06, reserved nav slots), retention settings with the shortening confirmation (E03, AD-5).
 - **Deferred polish:** dark mode; keyboard digit shortcuts for entries (Q-10); creating a destination from inside the route editor (Q-11); a folder picker below `/nas/` (Q-12); a diff of the import against the active revision (E05).
 
 ## Alignment with the epic PRD and architecture
@@ -144,30 +167,70 @@ John's epic PRD (draft 1.2.0) and Winston's technical design and contract (draft
 6. **Language before E06 (Q-5)**, shared with John: needs a rule in `i18n` or `web`.
 7. **Ids re-cited.** Winston's design cites the earlier E02-REQ numbering (see John point 1). *Dependency:* re-cite after John freezes the ids.
 
+### Points from the review update (2026-12-11)
+
+Read last at 22:48: John's epic PRD (22:48; E02-REQ-77 to E02-REQ-122, E02-OQ-21 to E02-OQ-29, stories S1–S6) and Winston's contract (22:39) and technical design (22:44, "Points to agree with John and Sally", which answers Q-14 to Q-23 and lists the keys this spine now carries). The three now agree on: consumer behaviour per destination, default `unknown`; deletion off by default, warned (not refused) on a destination that keeps files or is unknown; confirmed removal of an unchanged copy; partly delivered with "missing copies only" for the same entry; held with reasons duplicate and restored, confirmed before routing; "routed" worded as delivered and verified; the overview with oldest age, files not taken by reason, free space; possibly incomplete files left in the input. Winston's contract already uses this spine's keys.
+
+**Points to agree with Winston**
+
+1. **Another entry on a partly delivered document.** *Winston:* a decision per present copy (`copy.<copy_id>` = `leave|remove`), else `copy_undecided` (spine AD-35); he maps a single "Route anyway" to `leave` for each copy. *Position:* adopted, with "Leave it" preselected inside the single inline confirmation. Agreed.
+2. **`/` with one queue.** *Winston:* redirect only "when nothing needs attention". *Position:* adopted; earlier drafts of this spine always redirected.
+3. **Copy line "already there".** *Position:* add `already_present` to the contract's `copy_line` with key `routing-copy-already-there` (E02-REQ-91). *Why:* the Details list must say the file was already there and was never removed.
+4. **Snapshot failure and restore notices.** *Position:* the overview and every page read the last `snapshot.failed` and `system.restored` to show `snapshot-failed` and `restore-held-notice`; the contract names no Fluent key for them yet. *Why:* E02-REQ-101 and E02-REQ-103.
+5. **Running routing age on the overview** (`overview-routing-running`) and the stalled notice (`routing-running-long`) read the `health` data; the contract lists them only for `/health`. *Position:* expose them to the overview view model too.
+6. **Fields beyond John's requirements.** `watches_subfolders` and the Advanced block (`file_mode`, `file_group`, `copy_timeout`) are in the contract and designed, marked pending the administrator's decision (E02-OQ-29); dropped from the form if not kept.
+7. **Precedence of conditions.** *Position:* the queue view model gives one condition (open elsewhere, then restored, duplicate, partly delivered) and lists the rest in Details.
+
+**Points to agree with John**
+
+1. **Confirm and route in one request.** John's E02-REQ-95 says "route only after the person confirms"; Winston's `confirm_hold` does it in the route POST. *Position:* two taps for a held document. No disagreement left, only to confirm in the acceptance tests.
+2. **E02-OQ-23 (a), another entry.** *Position:* the merged design above; the administrator decides.
+3. **E02-OQ-21, removal setting on "keeps".** *Position:* warn, do not refuse (all three agree).
+4. **E02-OQ-24, discard of a held duplicate.** *Position:* not built until decided; skip is the exit.
+5. **E02-OQ-22, "trials" answers.** One tap with no confirmation (E02-OQ-19) still holds for plain queued documents in this design; holds and partly delivered documents now carry their own confirmations, which answers most of the risk the question raises.
+6. **Settings snapshot-off warning.** Not in his requirements. *Position:* keep the warning; it is a message, not a rule.
+7. **Possibly incomplete.** His journey E02-UJ-5 alternate still says Pointsman "holds it as possibly incomplete, and the person checks every page before confirming", while E02-REQ-99 and his rules table leave the file in the input. *Position:* follow E02-REQ-99; the journey sentence should be aligned.
+8. **"Same entry" (E02-REQ-90, E02-OQ-23 c).** *Position:* by destination, as Winston answers: any entry whose route covers every destination holding a delivered copy delivers only the missing copies, one tap. *Why:* robust to a configuration change between the two routings; the same entry is a special case.
+9. **Snapshot failure notice on every page** follows E02-REQ-101 ("shown until a later snapshot succeeds"); Winston's spine says "on the overview". *Position:* every page, as John requires.
+
 ## Open questions
 
 | ID | Question | Owner | Needed by | Status |
 | --- | --- | --- | --- | --- |
-| **Q-1 — Confirm before routing** | Does E02, which has no undo, need a confirmation before routing? Proposal: no | Administrator, with John | S3 | Open |
-| **Q-2 — iPad whole PDF** | Does iPad Safari show every page of a PDF in the preview frame? "Open in new tab" is always present as the fallback | Administrator, on the NAS (E02-OQ-3) | S2 | Open |
+| **Q-1 — Confirm before routing** | Does E02, which has no undo, need a confirmation before routing? | — | — | Settled: no (E02-OQ-19 accepted). Holds and partly delivered documents with another entry still confirm |
+| **Q-2 — iPad whole PDF** | Does iPad Safari show every page of a PDF in the preview frame? | — | — | Settled: yes (epic Notes, E02-OQ-3); "Open in new tab" stays |
 | **Q-3 — Remove in E02** | Is "Remove" in the E02 configurator? | — | — | Settled: E02-REQ-02 and the contract `remove` route |
-| **Q-4 — Missing path** | Warning or error when a folder does not exist at save time? | Administrator (E02-OQ-6) | S1 | Warning in PRD assumption and arch AD-24; administrator to confirm |
-| **Q-5 — Language before E06** | Browser `Accept-Language` with English fallback until E06? | Winston, with John | S1 | Being adopted by Winston (reconciliation round, 2026-12-11) |
-| **Q-6 — Release step** | Is release a fixed last step? | — | — | Settled: contract `route_rule`, arch Points with Sally |
-| **Q-7 — Ids frozen** | Ids read-only after the first save? | Administrator, with Winston (E02-OQ-12) | S1 | Adopted by arch AD-23; open in the PRD |
-| **Q-8 — Entry order** | Configuration order with move up and down? | Administrator, with Sally (E02-OQ-15) | S1 | Contract `move` route; open in the PRD |
-| **Q-9 — Unreadable file** | What does the queue view show when a stored file cannot be read? | Winston, with Sally (E02-OQ-16) | S2 | Treatment accepted by arch; see Winston point 3 |
+| **Q-4 — Missing path** | Warning or error when a folder does not exist at save time? | — | — | Settled: warning (E02-OQ-6 accepted) |
+| **Q-5 — Language before E06** | Browser `Accept-Language` with English fallback until E06? | — | — | Settled (E02-OQ-20 accepted; contract `web.language`) |
+| **Q-6 — Release step** | Is release a fixed last step? | — | — | Settled: contract `route_rule` |
+| **Q-7 — Ids frozen** | Ids read-only after the first save? | — | — | Settled (E02-OQ-12 accepted) |
+| **Q-8 — Entry order** | Configuration order with move up and down? | — | — | Settled (epic Notes, E02-OQ-15) |
+| **Q-9 — Unreadable file** | What does the queue view show when a stored file cannot be read? | — | — | Settled (E02-OQ-16 accepted) |
 | **Q-10 — Keyboard shortcuts** | Digit keys 1–9 to choose an entry on the PC? | Administrator | After first real use | Deferred, not in E02 |
 | **Q-11 — New destination from a route** | Create a destination from inside the route editor? | Administrator | E05 | Deferred, not in E02 |
-| **Q-12 — Folder picker** | A "Browse…" picker below `/nas/` for paths? | John (scope), Winston (route) | S1 | Open; proposal: not in E02 |
+| **Q-12 — Folder picker** | A "Browse…" picker below `/nas/` for paths? | — | — | Settled: not in E02 (E02-OQ-17 accepted) |
 | **Q-13 — Banner duration** | Does the success banner stay 10 s, or until the next routing only? | Administrator, at the first trial | S3 | Open |
+| **Q-14 — Confirmed removal of a copy** | Does E02 let a person remove a copy left downstream after an inline confirmation? | — | — | In requirements (E02-REQ-80) and contract; administrator to confirm with John's E02-OQ-21 |
+| **Q-15 — Another entry on a partly delivered document** | Single confirmation or a decision per copy? | Administrator (John's E02-OQ-23 a) | S3 | Merged design proposed (per copy, "Leave it" preselected) |
+| **Q-16 — "Same entry"** | Same entry id, or any entry covering the delivered destinations? | Administrator (John's E02-OQ-23 c) | S3 | Winston and this spine: by destination (any covering entry); E02-REQ-90 says "same entry" |
+| **Q-17 — Discard a held duplicate** | Is there a discard exit in E02? | Administrator (John's E02-OQ-24) | S5 | Open; not built until settled |
+| **Q-18 — Possibly incomplete: held or left** | Taken and held, or left in the input? | — | — | Settled in requirements: left in the input (E02-REQ-99); "take it anyway" is John's E02-OQ-25 |
+| **Q-19 — Claims per screen** | Can "open on another screen" arise before E06? | — | — | Settled by the contract: no (claims per actor); designed for E06 |
+| **Q-20 — Free-space thresholds** | Warning and pause thresholds | Administrator (John's E02-OQ-26) | S2 | Contract: pause below `min_free_mb` (1024 MiB proposed), warn below twice it |
+| **Q-21 — Removal setting on "keeps"** | Refused or warned? | Administrator (John's E02-OQ-21) | S1 | All three propose a warning; contract `allow_delete.not_takes` |
+| **Q-22 — "Watches subfolders"** | Setting that turns the staging warning into an error | Administrator (John's E02-OQ-29) | S1 | In the contract; designed conditionally |
+| **Q-23 — Journal export epic** | Which epic builds the journal export? | Administrator, with Sofia (initiative OQ-15) | Before E06 is refined | John proposes E06 |
+| **Q-24 — Long routing threshold** | When is a routing too long? | — | — | Settled by the contract: alarm time 2 × the sum of `copy_timeout` plus 60 s; values in John's E02-OQ-26 |
 
-None blocks the start of S1. Q-2 and Q-9 must be closed before S2 is accepted, Q-1 before S3.
+None blocks the start of S1; Q-21 and Q-22 change only a warning. Q-20 must be closed before S2 is accepted; Q-14 to Q-16 before S3; Q-17 before S5.
 
 ## Assumptions
 
-- The language follows `Accept-Language` until E06 (Q-5).
 - The success banner stays until the next routing or 10 s (Q-13).
-- Ids are frozen after the first save; entries are ordered with move up and down (Q-7, Q-8, following the draft architecture).
+- Held and partly delivered documents keep their intake order in the queue.
+- "Leave it" is preselected for each delivered copy when another entry is chosen.
+- Turning the nightly snapshot off only warns.
+- Confirming a hold and routing happen in one request after the entry tap (two taps for a held document).
+- Files present but not taken show as counts on the overview; their names only in the configurator's input detail.
 - The DESIGN.md tokens are this epic's proposal; no brand input exists and the administrator has not seen them.
 - French microcopy is this spine's proposal; the stories may refine wording, not meaning.

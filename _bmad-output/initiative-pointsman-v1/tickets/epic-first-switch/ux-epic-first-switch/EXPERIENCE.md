@@ -10,12 +10,16 @@ sources:
   - ../../../arch-spine-pointsman/arch-spine-pointsman.md
   - ../prd-epic-first-switch/prd-epic-first-switch.md
   - ../arch-epic-first-switch/contract.yaml
+  - ../../../reviews/review-workflow-2026-12-11.md
+  - ../../../reviews/review-records-2026-12-11.md
   - DESIGN.md
 ---
 
 # Pointsman E02 — Experience spine
 
-Screens, flows, states and copy for the [E02 First switch](../epic-first-switch.md) epic. Requirements are John's [epic PRD](../prd-epic-first-switch/prd-epic-first-switch.md) (E02-REQ-01 to E02-REQ-76, frozen by John on 2026-12-11; ids are grouped by topic, not in numeric order); configuration keys, validation codes and web routes are Winston's [contract](../arch-epic-first-switch/contract.yaml) (draft). Winston's prose [technical design](../arch-epic-first-switch/arch-epic-first-switch.md) (AD-21 to AD-33) settles most points this spine raised. All were read on 2026-12-11 while still in draft; the [Requirement map](#requirement-map) ties this spine to them. Visual tokens: [DESIGN.md](DESIGN.md) (standalone, set by this epic). Mockups in [mockups/](mockups/) illustrate this spine; **the spine wins on conflict**.
+Screens, flows, states and copy for the [E02 First switch](../epic-first-switch.md) epic. Requirements are John's [epic PRD](../prd-epic-first-switch/prd-epic-first-switch.md) (E02-REQ-01 to E02-REQ-122; E02-REQ-01 to E02-REQ-76 frozen by John on 2026-12-11, E02-REQ-77 to E02-REQ-122 added the same day after the reviews; ids are grouped by topic, not in numeric order); configuration keys, validation codes and web routes are Winston's [contract](../arch-epic-first-switch/contract.yaml) (draft). Winston's prose [technical design](../arch-epic-first-switch/arch-epic-first-switch.md) (AD-21 to AD-33) settles most points this spine raised. All were read on 2026-12-11 while still in draft; the [Requirement map](#requirement-map) ties this spine to them. Visual tokens: [DESIGN.md](DESIGN.md) (standalone, set by this epic). Mockups in [mockups/](mockups/) illustrate this spine; **the spine wins on conflict**.
+
+**Update after the workflow and records reviews (2026-12-11).** The administrator's decisions in the [initiative Notes](../../../initiative-pointsman-v1.md#notes) ("after the workflow and records reviews" and the four follow-ups) are settled and drive this revision; the findings come from the [workflow review](../../../reviews/review-workflow-2026-12-11.md) (WF-*) and the [records review](../../../reviews/review-records-2026-12-11.md) (RM-*). New or changed on screen: the destination form (consumer behaviour, deletion setting, collision policy, staging and marker placement, plain help), the [Document conditions](#document-conditions) of the queue view (partly delivered, held duplicate, open on another screen, held after a restore), the configurator [Settings](#settings), the wording of "routed" and of copies left downstream, the [Queue overview](#queue-overview) (oldest age, input status, free space) and the slots [Reserved for later epics](#reserved-for-later-epics). Where the reviews only proposed a direction and no decision exists, this spine marks the design `[OPEN: Q-n]`.
 
 Shared nouns come verbatim from the PRD [Shared nouns and seams](../../../prd-pointsman/prd-pointsman.md#shared-nouns-and-seams) (Input, Document, Queue, Entry, Route, Destination, Actor, Journal, Configuration) and the spine's technical names (Routing, Step, Claim). The UI shows them in English and French through Fluent (AD-4); names and descriptions written in the configuration show as written.
 
@@ -25,14 +29,17 @@ Shared nouns come verbatim from the PRD [Shared nouns and seams](../../../prd-po
 - **Network:** every asset embedded; `Content-Security-Policy: default-src 'self'` (AD-3). Consequence for templates: no inline `<script>`, no inline `style`, no `hx-on` attribute handlers. Behaviour lives in `assets/js/*.js`; styles in `assets/css/*.css`.
 - **Devices:** a PC browser or an iPad (Safari) on the local network. Phones are not users (PRD). The layout supports widths from 768px upward and does not block narrower windows; it stacks.
 - **Actor:** until E06 every request runs as the implicit actor `local` (AD-14). There is no login, no role, no user menu in E02. Every screen leaves a slot for them.
-- **Languages:** every UI string has an English and a French Fluent message (AD-4). [ASSUMPTION: the language follows the browser's `Accept-Language`, English as fallback, until E06 adds a choice — see open question Q-5.]
+- **Languages:** every UI string has an English and a French Fluent message (AD-4). The language follows the browser's `Accept-Language`, English as fallback, until E06 adds a choice (E02-OQ-20, accepted; contract `web.language`).
 - **Speed target:** median triage time ≤ 30 s per document (initiative counter-metric). The queue view therefore opens on a document, routes in one tap, and shows the next document without a page load.
+- **What "routed" means (initiative decision, 2026-12-11):** routed means every copy was delivered to its folder and verified against the original; it never means the receiving application accepted the file. The UI says "delivered and verified", never "imported", "accepted" or "received by". Once a copy is taken, the receiving application's copy and trail are the record of reference; Pointsman is not an archive.
+- **Generic words only (INV-11):** help texts and messages describe what a receiving application does ("takes each file away", "keeps files in the folder") and never name a product. Configured labels (which may be product names) show as written.
+- **Ordinary triage stays one tap.** Every new hold below adds a step only to the documents it concerns; a plain queued document still routes on one tap with no confirmation (E02-OQ-19).
 
 ## Information Architecture
 
 | Surface | URL (AD convention) | Reached from | Purpose | Covers |
 | --- | --- | --- | --- | --- |
-| **Queue overview** | `/` | Nav bar product name; start page | Lists queues with document counts; opens the only queue directly when exactly one queue exists | CAP-6 |
+| **Queue overview** | `/` | Nav bar product name; start page | Lists queues with document counts, held and partly delivered counts and the age of the oldest document; shows input status and free space; opens the only queue directly when exactly one queue exists; its notices then show on the queue view ([Queue overview](#queue-overview)) | CAP-6, WF-I6, WF-I8 |
 | **Queue view** | `/queues/{id}` | Nav bar queue link; overview | Shows one document with its preview and the queue's entries; routes it in one choice | CAP-6, UJ-1, INV-4 |
 | **Document list (panel)** | `/queues/{id}` (fragment) | "All documents (n)" toggle in the queue view | Lists every document in the queue to open another one | CAP-6 |
 | **Routing result banner** | fragment in queue view | After an entry is chosen | Reports done, refused or failed, per destination | INV-1, INV-2, INV-5 |
@@ -40,10 +47,12 @@ Shared nouns come verbatim from the PRD [Shared nouns and seams](../../../prd-po
 | **Object form** | `/config/{kind}/{id}` and `/config/{kind}/new` (fragments) | "Add" or a row in a configurator section | Edits one input, destination, queue or entry, with field errors | CAP-7 |
 | **Import and export** | `/config/import`, `/config/export` | "Import and export" section of the configurator | Imports a TOML file as a new revision; downloads the active revision | CAP-7 |
 | **First run** | `/` redirects to `/config` | Any URL while the database holds no revision | The configurator alone, with a setup checklist | AD-20 |
-| **Recent routings** (conditional) | `/history` | Nav bar "Recent routings" | Read-only list of the latest routings: time, document, entry, outcome, actor. Exists only if E02-OQ-8 keeps E02-REQ-68; E03 extends the same page with undo | E02-REQ-68 |
+| **Recent routings** | `/history` | Nav bar "Recent routings" | Read-only list of the latest routings: time, document, entry, outcome, actor (E02-OQ-8 accepted); E03 extends the same page with undo | E02-REQ-68 |
 | **Input status notice** | fragment on `/`, `/queues/{id}`, `/config` | An input folder missing or unreadable, or a source Pointsman cannot delete | Says which input is unavailable and why; other inputs keep working | E02-REQ-30, E02-REQ-31 |
+| **Input status panel** | section of `/`; Inputs list in `/config` | Overview; a notice link | Per input: available or not, and counts of files present but not taken, by reason ([Queue overview](#queue-overview)) | E02-REQ-105, E02-REQ-115, E02-REQ-99, E02-REQ-76 |
+| **Document condition panel** | fragment in the queue view, above the entries | A document that is partly delivered, held (duplicate or restored), or open on another screen | Explains the condition and what a person may do ([Document conditions](#document-conditions)) | E02-REQ-88 to E02-REQ-90, E02-REQ-94, E02-REQ-95, E02-REQ-103 |
 
-Navigation: one nav bar on every page (see [DESIGN.md](DESIGN.md#components), `nav-bar`). Left: "Pointsman" and version. Middle: one link per queue with its count. Right: "Configuration". Reserved, hidden in E02: History (E03; shown in E02 as "Recent routings" only if E02-REQ-68 stays), Incidents (E06), user menu and language (E06).
+Navigation: one nav bar on every page (see [DESIGN.md](DESIGN.md#components), `nav-bar`). Left: "Pointsman" and version. Middle: one link per queue with its count; a small attention dot when the queue holds a held or partly delivered document. Right: "Configuration". Recent routings shows as "Recent routings" (E02-REQ-68, kept by the administrator's acceptance of E02-OQ-8); E03 renames it History. Reserved, hidden in E02: Incidents (E03/E06), Security events and Journal export (administrator only, E06), user menu and language (E06); see [Reserved for later epics](#reserved-for-later-epics).
 
 Non-UI parts of E02, owned by Winston's architecture and the stories: intake polling and the quiet period (INV-7, AD-7), copy-verify-rename (INV-2, AD-11), the journal and its actor (INV-8, AD-14), the CSP and outbound rule (INV-13, AD-3). The UI only reflects them (see [State Patterns](#state-patterns)).
 
@@ -82,10 +91,11 @@ The result appears as a banner at the top of the queue view, above the document 
 | Outcome | What the person sees | What happens next |
 | --- | --- | --- |
 | **Running** | Pending banner: "Routing *facture-2026-12.pdf* to Comptabilité famille…" (shown by the client at once, before the server answers) | Entries stay disabled until the outcome arrives. The server waits up to 30 s for the outcome, then returns a pending fragment that polls `/routings/{id}` (contract) |
-| **Done** (every copy verified) | Success banner: "*facture-2026-12.pdf* sent to Comptabilité famille: 2 copies verified." Details: one line per destination with a check | The next document shows at once under the banner. The banner stays until the next routing or 10 s, whichever comes first [ASSUMPTION: 10 s — Q-13] |
+| **Done** (every copy delivered and verified) | Success banner: "*facture-2026-12.pdf* sent to Comptabilité famille: 2 copies delivered and verified." Details: one line per destination with a check, then `routing-done-meaning` ("Delivered and verified: each file is in its folder and matches the original. Whether the receiving application accepted it is checked in that application.") | The next document shows at once under the banner. The banner stays until the next routing or 10 s, whichever comes first [ASSUMPTION: 10 s — Q-13] |
 | **Refused** (destination missing, INV-5) | Danger banner: "Not routed. The destination Kesh famille is missing. Nothing was copied. The document stays in this queue." | The same document stays on screen. The person can choose another entry, skip, or wait for the share to come back |
-| **Failed** (a copy failed, INV-1) | Danger banner: "Not routed. The copy to Paperless failed. Pointsman removed the other copies. The document stays in this queue." Details: one line per destination | The same document stays on screen |
-| **Failed, a copy already consumed** | Same as Failed, plus: "Paperless already took its copy; Pointsman could not remove it." | As Failed; the person decides what to do in Paperless |
+| **Failed, nothing left downstream** (a copy failed, every own copy removed, INV-1) | Danger banner: "Not routed. The copy to Paperless failed. The document stays in this queue." Details: one line per destination: `routing-copy-removed`, `routing-copy-failed` or `routing-copy-not-attempted` | The same document stays on screen, plain queued |
+| **Failed, copies left downstream** (INV-1 as restated: anything left is reported and tracked) | Same headline, then one line per copy that stays: `routing-copy-left-kept` (Pointsman was not allowed to remove it), `routing-failed-copy-left-missing` (gone: taken, or may have been), `-changed` or `-io-error`. A copy left because removal needs a person shows "Remove this copy…" ([Removing a copy left downstream](#removing-a-copy-left-downstream)) | The same document stays on screen, now **partly delivered** ([Document conditions](#document-conditions)) |
+| **Failed, name taken** (collision policy "Do not deliver", WF-C5) | Danger banner `routing-failed-name-taken` naming the destination and the file name | As the two Failed rows above |
 | **Already routed** (another screen routed it) | Neutral notice: "This document was routed from another screen." | The next document shows |
 
 Rules:
@@ -93,11 +103,91 @@ Rules:
 1. WHEN a routing ends as done, the queue view shows the next unclaimed document in the same response.
 2. IF a routing is refused or failed, THEN the queue view keeps the same document on screen.
 3. The refusal banner names every refused destination by its label (its id when it has no label) and the reason code in words: see [Microcopy](#microcopy), `routing-refused-*`.
-4. The failure banner names each destination whose copy failed and each copy Pointsman could not remove (AD-11).
-5. WHEN a person reopens a document whose last routing was refused, failed or incomplete, the document header shows `document-last-refused`, `document-last-failed` or `document-last-incomplete`. Example: "Last routing refused at 14:03 (Kesh famille): folder missing."
-6. The banner never shows a raw error message; it uses a Fluent message (spine Consistency conventions).
+4. The failure banner names each destination whose copy failed and each copy that stays downstream, with the reason it stays (AD-11, E02-REQ-52). It never says "Pointsman removed the other copies" unless every own copy was removed.
+5. Copy-left wording follows the destination's consumer behaviour: for "takes" a missing copy reads "already took its copy"; for "keeps" and "Not known" every copy left or gone reads "may already have been taken". Pointsman never states as fact that a copy in a "keeps" or "Not known" destination was or was not used.
+6. WHEN a person reopens a document whose last routing was refused, failed or incomplete, the document header shows `document-last-refused`, `document-last-failed` or `document-last-incomplete`. Example: "Last routing refused at 14:03 (Kesh famille): folder missing."
+7. The banner never shows a raw error message; it uses a Fluent message (spine Consistency conventions).
+8. A copy whose final name already held the same content counts as done (E02-REQ-49) and its Details line reads `routing-copy-already-there` ("…: the same file was already there"). Pointsman never removes such a copy on rollback, because it did not create it (WF-I2); after a failure its line keeps that wording and it is not listed as delivered by this routing.
 
-Incidents, the error page and alert emails are E03 and E06. In E02 the refusal is visible only in this banner and the document header. [Point for John, see the run summary.]
+Incidents, the error page and alert emails are E03 and E06. In E02 a refusal or failure is visible in this banner, the document header, the document's condition panel when copies stay downstream, and Recent routings.
+
+### Removing a copy left downstream
+
+By default Pointsman never deletes a copy without a person's confirmation (initiative decision). WHERE a destination has "Pointsman may remove its own unchanged copies here without asking" switched on, rollback removes the copy as before; elsewhere the copy stays and the document becomes partly delivered.
+
+1. Each copy that stays because removal needs a person shows a secondary button "Remove this copy…" in the Details list and in the document's condition panel.
+2. Tapping it replaces the row with an inline confirmation (no modal): `routing-copy-remove-prompt` ("Remove *facture.pdf* from Archive? It may already have been taken. Remove it only if nobody has used it.") with "Remove the copy" (danger style) and "Keep it".
+3. WHEN the person confirms, Pointsman removes the copy only if it still matches the fingerprint (a changed file is never deleted; spine rule), journals the removal with the actor, and updates the delivered list. IF the file changed or is gone, THEN the row reads `routing-failed-copy-left-changed` or `routing-failed-copy-left-missing` and nothing is removed.
+4. "Keep it" leaves the copy; it stays in the delivered list.
+
+Settled in requirements: E02-REQ-79 and E02-REQ-80 (contract route `POST /documents/{id}/copies/{copy_id}/remove`, journal `copy.removed` with `confirmed_by_person`). Whether the administrator keeps the confirmed removal is John's E02-OQ-21.
+
+## Document conditions
+
+Composition reference: [mockups/review-states.html](mockups/review-states.html), states "Partly delivered", "Other entry chosen", "Held duplicate", "Open on another screen", "Held after restore".
+
+A document in the queue view may carry one condition. The condition shows as a **condition panel** at the top of the entry column (above the entries; on iPad portrait, between the preview and the entries), with a warning accent, an icon, a title and one or two sentences. The document header repeats the title as a badge; the document list shows the same badge per row. The preview stays the largest thing on screen.
+
+**Precedence when several apply** (one panel, the first that applies; the others show as extra lines in the panel's Details): open on another screen → held after a restore → held duplicate → partly delivered. Read-only comes first because it removes the actions; the holds come next because they need a confirmation. The contract renders the panel on `GET /documents/{id}` and the badge in the document list (`/queues/{id}/documents`).
+
+**Order in the queue.** Held and partly delivered documents keep their intake order: the queue view does not jump to them or skip them. [ASSUMPTION: intake order; the overview counts them so they are not lost.]
+
+### Partly delivered
+
+Arises when a failed routing leaves copies downstream (see [Routing result and refusal](#routing-result-and-refusal)) or when a restart interrupts a routing after some copies were finished (`routing-incomplete`). Initiative decision: a partly delivered document records its delivered copies.
+
+- Requirements: E02-REQ-88 (kept queued as partly delivered), E02-REQ-89 (delivered copies shown), E02-REQ-90 (missing copies only), E02-REQ-81 (wording).
+- Panel title `document-partial-title` ("Partly delivered"). Body `document-partial`: "Routed with Comptabilité famille on 11 Dec, 14:03, but not finished. Delivered: Kesh famille. Missing: Paperless." Each delivered copy line carries its consumer wording ("may already have been taken" for "keeps" and "Not known").
+- Every entry whose route covers each destination already holding a delivered copy (the entry used last is always one of them) stays in its place and gains a second line `document-partial-same-entry` ("Delivers only the missing copies (1)"). Tapping it routes at once, one tap, and copies only to the destinations without a delivered copy (E02-REQ-90; Winston's skip rule by destination, AD-27). The success banner then reads `routing-done-remaining` ("…: the 1 remaining copy delivered and verified. All 2 copies are now in place.").
+- Any other entry (its route leaves out a destination holding a delivered copy): the first tap does not route. The panel shows `document-partial-other-entry-warning` inline ("The copies already delivered stay recorded against this document. Choose for each one, then route to Santé.") with one row per delivered copy and two radio buttons, `document-partial-copy-leave` ("Leave it", preselected) and `document-partial-copy-remove` ("Remove it if unchanged"), then "Route anyway" and "Cancel". This merges Winston's per-copy decision (spine AD-35; contract form field `copy.<copy_id>` = `leave|remove`, refusal `copy_undecided`) with this spine's single confirmation: the form always sends a decision per copy, so `routing-refused-copy-undecided` only arises from a stale page. Leaving a copy journals `copy.left`. [OPEN: John's E02-OQ-23 (a) — the administrator decides between Winston's per-copy decision and a single "Route anyway"; this design satisfies both if "Leave it" may be preselected.]
+- The skip works by destination, so a configuration change between the two routings needs no special case: an entry gains the second line exactly when its route covers every destination holding a delivered copy. [OPEN: John's E02-OQ-23 (c) — E02-REQ-90 says "the same entry"; Winston and this spine read it by destination, which includes the same entry.]
+- "Remove this copy…" appears beside each delivered copy that stays because removal needs a person ([Removing a copy left downstream](#removing-a-copy-left-downstream)).
+
+### Held duplicate (minimal guard in E02)
+
+Requirements: E02-REQ-93 (held), E02-REQ-94 (reason and earlier document or routing shown), E02-REQ-95 (confirm before routing), E02-REQ-96 (journaled), E02-REQ-97 (person only); story S5. The route POST carries `confirm_hold=true` after the inline confirmation; without it the contract answers `routing-refused-hold-unconfirmed` (a stale page).
+
+Initiative decision: a fingerprint already seen holds the document until a person confirms (INV-3 brought forward). E02 has only the minimal guard; the full held state, its settings and incidents stay with E03.
+
+- Panel title `document-held-duplicate-title` ("Held: same content already routed"). Body `document-held-duplicate`: "A file with the same content was routed on 9 Dec, 10:12 with Comptabilité famille (file scan_0912.pdf). Routing it again may deliver it twice." A link `document-held-earlier-link` ("See the earlier routing") opens that routing's details (`/routings/{id}`, the Recent routings detail). WHEN the earlier document was itself never routed (still queued), the body reads `document-held-duplicate-queued` and links to that document instead.
+- Entries stay visible. The first tap on an entry does not route: the panel shows `document-held-confirm-prompt` ("Route to Comptabilité famille although the same content was already routed?") with "Route anyway" and "Cancel". Confirming records the person as the confirming actor and the warning in the journal (John's initiative PRD, E03 saved notes), moves the document from held to queued and routes it, in one request. John's state diagram shows "Held → Queued: person confirms" as its own step; this design folds the confirmation into the chosen entry so a held document costs two taps, not three (point for John).
+- "Discard as duplicate" (`document-held-discard`) is not built in E02 unless John's E02-OQ-24 adds a discard exit; until then the person can skip the document. Trashing is reserved to the administrator with confirmation (initiative decision), so a discard, if added, follows the same rule.
+- An agent never confirms a held document (initiative decision, person-only action); nothing in E02 lets anything but a person's tap do it.
+
+### Possibly incomplete (not a queue-view state in E02)
+
+John's E02-REQ-99 and Winston's input key `check_complete` (default on) settle it: a stable PDF or JPEG that fails its end-of-file check is **left in the input**, counted as possibly incomplete and checked again at each scan; it never reaches a queue. It shows only in the [input status panel](#queue-overview) (`input-not-taken-possibly-incomplete`). No queue-view panel exists for it. If John's E02-OQ-25 adds a "take it anyway" action, it would sit in the configurator's input detail, not in the queue view.
+
+### Open on another screen (read-only)
+
+From WF-M4. The claim (AD-15, E02-REQ-34) is held by someone else.
+
+- The queue view opens the document read-only: preview, header and list work; entries and Skip are replaced by the panel `document-claimed-by-other` ("Read-only. Anna has this document open until 14:35.") and a primary button `document-claimed-next` ("Show the next document").
+- Before E06 there is one implicit actor, so the claim cannot tell two people apart and this state does not arise (contract: `POST /documents/{id}/claim` answers 409 only "when another actor holds it"). The panel is designed now so E06 only switches it on. The E02 wording `document-claimed-by-other-screen` ("Read-only. This document is open on another screen until 14:35.") is kept for the case Winston keys claims per browser session.
+- WHEN the claim expires, the panel changes to `document-claimed-free` ("This document is free now.") with "Open it".
+
+### Held after a restore
+
+Requirements: E02-REQ-100 to E02-REQ-103; story S6. The journal records `system.restored` and `document.held` (reason `restored`); confirming journals `document.confirmed`.
+
+Initiative decision: after a restore of `/data`, documents not yet routed are held for verification (RM-B1).
+
+- Panel title `document-held-restore-title` ("Verify before routing"). Body `document-held-restore`: "Pointsman was restored from a backup taken on 10 Dec, 02:00. This document may have been routed after that backup. Check its destinations before you route it."
+- The first tap on an entry asks `document-held-restore-confirm` ("I checked the destinations: route to Comptabilité famille.") with "Route" and "Cancel".
+- Every page shows the notice `restore-held-notice` ("12 documents are held after a restore. Each needs a check before routing.") until none is left; the overview counts them.
+- The restore procedure itself is written documentation (E02), not a screen.
+
+## Queue overview
+
+Composition reference: [mockups/review-states.html](mockups/review-states.html), state "Overview".
+
+1. One row per queue: label, document count, `overview-oldest` ("Oldest waiting: 3 days"), and, when not zero, `overview-held` ("2 held") and `overview-partial` ("1 partly delivered"). Ages under an hour read in minutes, under two days in hours, then in days (Fluent `NUMBER` with a selector).
+2. WHEN exactly one queue exists and nothing needs attention, `/` opens it directly; otherwise `/` shows the overview (contract `GET /`). The queue view always shows `queue-count-oldest` ("7 documents · oldest waiting 3 days") above the document header (E02-REQ-106).
+3. **Input status panel**, below the queues (E02-REQ-105): one row per input with its state (available, unavailable, source kept, error, intake paused) and, when any, `input-not-taken` ("4 files present but not taken") expanded by reason: `input-not-taken-zero-byte` (E02-REQ-115), `-subfolder` (E02-REQ-25), `-ignored` (E02-REQ-24), `-unreadable-name` (E02-REQ-76), `-possibly-incomplete` (E02-REQ-99). The help line `input-not-taken-help` says Pointsman leaves these files where they are. Counts only; no file names on the overview [ASSUMPTION: names stay in the configurator's input detail, where the administrator can act on them]. The panel hides when every input is available and nothing is left untaken.
+4. **Free space of Pointsman's data folder** (E02-REQ-107, WF-I8): `data-space-low` warning on every page when free space falls below twice `store.min_free_mb`; `data-space-paused` danger notice when intake pauses below `min_free_mb` (contract; default 1024 MiB, value pending John's E02-OQ-26). Routing of queued documents keeps working.
+5. **Routing running too long** (E02-REQ-109 to E02-REQ-111): the overview shows the age of a running routing (`overview-routing-running`, "Routing in progress for 2 min"). WHEN the executor is stalled (contract `health`: heartbeat older than 60 s, or the routing older than its alarm time, 2 × the sum of `copy_timeout` plus 60 s), every page shows `routing-running-long` with a link to the routing's details. A step past its deadline fails with `routing-failed-timeout`.
+6. **Snapshot** (E02-REQ-101): WHEN the last nightly snapshot failed, every page shows the warning `snapshot-failed` until a later one succeeds. WHEN Pointsman started on a restored snapshot, every page shows `restore-held-notice` while held documents remain.
+7. The panel and notices stay out of E06's content-free digest except as kinds and counts (INV-14; the age in the digest is John's initiative OQ-18).
 
 ## Configurator
 
@@ -106,19 +196,57 @@ Composition reference: [mockups/configurator.html](mockups/configurator.html).
 **Page structure:**
 
 - Header: "Configuration" and the active revision line: "Active revision 7 · saved 11 Dec 2026, 14:03 · by local". Room on the right for "History" (E05).
-- Section navigation (left column on wide screens, tabs on narrow): Destinations, Queues, Inputs, Entries, Import and export. The order follows the dependency order: an input names a queue; an entry names a queue and destinations.
+- Section navigation (left column on wide screens, tabs on narrow): Destinations, Queues, Inputs, Entries, Settings, Import and export. The order follows the dependency order: an input names a queue; an entry names a queue and destinations. Settings holds the whole-installation values (contract `[store]`, `[snapshot]`, route `/config/settings`).
 - Each section: a list of its objects (label, id, key facts) and an "Add …" button. Choosing a row or "Add" opens the object form in place (htmx swap); the list stays visible on wide screens.
 
 **Object forms (fields shown; exact keys belong to Winston's E02 architecture):**
 
 | Object | Fields | Notes |
 | --- | --- | --- |
-| Destination | Label (optional; the id shows when empty), id, folder path, marker file (optional), staging folder (optional, contract AD-27) | Path is a text field. A "Browse…" folder picker below `/nas/` is a proposal, not in the contract yet ([Q-12](ux-epic-first-switch.md#open-questions)) |
+| Destination | Label (optional; the id shows when empty), id, folder path, **what happens to files here** (consumer behaviour), **removal without asking**, **name collision**, marker file (optional) with its place, staging folder (optional, contract AD-27) | See [Destination form](#destination-form). Path is a text field; no folder picker in E02 (E02-OQ-17, accepted) |
 | Queue | Label, id | — |
-| Input | Label (optional), id, folder path, queue (select), scan interval (s, default 10, 2–3600), quiet period (s, default 60, 5–86400), ignore patterns (one per line) | Defaults shown as placeholders, not prefilled values. The list row shows the input status (available, unavailable, source kept) |
+| Input | Label (optional), id, folder path, queue (select), scan interval (s, default 10, 2–3600), quiet period (s, default 60, 5–86400), ignore patterns (one per line), "Check that PDF and JPEG files are complete" (checkbox, default on, `check_complete`), "Delete again a file that comes back within … days" (default 7, 0 turns it off, `reappear_days`) | Defaults shown as placeholders, not prefilled values. Help for the last two: `configurator-input-check-complete-help`, `configurator-input-reappear-help` (no product named). The list row shows the input status (available, unavailable, source kept, paused) |
 | Entry | Label (≤ 80 characters), id, one-line description (≤ 200 characters), queue (select), route | Route editor below. Label unique within its queue |
 
-**Ids:** WHEN a person types a label in a new object, the form proposes an id from the label (lowercase letters, digits, single hyphens, 1–48 characters; contract `id_rule`). The person can change the proposed id before the first save. After the first save, the form shows the id as read-only text (contract AD-23; John's E02-OQ-12 still open — Q-7).
+### Destination form
+
+Composition reference: [mockups/review-states.html](mockups/review-states.html), states "Destination form" and "Destination warnings". Fields in this order, each with a visible label and a one-line help text under it (`configurator-destination-*-help`). Help texts describe behaviour in generic words and never name a product (INV-11).
+
+| Field | Control | Default | Help (English; French in [Microcopy](#microcopy)) |
+| --- | --- | --- | --- |
+| Label, id | Text | — | As other objects |
+| Folder | Text, mono | — | "The folder that receives the copies. Pointsman never creates it." |
+| What happens to files here (`consumer`) | Three radio buttons: "The receiving application takes each file away", "Files stay in the folder", "Not known" | **Not known** (initiative decision) | "Pointsman uses this to word its reports and to decide what it may clean up after a failed routing. When unsure, keep "Not known": Pointsman then treats every copy here as possibly taken." |
+| Removal without asking (`allow_delete`) | Checkbox "Pointsman may remove its own unchanged copies here without asking" | Off (initiative decision: never delete without a person's confirmation by default) | "Only after a failed routing (and, later, an undo). Leave it off if anything besides the receiving application relies on files here. When off, Pointsman leaves the copy and asks a person." |
+| When a file with the same name is already there | Two radio buttons mapped to `on_name_taken`: "Add a number: invoice (2).pdf" (`suffix`), "Do not deliver: the routing fails" (`refuse`) | Add a number (WF-C5) | "Pointsman never overwrites a file. Choose "Do not deliver" if the receiving application cannot cope with a changed name." |
+| Marker file (optional) | Text, mono (`marker`); then two radio buttons mapped to `marker_in_parent`: "In this folder" (`false`) / "In the folder above it" (`true`) | In this folder | "While the marker file is missing, Pointsman refuses to route here: it shows the share is not mounted. If the receiving application picks up or removes unknown files, put the marker in the folder above." |
+| Staging folder (optional) | Text, mono | — | "Pointsman writes each copy here first and moves it into the folder above only when it is complete and verified. Use a folder next to the destination, not inside it, if the receiving application also looks into subfolders." |
+
+| The application also looks into subfolders | Checkbox (`watches_subfolders`) | Off | `configurator-destination-watches-subfolders-help`: "Tick this if the receiving application also picks up files in subfolders. Pointsman then refuses a staging folder inside the destination." **Pending the administrator's decision (E02-OQ-29)**: built only if kept |
+| Advanced (a closed disclosure) | File mode (text, mono, e.g. 0664), file group (number), time limit per copy (s, default 300) | Unset, unset, 300 | `configurator-destination-file-mode-help`, `configurator-destination-file-group-help`, `configurator-destination-copy-timeout-help`. **Pending the administrator's decision (E02-OQ-29)**: the whole block (file mode, group, time limit per copy) is built only if kept; the keys come from Winston's AD-34 (WF-C3). Without it, the step deadline of E02-REQ-109 uses the contract default |
+
+Rules:
+
+1. "What happens to files here" is always answered; "Not known" is preselected on a new destination and is never shown as an error.
+2. The removal checkbox is available whatever the consumer behaviour. WHEN it is on and the behaviour is "Files stay in the folder" or "Not known", a warning shows under it: `config-allow-delete-not-takes` (contract warning `allow_delete.not_takes`; "Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing without asking anyone."). The save is allowed. The setting is per destination (E02-REQ-78). Whether a "keeps" destination may allow it at all is John's E02-OQ-21; all three designs warn rather than refuse.
+3. WHEN the staging folder lies inside the destination folder, the form shows the warning `config-staging-inside-destination` under the staging field and still saves (E02-REQ-82). WHERE "The application also looks into subfolders" is ticked, the same case is an error, `config-staging-inside-watched-destination` (contract), and the save is refused.
+4. WHEN the marker is "In the folder above it" (`marker_in_parent`, E02-REQ-85), the marker path is resolved against the parent of the destination folder; the help line under the field shows the resolved path in mono so the administrator sees where Pointsman will look (`configurator-destination-marker-resolved`).
+5. The list row of a destination shows its consumer behaviour as a short tag ("takes files", "keeps files", "not known") and a "removes without asking" tag when the checkbox is on.
+6. Reserved, hidden in E02: "Expect the file to be taken within … minutes" (contract reserved key `destination.expect_taken_within`, E03; incident "copy not taken after delay"; only when the behaviour is "takes"). See [Reserved for later epics](#reserved-for-later-epics).
+
+### Settings
+
+One form for the values that belong to the whole installation (contract `[store]`, `[snapshot]`; `GET`/`POST /config/settings`; each save is a revision like any other).
+
+| Field | Control | Default | Help key |
+| --- | --- | --- | --- |
+| Minimum free space for Pointsman's data (MiB) | Number, 100–1048576 | 1024 (John's E02-OQ-26) | `configurator-settings-min-free-help` |
+| Nightly snapshot | Checkbox "Write a snapshot each night" | On | `configurator-settings-snapshot-help` |
+| Snapshot time | Text HH:MM | 02:30 | `configurator-settings-snapshot-at-help` |
+
+WHEN the administrator turns the snapshot off, the warning `configurator-settings-snapshot-off` shows under it and the save is allowed [ASSUMPTION: warning only; no requirement covers it]. E03 adds retention settings to this form.
+
+**Ids:** WHEN a person types a label in a new object, the form proposes an id from the label (lowercase letters, digits, single hyphens, 1–48 characters; contract `id_rule`). The person can change the proposed id before the first save. After the first save, the form shows the id as read-only text (contract AD-23; E02-OQ-12 accepted).
 
 **Route editor (inside the entry form):**
 
@@ -137,11 +265,11 @@ Composition reference: [mockups/configurator.html](mockups/configurator.html).
 4. Each error shows under its field. An error summary at the top of the form lists every error as a link to its field.
 5. IF an error concerns another object, THEN the summary names that object and links to it. Example: "Entry Comptabilité famille, step 1: the destination kesh-famille does not exist."
 6. IF the configuration changed after the person opened the form, THEN Pointsman refuses the save and offers to reload the form (E02-REQ-60; contract `revision.stale`, form field `base_revision`).
-7. IF a destination or input folder does not exist now, THEN the form shows a warning under the path and still saves (E02-REQ-20; contract `path.missing_now`; John's E02-OQ-6 still open — Q-4).
+7. IF a destination or input folder does not exist now, THEN the form shows a warning under the path and still saves (E02-REQ-20; contract `path.missing_now`; E02-OQ-6 accepted).
 
-**Remove:** each object form has "Remove" (E02-REQ-02). Removal is a save: validation and the state check run (AD-5). IF another object references it, THEN the summary lists the referencing objects. IF documents still use it, THEN the error reads the contract's `state.in_use` message with the count (E02-REQ-17). E05 adds the user-facing removal rules (E02-OQ-9).
+**Remove:** each object form has "Remove" (E02-REQ-02). Removal is a save: validation and the state check run (AD-5). IF another object references it, THEN the summary lists the referencing objects. IF documents still use it, or a destination holds a present copy of a document not yet routed (E02-REQ-122), THEN the error reads the contract's `state.in_use` message with the count (E02-REQ-17). E05 adds the user-facing removal rules (E02-OQ-9).
 
-**Entry order:** the entries of a queue show in the queue view in configuration order. The Entries section offers move up / move down per entry within its queue; each move is a save (contract route `/config/{kind}/{id}/move`; John's E02-OQ-15 still open — Q-8).
+**Entry order:** the entries of a queue show in the queue view in configuration order. The Entries section offers move up / move down per entry within its queue; each move is a save (contract route `/config/{kind}/{id}/move`; E02-OQ-15 decided by the administrator).
 
 **Unsaved changes:** IF a person leaves an object form with unsaved changes, THEN the browser asks to confirm (small script in `assets/js/`).
 
@@ -174,15 +302,28 @@ Composition reference: [mockups/configurator.html](mockups/configurator.html), s
 5. WHEN the first revision exists, the full nav bar appears. Queue views with no input feeding them show their empty state.
 6. WHEN the checklist is complete, the header shows "Pointsman is ready. Documents dropped into À traiter appear in its queue after about a minute." with a link to the queue.
 
-## Recent routings (conditional)
+## Recent routings
 
-Exists only if the administrator keeps E02-REQ-68 (John's E02-OQ-8). No mockup: it is a plain table.
+Kept in E02: the administrator accepted the joint recommendation on E02-OQ-8 (epic Notes, 2026-12-11). No mockup: it is a plain table.
 
 - URL `/history` (contract), so E03 extends the same page with undo instead of adding a second one. Nav label in E02: "Recent routings"; E03 renames it "History".
-- One row per routing, newest first, 50 per page with "Older": time, document file name, entry label, outcome (done, refused, failed, incomplete) with icon and words, actor.
-- A row opens the routing's details: each destination and its outcome (the `/routings/{id}` fragment).
+- One row per routing, newest first, 50 per page with "Older": time, document file name, entry label, outcome (done, refused, failed, incomplete; "partly delivered" when copies stayed downstream; "remaining copies" for a routing that delivered only the missing copies) with icon and words, actor, and "confirmed by" when a person confirmed a hold.
+- A row opens the routing's details: each destination and its outcome (the `/routings/{id}` fragment); "done" reads "delivered and verified". This is also the target of "See the earlier routing" from a held duplicate.
 - Read-only. No undo, no re-route, no filter in E02.
 - Empty state: "No routing yet."
+
+## Reserved for later epics
+
+Decided by the administrator on 2026-12-11, built later. E02 builds none of them and shows none of them; it keeps room so later epics add them without moving what users learnt.
+
+| Item | Decision | Where it will appear | Room kept in E02 |
+| --- | --- | --- | --- |
+| Trash | Reserved to the administrator role, with confirmation; "trash is an entry like any other" (John's initiative PRD, Scope) | An entry button shown to the administrator only, last in the list and separated from the others, whose first tap asks an inline confirmation naming the file and the retention (same pattern as the holds). Before E06 the implicit actor holds the administrator's rights (John's OQ-17, proposal) | The entry list and the inline confirmation pattern already exist; nothing else |
+| Per-queue access rights | In v1 (settles OQ-7) | Nav bar and overview list only the queues a person may see; a queue URL without the right shows E06's permission page; the configurator's Queue form gains "Who may triage this queue" | Queue links and overview rows come from one list, so filtering is one change; the queue form keeps room under its fields |
+| Incidents, including "copy not taken after delay" | Content-free incident when a copy to a "takes" destination is still present after a configured delay | Nav "Incidents" slot (E03/E06); the destination form gains "Expect the file to be taken within … minutes" for "takes" destinations; a partly delivered document links its incident | Hidden nav slot; hidden destination field (see [Destination form](#destination-form) rule 6) |
+| Security events | E06: user created, role changed, logins, opening a retained original | Administrator-only page beside the journal export; opening a retained original shows a one-line notice that the opening is recorded | Reserved nav slot, administrator only |
+| Journal export | v1 includes a journal export; journal retention at least as long as the retention of originals | Administrator-only "Export the journal" with a date range, beside Security events, following the configuration export pattern | None needed in E02. John proposes E06 (initiative PRD OQ-15); Q-23 follows it |
+| Retention of originals (90 days by default) | Initiative decision; setting in E03 | Configurator, E03 settings | As before (E03) |
 
 ## Voice and Tone
 
@@ -195,6 +336,9 @@ Plain, short, factual. Say what happened and what the person can do. Name destin
 | "Nothing waiting in À traiter." | "Hooray, inbox zero!" |
 | "The destination kesh-famille does not exist." | "Invalid reference." |
 | "Importing replaces the whole active configuration." | "Are you sure?" |
+| "2 copies delivered and verified." | "Imported into the accounting software." |
+| "The copy in Archive is gone; it may already have been taken." | "Archive consumed the copy." (for a "keeps" or "Not known" destination) |
+| "The receiving application takes each file away." | "Paperless consumes the file." (in help text: no product names, INV-11) |
 
 ## Microcopy
 
@@ -211,26 +355,26 @@ Fluent keys follow `<screen>-<element>` (spine conventions). Validation messages
 | `queue-empty-hint` | New files appear here about a minute after they stop changing in the input folder. | Les nouveaux fichiers apparaissent ici environ une minute après leur dernière modification dans le dossier d'entrée. |
 | `queue-no-entries` | This queue has no entries yet. Add one in the configuration. | Cette file n'a pas encore d'entrée. Ajoutez-en une dans la configuration. |
 | `routing-running` | Routing { $file } to { $entry }… | Envoi de { $file } vers { $entry }… |
-| `routing-done` | { $file } sent to { $entry }: { $count } copies verified. | { $file } envoyé vers { $entry } : { $count } copies vérifiées. |
+| `routing-done` | { $file } sent to { $entry }: { $count } copies delivered and verified. | { $file } envoyé vers { $entry } : { $count } copies déposées et vérifiées. |
 | `routing-refused-missing` | Not routed. The destination { $destination } is missing. Nothing was copied. The document stays in this queue. | Non envoyé. La destination { $destination } est introuvable. Rien n'a été copié. Le document reste dans cette file. |
 | `routing-refused-marker-missing` | Not routed. The destination { $destination } is not mounted: its marker file is missing. Nothing was copied. The document stays in this queue. | Non envoyé. La destination { $destination } n'est pas montée : son fichier témoin manque. Rien n'a été copié. Le document reste dans cette file. |
 | `routing-refused-not-writable` | Not routed. Pointsman cannot write to the destination { $destination }. Nothing was copied. The document stays in this queue. | Non envoyé. Pointsman ne peut pas écrire dans la destination { $destination }. Rien n'a été copié. Le document reste dans cette file. |
 | `routing-refused-not-a-directory` | Not routed. The destination { $destination } is not a folder. Nothing was copied. The document stays in this queue. | Non envoyé. La destination { $destination } n'est pas un dossier. Rien n'a été copié. Le document reste dans cette file. |
 | `routing-refused-staging-unusable` | Not routed. The staging folder of { $destination } cannot be used. Nothing was copied. The document stays in this queue. | Non envoyé. Le dossier de préparation de { $destination } est inutilisable. Rien n'a été copié. Le document reste dans cette file. |
-| `routing-failed-io-error` | Not routed. The copy to { $destination } failed. Pointsman removed the other copies. The document stays in this queue. | Non envoyé. La copie vers { $destination } a échoué. Pointsman a supprimé les autres copies. Le document reste dans cette file. |
-| `routing-failed-copy-left-missing` | { $destination } already took its copy; Pointsman could not take it back. | { $destination } a déjà pris sa copie ; Pointsman n'a pas pu la reprendre. |
+| `routing-failed-io-error` | Not routed. The copy to { $destination } failed. The document stays in this queue. | Non envoyé. La copie vers { $destination } a échoué. Le document reste dans cette file. |
+| `routing-failed-copy-left-missing` | `{ $consumer -> [takes] { $destination } already took its copy; Pointsman could not take it back. *[other] The copy in { $destination } is gone; it may already have been taken. }` | `{ $consumer -> [takes] { $destination } a déjà pris sa copie ; Pointsman n'a pas pu la reprendre. *[other] La copie dans { $destination } a disparu ; elle a peut-être déjà été prise. }` |
 | `routing-failed-copy-left-changed` | The copy { $file } in { $destination } now has other content; Pointsman left it in place. | La copie { $file } dans { $destination } a maintenant un autre contenu ; Pointsman l'a laissée en place. |
 | `routing-failed-copy-left-io-error` | Pointsman could not remove the copy { $file } from { $destination }. Remove it by hand. | Pointsman n'a pas pu supprimer la copie { $file } de { $destination }. Supprimez-la à la main. |
-| `routing-failed-verify-mismatch` | Not routed. The copy to { $destination } did not match the original. Pointsman removed the other copies. The document stays in this queue. | Non envoyé. La copie vers { $destination } ne correspond pas à l'original. Pointsman a supprimé les autres copies. Le document reste dans cette file. |
-| `routing-failed-name-exhausted` | Not routed. Pointsman found no free file name in { $destination }. Pointsman removed the other copies. The document stays in this queue. | Non envoyé. Pointsman n'a trouvé aucun nom de fichier libre dans { $destination }. Pointsman a supprimé les autres copies. Le document reste dans cette file. |
+| `routing-failed-verify-mismatch` | Not routed. The copy to { $destination } did not match the original. The document stays in this queue. | Non envoyé. La copie vers { $destination } ne correspond pas à l'original. Le document reste dans cette file. |
+| `routing-failed-name-exhausted` | Not routed. Pointsman found no free file name in { $destination }. The document stays in this queue. | Non envoyé. Pointsman n'a trouvé aucun nom de fichier libre dans { $destination }. Le document reste dans cette file. |
 | `routing-failed-source-unreadable` | Not routed. Pointsman cannot read this document's stored file. Nothing was copied. The document stays in this queue. | Non envoyé. Pointsman ne peut pas lire le fichier enregistré de ce document. Rien n'a été copié. Le document reste dans cette file. |
 | `routing-pending-long` | Still routing. This page updates when the routing ends. | Envoi en cours. Cette page se met à jour à la fin de l'envoi. |
 | `routing-already-routed` | This document is no longer in this queue: it was routed, or is being routed, from another screen. | Ce document n'est plus dans cette file : il a été envoyé, ou est en cours d'envoi, depuis un autre écran. |
 | `routing-refused-config-invalid` | Not routed. The active configuration has errors, so Pointsman routes nothing until they are fixed. The document stays in this queue. | Non envoyé. La configuration active contient des erreurs ; Pointsman n'envoie rien tant qu'elles ne sont pas corrigées. Le document reste dans cette file. |
-| `routing-incomplete` | Pointsman restarted during this routing. The document is back in this queue. These copies were finished and stay in place: { $copies }. Check them before you route the document again. | Pointsman a redémarré pendant cet envoi. Le document est de retour dans cette file. Ces copies étaient terminées et restent en place : { $copies }. Vérifiez-les avant d'envoyer à nouveau le document. |
+| `routing-incomplete` | Pointsman restarted during this routing. The document is back in this queue, partly delivered. Finished copies stay in place: { $copies }. Routing it again with the same entry delivers only the missing copies. | Pointsman a redémarré pendant cet envoi. Le document est de retour dans cette file, partiellement livré. Les copies terminées restent en place : { $copies }. L'envoyer à nouveau avec la même entrée ne livre que les copies manquantes. |
 | `document-last-refused` | Last routing refused at { $time } ({ $destination }): { $reason }. | Dernier envoi refusé à { $time } ({ $destination }) : { $reason }. |
 | `document-last-failed` | Last routing failed at { $time } ({ $destination }): { $reason }. | Dernier envoi échoué à { $time } ({ $destination }) : { $reason }. |
-| `document-last-incomplete` | Last routing interrupted by a restart at { $time }. Check the finished copies before you route again. | Dernier envoi interrompu par un redémarrage à { $time }. Vérifiez les copies terminées avant d'envoyer à nouveau. |
+| `document-last-incomplete` | Last routing interrupted by a restart at { $time }. Finished copies stay in place. | Dernier envoi interrompu par un redémarrage à { $time }. Les copies terminées restent en place. |
 | `configurator-active-revision` | Active revision { $number } · saved { $time } · by { $actor } | Révision active { $number } · enregistrée le { $time } · par { $actor } |
 | `configurator-saved` | Saved. Active revision is now { $number }. | Enregistré. La révision active est maintenant la { $number }. |
 | `configurator-errors-summary` | The configuration was not saved. Fix { $count } errors: | La configuration n'a pas été enregistrée. Corrigez { $count } erreurs : |
@@ -241,7 +385,7 @@ Fluent keys follow `<screen>-<element>` (spine conventions). Validation messages
 | `config-path-loop` | This creates a loop: { $path } and the input { $input } are the same folder, or one lies inside the other, so copies would come back as new documents. | Ceci crée une boucle : { $path } et l'entrée { $input } sont le même dossier, ou l'un est dans l'autre ; les copies reviendraient comme nouveaux documents. |
 | `config-path-missing-now` | This folder does not exist now. Routes to it will be refused until it exists. | Ce dossier n'existe pas actuellement. Les envois vers lui seront refusés tant qu'il n'existe pas. |
 | `config-route-no-copy` | The route must copy to at least one destination. | L'envoi doit copier vers au moins une destination. |
-| `config-state-in-use` | { $kind } { $id } cannot be removed or renamed: { $count } documents are still queued or routing with it. | { $kind } { $id } ne peut pas être supprimé ni renommé : { $count } documents l'utilisent encore en file ou en cours d'envoi. |
+| `config-state-in-use` | { $kind } { $id } cannot be removed or renamed: { $count } documents still need it (queued, held, routing, or partly delivered there). | { $kind } { $id } ne peut pas être supprimé ni renommé : { $count } documents en ont encore besoin (en file, retenus, en cours d'envoi, ou partiellement livrés là). |
 | `config-revision-stale` | The configuration changed since this form was opened (revision { $base } → { $active }). | La configuration a changé depuis l'ouverture de ce formulaire (révision { $base } → { $active }). |
 | `configurator-reload` | Reload | Recharger |
 | `configurator-invalid-active` | The active configuration has errors. Pointsman takes no new file and routes nothing until they are fixed. | La configuration active contient des erreurs. Pointsman ne prend aucun nouveau fichier et n'envoie rien tant qu'elles ne sont pas corrigées. |
@@ -267,6 +411,145 @@ Fluent keys follow `<screen>-<element>` (spine conventions). Validation messages
 | `request-cross-site-refused` | This change was refused because it did not come from a Pointsman page. Nothing changed. Reload the page and try again. | Cette modification a été refusée, car elle ne venait pas d'une page de Pointsman. Rien n'a changé. Rechargez la page et réessayez. |
 | `server-unreachable` | Pointsman does not answer. Check the network. Nothing was routed by this action. | Pointsman ne répond pas. Vérifiez le réseau. Cette action n'a rien envoyé. |
 
+### Microcopy added after the reviews (2026-12-11)
+
+Same rules as above. `{ $consumer }` takes `takes`, `keeps` or `unknown` (the destination's behaviour). `{ $age }` is formatted by the template (minutes, hours, days) before it reaches Fluent; `{ $time }` is a local time or date-time. Keys for validation warnings follow the contract rule `config-<code>`; codes and routes come from Winston's contract (read 2026-12-11, 22:39), which already lists these keys.
+
+| Key | English | French |
+| --- | --- | --- |
+| `configurator-destination-path-help` | The folder that receives the copies. Pointsman never creates it. | Le dossier qui reçoit les copies. Pointsman ne le crée jamais. |
+| `configurator-destination-consumer` | What happens to files here | Ce que deviennent les fichiers ici |
+| `configurator-destination-consumer-takes` | The receiving application takes each file away | L'application qui reçoit enlève chaque fichier |
+| `configurator-destination-consumer-keeps` | Files stay in the folder | Les fichiers restent dans le dossier |
+| `configurator-destination-consumer-unknown` | Not known | Inconnu |
+| `configurator-destination-consumer-help` | Pointsman uses this to word its reports and to decide what it may clean up after a failed routing. When unsure, keep "Not known": Pointsman then treats every copy here as possibly taken. | Pointsman s'en sert pour formuler ses comptes rendus et pour savoir ce qu'il peut nettoyer après un envoi échoué. En cas de doute, gardez « Inconnu » : Pointsman considère alors que chaque copie ici a peut-être été prise. |
+| `configurator-destination-tag-takes` | takes files | enlève les fichiers |
+| `configurator-destination-tag-keeps` | keeps files | garde les fichiers |
+| `configurator-destination-tag-unknown` | not known | inconnu |
+| `configurator-destination-allow-delete` | Pointsman may remove its own unchanged copies here without asking | Pointsman peut supprimer ici ses propres copies inchangées sans demander |
+| `configurator-destination-allow-delete-help` | Only after a failed routing (and, later, an undo). Leave it off if anything besides the receiving application relies on files here. When off, Pointsman leaves the copy and asks a person. | Seulement après un envoi échoué (et, plus tard, une annulation). Laissez décoché si autre chose que l'application qui reçoit s'appuie sur les fichiers d'ici. Décoché, Pointsman laisse la copie et demande à une personne. |
+| `config-allow-delete-not-takes` | Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing without asking anyone. | Les fichiers d'ici peuvent servir de pièces à quelqu'un. Pointsman supprimera ses copies inchangées après un envoi échoué sans demander à personne. |
+| `configurator-destination-tag-removes` | removes without asking | supprime sans demander |
+| `configurator-destination-collision` | When a file with the same name is already there | Quand un fichier du même nom s'y trouve déjà |
+| `configurator-destination-collision-suffix` | Add a number: invoice (2).pdf | Ajouter un numéro : facture (2).pdf |
+| `configurator-destination-collision-refuse` | Do not deliver: the routing fails | Ne pas livrer : l'envoi échoue |
+| `configurator-destination-collision-help` | Pointsman never overwrites a file. Choose "Do not deliver" if the receiving application cannot cope with a changed name. | Pointsman n'écrase jamais un fichier. Choisissez « Ne pas livrer » si l'application qui reçoit ne supporte pas un nom modifié. |
+| `configurator-destination-marker` | Marker file (optional) | Fichier témoin (facultatif) |
+| `configurator-destination-marker-inside` | In this folder | Dans ce dossier |
+| `configurator-destination-marker-parent` | In the folder above it | Dans le dossier parent |
+| `configurator-destination-marker-help` | While the marker file is missing, Pointsman refuses to route here: it shows the share is not mounted. If the receiving application picks up or removes unknown files, put the marker in the folder above. | Tant que le fichier témoin manque, Pointsman refuse d'envoyer ici : cela montre que le partage n'est pas monté. Si l'application qui reçoit prend ou supprime les fichiers inconnus, placez le témoin dans le dossier parent. |
+| `configurator-destination-marker-resolved` | Pointsman looks for { $path } | Pointsman cherche { $path } |
+| `configurator-destination-staging` | Staging folder (optional) | Dossier de préparation (facultatif) |
+| `configurator-destination-staging-help` | Pointsman writes each copy here first and moves it into the destination only when it is complete and verified. Use a folder next to the destination, not inside it, if the receiving application also looks into subfolders. | Pointsman écrit d'abord chaque copie ici et ne la place dans la destination qu'une fois complète et vérifiée. Utilisez un dossier à côté de la destination, pas à l'intérieur, si l'application qui reçoit regarde aussi les sous-dossiers. |
+| `config-staging-inside-destination` | The staging folder lies inside the destination. An application that also watches subfolders may pick up unfinished copies. A folder next to the destination is safer. | Le dossier de préparation se trouve dans la destination. Une application qui surveille aussi les sous-dossiers pourrait prendre des copies inachevées. Un dossier à côté de la destination est plus sûr. |
+| `routing-done-meaning` | Delivered and verified: each file is in its folder and matches the original. Whether the receiving application accepted it is checked in that application. | Déposé et vérifié : chaque fichier est dans son dossier et identique à l'original. Son acceptation par l'application qui reçoit se vérifie dans cette application. |
+| `routing-done-remaining` | { $file } sent to { $entry }: { $count } remaining copies delivered and verified. All { $total } copies are now in place. | { $file } envoyé vers { $entry } : { $count } copies manquantes déposées et vérifiées. Les { $total } copies sont maintenant en place. |
+| `routing-copy-removed` | { $destination }: copy removed | { $destination } : copie supprimée |
+| `routing-copy-failed` | { $destination }: copy failed | { $destination } : copie échouée |
+| `routing-copy-not-attempted` | { $destination }: not attempted | { $destination } : pas tenté |
+| `routing-copy-delivered` | `{ $consumer -> [takes] { $destination }: delivered and verified *[other] { $destination }: delivered and verified; it may already have been taken }` | `{ $consumer -> [takes] { $destination } : déposée et vérifiée *[other] { $destination } : déposée et vérifiée ; elle a peut-être déjà été prise }` |
+| `routing-copy-left-kept` | { $destination }: copy left in place. It may already have been taken; Pointsman does not remove copies here without a person's confirmation. | { $destination } : copie laissée en place. Elle a peut-être déjà été prise ; Pointsman ne supprime pas de copie ici sans la confirmation d'une personne. |
+| `routing-copy-remove` | Remove this copy… | Supprimer cette copie… |
+| `routing-copy-remove-prompt` | Remove { $file } from { $destination }? It may already have been taken. Remove it only if nobody has used it. | Supprimer { $file } de { $destination } ? Elle a peut-être déjà été prise. Ne la supprimez que si personne ne l'a utilisée. |
+| `routing-copy-remove-confirm` | Remove the copy | Supprimer la copie |
+| `routing-copy-remove-keep` | Keep it | La garder |
+| `routing-copy-removed-by-person` | { $destination }: copy removed by { $actor } | { $destination } : copie supprimée par { $actor } |
+| `routing-failed-name-taken` | Not routed. A different file named { $file } is already in { $destination }, and this destination does not accept a changed name. The document stays in this queue. | Non envoyé. Un autre fichier nommé { $file } se trouve déjà dans { $destination }, et cette destination n'accepte pas de nom modifié. Le document reste dans cette file. |
+| `routing-failed-name-taken.short` | name already taken | nom déjà pris |
+| `document-partial-title` | Partly delivered | Partiellement livré |
+| `document-partial` | Routed with { $entry } on { $time }, but not finished. Delivered: { $delivered }. Missing: { $missing }. | Envoyé avec { $entry } le { $time }, mais pas terminé. Livré : { $delivered }. Manquant : { $missing }. |
+| `document-partial-same-entry` | Delivers only the missing copies ({ $count }) | Ne livre que les copies manquantes ({ $count }) |
+| `document-partial-other-entry-warning` | The copies already delivered stay recorded against this document. Choose for each one, then route to { $entry }. | Les copies déjà livrées restent inscrites pour ce document. Choisissez pour chacune, puis envoyez vers { $entry }. |
+| `document-partial-copy-leave` | Leave it | La laisser |
+| `document-partial-copy-remove` | Remove it if unchanged | La supprimer si elle est inchangée |
+| `document-route-anyway` | Route anyway | Envoyer quand même |
+| `document-route-cancel` | Cancel | Annuler |
+| `document-held-duplicate-title` | Held: same content already routed | Retenu : même contenu déjà envoyé |
+| `document-held-duplicate` | A file with the same content was routed on { $time } with { $entry } (file { $file }). Routing it again may deliver it twice. | Un fichier au contenu identique a été envoyé le { $time } avec { $entry } (fichier { $file }). L'envoyer à nouveau risque de le livrer deux fois. |
+| `document-held-duplicate-queued` | A file with the same content is already waiting in { $queue } (file { $file }). Routing both may deliver it twice. | Un fichier au contenu identique attend déjà dans { $queue } (fichier { $file }). Envoyer les deux risque de le livrer deux fois. |
+| `document-held-earlier-link` | See the earlier routing | Voir l'envoi précédent |
+| `document-held-confirm-prompt` | Route to { $entry } although the same content was already routed? | Envoyer vers { $entry } bien que le même contenu ait déjà été envoyé ? |
+| `document-held-discard` | Discard as duplicate | Écarter comme doublon |
+| `document-claimed-by-other` | Read-only. { $actor } has this document open until { $time }. | Lecture seule. { $actor } a ouvert ce document jusqu'à { $time }. |
+| `document-claimed-by-other-screen` | Read-only. This document is open on another screen until { $time }. | Lecture seule. Ce document est ouvert sur un autre écran jusqu'à { $time }. |
+| `document-claimed-next` | Show the next document | Afficher le document suivant |
+| `document-claimed-free` | This document is free now. | Ce document est libre maintenant. |
+| `document-claimed-open` | Open it | L'ouvrir |
+| `document-held-restore-title` | Verify before routing | À vérifier avant l'envoi |
+| `document-held-restore` | Pointsman was restored from a backup taken on { $time }. This document may have been routed after that backup. Check its destinations before you route it. | Pointsman a été restauré à partir d'une sauvegarde du { $time }. Ce document a peut-être été envoyé après cette sauvegarde. Vérifiez ses destinations avant de l'envoyer. |
+| `document-held-restore-confirm` | I checked the destinations: route to { $entry }. | J'ai vérifié les destinations : envoyer vers { $entry }. |
+| `document-route` | Route | Envoyer |
+| `restore-held-notice` | { $count } documents are held after a restore. Each needs a check before routing. | { $count } documents sont retenus après une restauration. Chacun doit être vérifié avant l'envoi. |
+| `overview-count` | { $count } documents | { $count } documents |
+| `overview-oldest` | Oldest waiting: { $age } | Le plus ancien attend depuis { $age } |
+| `overview-held` | { $count } held | { $count } retenus |
+| `overview-partial` | { $count } partly delivered | { $count } partiellement livrés |
+| `queue-count-oldest` | { $count } documents · oldest waiting { $age } | { $count } documents · le plus ancien attend depuis { $age } |
+| `input-status-title` | Inputs | Entrées |
+| `input-status-available` | Available | Disponible |
+| `input-not-taken` | { $count } files present but not taken | { $count } fichiers présents mais non pris |
+| `input-not-taken-zero-byte` | { $count } empty (0 bytes) | { $count } vides (0 octet) |
+| `input-not-taken-subfolder` | { $count } in subfolders | { $count } dans des sous-dossiers |
+| `input-not-taken-ignored` | { $count } with an ignored name | { $count } au nom ignoré |
+| `input-not-taken-unreadable-name` | { $count } with an unreadable name | { $count } au nom illisible |
+| `input-not-taken-possibly-incomplete` | { $count } possibly incomplete | { $count } peut-être incomplets |
+| `input-not-taken-help` | Pointsman leaves these files where they are. Move, rename or remove them in the input folder. | Pointsman laisse ces fichiers où ils sont. Déplacez-les, renommez-les ou supprimez-les dans le dossier d'entrée. |
+| `data-space-low` | Pointsman's data folder has { $free } left. Below { $threshold }, Pointsman takes no new file. | Le dossier de données de Pointsman n'a plus que { $free } de libre. En dessous de { $threshold }, Pointsman ne prend plus de nouveau fichier. |
+| `data-space-paused` | Pointsman's data folder has only { $free } left, so Pointsman takes no new file. Documents already in queues can still be routed. | Le dossier de données de Pointsman n'a plus que { $free } de libre ; Pointsman ne prend donc plus de nouveau fichier. Les documents déjà en file peuvent encore être envoyés. |
+| `history-outcome-partial` | partly delivered | partiellement livré |
+| `history-outcome-remaining` | remaining copies | copies manquantes |
+| `history-confirmed-by` | confirmed by { $actor } | confirmé par { $actor } |
+| `config-staging-inside-watched-destination` | The staging folder { $path } lies inside the destination, and the application there also watches subfolders: it would pick up unfinished copies. Use a folder next to the destination. | Le dossier de préparation { $path } se trouve dans la destination, et l'application qui reçoit surveille aussi les sous-dossiers : elle prendrait des copies inachevées. Utilisez un dossier à côté de la destination. |
+| `config-value-allowed` | { $key } must be one of: { $allowed }. | { $key } doit valoir l'une de ces valeurs : { $allowed }. |
+| `config-time-invalid` | { $key } must be a time of day written HH:MM. | { $key } doit être une heure écrite HH:MM. |
+| `config-file-mode-invalid` | The file mode { $value } must be three or four octal digits that give the owner read and write. | Le mode de fichier { $value } doit compter trois ou quatre chiffres octaux qui donnent au propriétaire la lecture et l'écriture. |
+| `configurator-destination-watches-subfolders` | The application also looks into subfolders | L'application regarde aussi dans les sous-dossiers |
+| `configurator-destination-watches-subfolders-help` | Tick this if the receiving application also picks up files in subfolders. Pointsman then refuses a staging folder inside the destination. | Cochez si l'application qui reçoit prend aussi les fichiers des sous-dossiers. Pointsman refuse alors un dossier de préparation placé dans la destination. |
+| `configurator-destination-advanced` | Advanced | Avancé |
+| `configurator-destination-file-mode` | File mode (optional) | Mode des fichiers (facultatif) |
+| `configurator-destination-file-mode-help` | Permissions given to each copy, so the receiving application can read and remove it. Leave empty to keep Pointsman's default. | Droits donnés à chaque copie, pour que l'application qui reçoit puisse la lire et la supprimer. Laissez vide pour garder le réglage par défaut de Pointsman. |
+| `configurator-destination-file-group` | File group (optional) | Groupe des fichiers (facultatif) |
+| `configurator-destination-file-group-help` | Numeric group given to each copy. Pointsman's container must belong to it. | Groupe numérique donné à chaque copie. Le conteneur de Pointsman doit en faire partie. |
+| `configurator-destination-copy-timeout` | Time limit per copy (seconds) | Délai par copie (secondes) |
+| `configurator-destination-copy-timeout-help` | A copy that takes longer fails, so a share that stopped answering does not block every routing. | Une copie qui dure plus longtemps échoue, pour qu'un partage qui ne répond plus ne bloque pas tous les envois. |
+| `configurator-input-check-complete` | Check that PDF and JPEG files are complete | Vérifier que les fichiers PDF et JPEG sont complets |
+| `configurator-input-check-complete-help` | A file that does not end like a complete file stays in the input and is checked again at each scan, so a scan or upload still in progress is not taken. | Un fichier qui ne se termine pas comme un fichier complet reste dans l'entrée et est revérifié à chaque passage ; un scan ou un transfert encore en cours n'est donc pas pris. |
+| `configurator-input-reappear` | Delete again a file that comes back within (days) | Supprimer à nouveau un fichier qui revient dans les (jours) |
+| `configurator-input-reappear-help` | Some sync tools put a deleted file back. Pointsman deletes such a file again, without a new document, if it is identical to one it took. 0 turns this off. | Certains outils de synchronisation remettent un fichier supprimé. Pointsman supprime à nouveau un tel fichier, sans nouveau document, s'il est identique à un fichier déjà pris. 0 désactive ce contrôle. |
+| `configurator-settings` | Settings | Réglages |
+| `configurator-settings-min-free` | Minimum free space for Pointsman's data (MiB) | Espace libre minimum pour les données de Pointsman (Mio) |
+| `configurator-settings-min-free-help` | Below this, Pointsman takes no new file and skips the nightly snapshot. A warning shows below twice this value. | En dessous, Pointsman ne prend plus de nouveau fichier et saute l'instantané de la nuit. Un avertissement apparaît en dessous du double de cette valeur. |
+| `configurator-settings-snapshot` | Write a snapshot each night | Écrire un instantané chaque nuit |
+| `configurator-settings-snapshot-help` | A consistent copy of Pointsman's database and documents, for your backup to save. The restore procedure uses it. | Une copie cohérente de la base et des documents de Pointsman, que votre sauvegarde conserve. La procédure de restauration s'en sert. |
+| `configurator-settings-snapshot-at` | Snapshot time | Heure de l'instantané |
+| `configurator-settings-snapshot-at-help` | Local time of the container, written HH:MM. | Heure locale du conteneur, au format HH:MM. |
+| `configurator-settings-snapshot-off` | Without a snapshot, a lost data folder loses every document still waiting. | Sans instantané, la perte du dossier de données fait perdre tous les documents en attente. |
+| `snapshot-failed` | Last night's snapshot failed ({ $reason }). The last good snapshot is from { $time }. | L'instantané de cette nuit a échoué ({ $reason }). Le dernier instantané réussi date du { $time }. |
+| `overview-routing-running` | Routing in progress for { $age } | Envoi en cours depuis { $age } |
+| `routing-failed-timeout` | Not routed. The copy to { $destination } took too long and was stopped. The document stays in this queue. | Non envoyé. La copie vers { $destination } a pris trop de temps et a été arrêtée. Le document reste dans cette file. |
+| `routing-failed-timeout.short` | copy took too long | copie trop longue |
+| `routing-failed-publish-unsupported` | Not routed. The folder of { $destination } does not allow Pointsman to place a finished copy safely. Nothing was left there. The document stays in this queue. | Non envoyé. Le dossier de { $destination } ne permet pas à Pointsman de déposer une copie terminée en toute sécurité. Rien n'y a été laissé. Le document reste dans cette file. |
+| `routing-failed-publish-unsupported.short` | folder does not allow a safe copy | dossier sans dépôt sûr |
+| `routing-refused-hold-unconfirmed` | Not routed. This document is held and needs your confirmation first. Nothing was copied. | Non envoyé. Ce document est retenu et demande d'abord votre confirmation. Rien n'a été copié. |
+| `routing-refused-hold-unconfirmed.short` | held, not confirmed | retenu, non confirmé |
+| `routing-refused-copy-undecided` | Not routed. Choose what happens to each copy already delivered, then route again. Nothing was copied. | Non envoyé. Choisissez ce que deviennent les copies déjà livrées, puis envoyez à nouveau. Rien n'a été copié. |
+| `routing-refused-copy-undecided.short` | delivered copies need a decision | copies livrées à décider |
+| `routing-running-long` | A routing has been running for { $minutes } minutes. Other routings wait until it ends. | Un envoi dure depuis { $minutes } minutes. Les autres envois attendent qu'il se termine. |
+| `routing-copy-already-there` | { $destination }: the same file was already there | { $destination } : le même fichier s'y trouvait déjà |
+| `overview-queues` | Queues | Files |
+| `queue-entries` | Entries | Entrées |
+| `routing-details` | Details | Détails |
+| `configurator-destination-title` | Destination | Destination |
+| `configurator-label` | Label | Libellé |
+| `configurator-destination-path` | Folder | Dossier |
+| `configurator-save` | Save | Enregistrer |
+| `configurator-cancel` | Cancel | Annuler |
+| `nav-recent-routings` | Recent routings | Envois récents |
+| `nav-incidents` (reserved, E03/E06) | Incidents | Incidents |
+| `nav-security-events` (reserved, E06) | Security events | Événements de sécurité |
+| `nav-journal-export` (reserved, epic open) | Export the journal | Exporter le journal |
+| `queue-trash` (reserved, E03, administrator only) | Move to trash… | Mettre à la corbeille… |
+
 **Short reasons for the document header.** `document-last-refused` and `document-last-failed` take `{ $reason }`, the `.short` Fluent attribute of the outcome's code key (for example `routing-refused-missing.short`). The full messages above stay for the banner; the header needs a phrase, not a sentence. `{ $destination }` is the destination label, or its id; `routing-refused-config-invalid` and `source-unreadable` have no destination, and then the parenthesis is left out (Fluent selector on an empty argument).
 
 | Attribute | English | French |
@@ -282,7 +565,7 @@ Fluent keys follow `<screen>-<element>` (spine conventions). Validation messages
 | `routing-failed-name-exhausted.short` | no free file name | aucun nom de fichier libre |
 | `routing-failed-source-unreadable.short` | stored file unreadable | fichier enregistré illisible |
 
-Plurals ("1 copy verified" / "2 copies verified"; French "1 copie vérifiée") use Fluent selectors; the table shows the plural form only. Developers add the singular variant in the `.ftl` files.
+Plurals ("1 copy delivered and verified" / "2 copies delivered and verified"; French "1 copie déposée et vérifiée") use Fluent selectors; the table shows the plural form only. Developers add the singular variant in the `.ftl` files.
 
 ## Component Patterns
 
@@ -300,6 +583,11 @@ Visual specs: [DESIGN.md#components](DESIGN.md#components).
 | Error summary | Object form, import | Top of the form; heading with the error count; each item links to its field or line; receives focus after a failed save |
 | Checklist | First run | Four items; each item is a link to its section; check mark when done |
 | Notice | Every page | Warning variant for an invalid active configuration; neutral variant for "routed from another screen" |
+| Condition panel | Queue view, entry column top | One per document (precedence in [Document conditions](#document-conditions)); warning accent, icon, title, body, optional Details; holds the inline confirmation; `role="region"` with the title as its name |
+| Inline confirmation | Condition panel, Details list of a banner | Replaces the triggering row in place; a sentence naming the action and its object, one primary or danger button and "Cancel"; focus moves to the sentence; Escape or "Cancel" restores the row; never a modal |
+| Entry button, second line | Queue view, partly delivered document | The entry used last shows "Delivers only the missing copies (n)" under its description, in `{colors.ink}` |
+| Consumer tag | Destination list row, Details lists | Short neutral tag: "takes files", "keeps files", "not known"; plus "removes without asking" when set |
+| Input status panel | Queue overview | One row per input; state with icon and words; not-taken counts by reason; hidden when everything is fine |
 
 ## State Patterns
 
@@ -321,6 +609,21 @@ Visual specs: [DESIGN.md#components](DESIGN.md#components).
 | Every page | Active configuration invalid | Warning notice with link to the configurator |
 | Every page | Change refused by the same-site guard (E02-REQ-75) | Danger notice `request-cross-site-refused`; the form keeps its input; nothing changed. A person reaches this state only through a stale or foreign page, never by normal use |
 | Queue overview, queue view, configurator | File name not valid UTF-8 in an input (E02-REQ-76) | Input status notice in error, `input-error-unreadable-name`; other files of the input keep coming |
+| Queue view | Failed, copies left downstream | Danger banner with one line per copy and its reason; document stays, now partly delivered; "Remove this copy…" where removal needs a person |
+| Queue view | Partly delivered | Condition panel; the last entry delivers only the missing copies on one tap; any other entry asks for confirmation |
+| Queue view | Held duplicate (E02 minimal guard) | Condition panel with the earlier routing and its link; first entry tap asks "Route anyway"; no discard unless John's E02-OQ-24 adds one |
+| Overview | Possibly incomplete file | Not a document: counted in the input status panel and checked again each scan (E02-REQ-99) |
+| Queue view | Open on another screen (from E06) | Read-only: entries and Skip replaced by the panel and "Show the next document"; panel turns to "free now" when the claim expires. Cannot arise with one implicit actor |
+| Queue view | Held after a restore | Condition panel "Verify before routing"; first entry tap asks for confirmation; every page shows `restore-held-notice` while any remain |
+| Queue view | Removing a copy | Inline confirmation; removal only if the copy is unchanged; outcome line replaces the row |
+| Queue overview | Files present but not taken | Input status panel with counts by reason and the help line |
+| Every page | Low free space for Pointsman's data | Warning `data-space-low` below twice `min_free_mb`; danger `data-space-paused` when intake pauses below `min_free_mb` |
+| Every page | Last snapshot failed | Warning `snapshot-failed` until a snapshot succeeds (E02-REQ-101) |
+| Every page | Executor stalled | Warning `routing-running-long` with a link to the routing (E02-REQ-110, E02-REQ-111) |
+| Queue view | Stale form for a held or partly delivered document | `routing-refused-hold-unconfirmed` or `routing-refused-copy-undecided`; the panel re-renders with its confirmation |
+| Configurator | Destination with removal on and behaviour "keeps" or "Not known" | Warning `config-allow-delete-not-takes` under the checkbox; save allowed |
+| Configurator | Staging folder inside the destination | Warning `config-staging-inside-destination`; save allowed. With "also looks into subfolders": error `config-staging-inside-watched-destination`, save refused |
+| Configurator | Snapshot turned off in Settings | Warning `configurator-settings-snapshot-off`; save allowed |
 | Configurator | First run | Checklist header; nav reduced |
 | Configurator | Validation error | Field errors and the error summary; input kept; no revision added |
 | Configurator | Stale form | `config-revision-stale` with a Reload button |
@@ -342,7 +645,7 @@ Visual specs: [DESIGN.md#components](DESIGN.md#components).
 - Tap or click. Every control is at least 44px high.
 - Keyboard on the PC: Tab order is header, entries in order, Skip, then the preview. Enter or Space on a focused entry routes. [Q-10: digit shortcuts 1–9 for entries are not in E02.]
 - No drag and drop anywhere (iPad).
-- No modal dialog on the triage path. The only confirmation in E02 is the import replace step, rendered inline.
+- No modal dialog on the triage path. Confirmations in E02 are all inline: the import replace step, removing a copy left downstream, and the first entry tap on a held document or on a partly delivered document with another entry. A plain queued document never asks.
 - Banned: hover-only controls, infinite scroll, auto-routing of any kind (INV-4).
 
 ## Accessibility Floor
@@ -377,7 +680,7 @@ Anna, a household user, on the iPad, Tuesday evening. She scanned an electricity
 3. She reads the amount and the sender in the preview.
 4. She taps "Comptabilité famille — Facture ou ticket du ménage : Kesh famille et Paperless".
 5. The pending banner appears; the entries dim.
-6. **Climax:** under a second later the banner reads "facture-2026-12.pdf sent to Comptabilité famille: 2 copies verified." and the next document is already in the preview.
+6. **Climax:** under a second later the banner reads "facture-2026-12.pdf sent to Comptabilité famille: 2 copies delivered and verified." and the next document is already in the preview.
 7. She carries on with the next document.
 
 Failure branch: the Kesh share is not mounted (UJ-4). Step 6 shows "Not routed. The destination Kesh famille is missing. Nothing was copied. The document stays in this queue." The invoice stays on screen. Anna taps "Skip to next document" and tells the administrator. (E06 adds the email.)
@@ -414,6 +717,18 @@ Failure branch: in step 6 the administrator removes the destination Kesh famille
 
 Failure branch: the file has a duplicate id. Pointsman lists "Line 14, entry.id: Another entry already uses the id compta-famille." with the line quoted. Nothing is saved.
 
+### Flow 5 — A routing fails after one copy was taken, and is finished later
+
+Anna, on the iPad. The destination "Archive" is set to "Not known", removal without asking off.
+
+1. Anna taps "Comptabilité famille" (copies to Archive, then Kesh famille).
+2. The copy to Archive is delivered and verified; the copy to Kesh famille fails because the share dropped mid-copy.
+3. The banner reads "Not routed. The copy to Kesh famille failed. The document stays in this queue." Details: "Archive: copy left in place. It may already have been taken; Pointsman does not remove copies here without a person's confirmation." and "Kesh famille: copy failed".
+4. The document stays on screen with the panel "Partly delivered. Delivered: Archive. Missing: Kesh famille." The entry "Comptabilité famille" now reads "Delivers only the missing copies (1)".
+5. **Climax:** an hour later the share is back. Anna opens the queue, taps "Comptabilité famille" once; the banner reads "…: 1 remaining copy delivered and verified. All 2 copies are now in place." and the next document shows.
+
+Failure branch: Anna taps "Santé" instead. The panel asks "The copies already in Archive stay there; Pointsman will not remove them. Route to Santé anyway?" She cancels.
+
 ## Requirement map
 
 Requirement ids are John's [epic PRD](../prd-epic-first-switch/prd-epic-first-switch.md#requirements) (draft, read 2026-12-11). Story names S1–S4 are his slice map.
@@ -444,11 +759,46 @@ Requirement ids are John's [epic PRD](../prd-epic-first-switch/prd-epic-first-sw
 | E02-REQ-42 | One choice | [Queue view](#queue-view) rule 6 | S3 |
 | E02-REQ-43, E02-REQ-44, E02-REQ-45 | Destination check, refusal, reason shown | [Routing result and refusal](#routing-result-and-refusal), `routing-refused-*` | S3 |
 | E02-REQ-46 to E02-REQ-51, E02-REQ-53 to E02-REQ-57 | Execution | Non-UI; outcomes shown in the banner | S3 |
-| E02-REQ-52 | Consumed copies reported | `routing-failed-copy-left-missing`, `-changed`, `-io-error` | S3 |
+| E02-REQ-52 (amended) | Copies left reported | `routing-copy-left-kept`, `routing-failed-copy-left-missing`, `-changed`, `-io-error` | S3 |
 | E02-REQ-58, E02-REQ-59, E02-REQ-65 to E02-REQ-67 | Journal, implicit actor, OKR-1 events | Non-UI; the revision line shows the actor `local` | S1–S3 |
 | E02-REQ-74 | Staging folder | Destination form field "Staging folder (optional)" ([Configurator](#configurator)); `routing-refused-staging-unusable` | S1, S3 |
 | E02-REQ-75 | Same-site changes only | `request-cross-site-refused` notice ([State Patterns](#state-patterns)) | S1 |
 | E02-REQ-76 | Unreadable names | Input status notice with `input-error-unreadable-name` ([State Patterns](#state-patterns)) | S2 |
-| E02-REQ-68 | Recent routings | Conditional "Recent routings" page ([Information Architecture](#information-architecture)) | S3 |
+| E02-REQ-68 | Recent routings | [Recent routings](#recent-routings) | S3 |
+
+**Requirements added on 2026-12-11** (John's E02-REQ-77 to E02-REQ-122, read at 22:48; stories S1–S6 from his updated slice map). E02-REQ-51 and E02-REQ-52 are amended to the restated INV-1; their rows above still hold, with the wording in [Routing result and refusal](#routing-result-and-refusal).
+
+| Requirements | Handle | Where in this spine | Story |
+| --- | --- | --- | --- |
+| E02-REQ-77, E02-REQ-78 | Consumer behaviour, deletion setting | [Destination form](#destination-form) | S1 |
+| E02-REQ-79, E02-REQ-80 | No deletion without leave, confirmed removal | [Removing a copy left downstream](#removing-a-copy-left-downstream); `routing-copy-left-kept`, `routing-copy-remove-*` | S3 |
+| E02-REQ-81 | Copy-left wording | [Routing result and refusal](#routing-result-and-refusal) rule 5; `{ $consumer }` selectors | S3 |
+| E02-REQ-82 | Staging inside destination warned | [Destination form](#destination-form) rule 3 | S1 |
+| E02-REQ-83, E02-REQ-84 | Collision policy, name taken | [Destination form](#destination-form); `routing-failed-name-taken` | S1, S3 |
+| E02-REQ-85 | Marker above | [Destination form](#destination-form) rule 4 | S3 (form in S1) |
+| E02-REQ-86 | Destination contract (documentation) | Non-UI; help texts stay consistent with it | S3 |
+| E02-REQ-87 | Routed means delivered | [Foundation](#foundation); `routing-done`, `routing-done-meaning` | S3 |
+| E02-REQ-88, E02-REQ-89, E02-REQ-90 | Partly delivered, delivered copies shown, missing copies only | [Document conditions](#document-conditions), Flow 5 | S3 |
+| E02-REQ-91 | Already there | [Routing result and refusal](#routing-result-and-refusal) rule 8; `routing-copy-already-there` | S3 |
+| E02-REQ-92 | Published before recorded | Non-UI; the copy shows as delivered | S3 |
+| E02-REQ-93 to E02-REQ-97 | Duplicate held, hold explained, confirm, journaled, person only | [Document conditions](#document-conditions), held duplicate | S5 |
+| E02-REQ-98 | Reappearing file | Non-UI; input setting `reappear_days` in the [Configurator](#configurator) | S5 |
+| E02-REQ-99 | Possibly incomplete left in the input | [Queue overview](#queue-overview) rule 3; input setting `check_complete` | S2 |
+| E02-REQ-100 to E02-REQ-103 | Snapshot, failure shown, restore procedure, held after restore | [Settings](#settings), [Queue overview](#queue-overview) rule 6, [Document conditions](#document-conditions) | S6 |
+| E02-REQ-104 | Store copy read back | Non-UI | S2 |
+| E02-REQ-105, E02-REQ-115 | Files not taken by reason; empty files | [Queue overview](#queue-overview) rule 3 | S2 |
+| E02-REQ-106 | Oldest waiting | [Queue overview](#queue-overview) rules 1 and 2 | S2 |
+| E02-REQ-107 | Free-space floor | [Queue overview](#queue-overview) rule 4, [Settings](#settings) | S2 |
+| E02-REQ-108 | Campaign advice (documentation) | Non-UI | S2 |
+| E02-REQ-109, E02-REQ-110, E02-REQ-111 | Step deadline, running routing shown, stuck executor | [Queue overview](#queue-overview) rule 5; `routing-failed-timeout`; destination "Time limit per copy" | S3 |
+| E02-REQ-112, E02-REQ-113, E02-REQ-114 | Logs without names, log size, triage time without identity | Non-UI | S2, S3 |
+| E02-REQ-122 | Destinations keep their copies | [Configurator](#configurator) Remove: the refusal reads `config-state-in-use`, whose text already names "partly delivered there" | S1 |
+| E02-REQ-116, E02-REQ-117 | Entry order, move entries | [Configurator](#configurator) Entry order | S1 |
+| E02-REQ-118 | Ids fixed | [Configurator](#configurator) Ids | S1 |
+| E02-REQ-119 | Text limits | `config-text-too-long` (contract `text.too_long`) | S1 |
+| E02-REQ-120 | Language before E06 | [Foundation](#foundation) | S1 |
+| E02-REQ-121 | Unreadable stored file | `queue-file-unreadable` ([State Patterns](#state-patterns)) | S2 |
+
+Decided items with no requirement yet, designed as placeholders: trash (administrator only, an entry), per-queue access rights, incidents including "copy not taken after delay", security events, journal export ([Reserved for later epics](#reserved-for-later-epics)). Designed beyond the requirements, to confirm: the Settings form's snapshot-off warning; "also looks into subfolders" and the Advanced block on destinations (Winston's contract), pending the administrator's decision on E02-OQ-29.
 
 Epic ticket Done when lines map through these requirements; the ticket's "loop" means an input and a destination or staging folder that are the same folder or nested in either direction (E02-REQ-05; the administrator still confirms it, E02-OQ-5). Queue loops wait for E04.

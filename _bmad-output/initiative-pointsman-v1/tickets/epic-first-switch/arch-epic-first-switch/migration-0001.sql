@@ -1,8 +1,9 @@
 -- E02 First switch — first database schema (AD-25).
--- Status: draft (2026-12-11). Three files, one per story, so two stories never edit the same file:
---   migrations/0001_config_and_journal.sql   (S1)
+-- Status: draft 0.2.0 (2026-12-11, after the workflow and records reviews).
+-- Three files, one per story, so two stories never edit the same file:
+--   migrations/0001_config_and_journal.sql   (built by the first of S1 or S4: the configuration core)
 --   migrations/0002_documents_and_claims.sql (S2)
---   migrations/0003_routings_and_steps.sql   (S3)
+--   migrations/0003_routings_steps_copies.sql (S3)
 -- The runner applies each file whose number is above PRAGMA user_version, in one transaction
 -- per file, then sets user_version to that number. A released file is never edited (spine AD-8).
 -- Every connection sets: PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;
@@ -10,9 +11,10 @@
 -- Times: UTC RFC 3339 text with milliseconds and 'Z' (2026-12-11T08:32:00.123Z), so text order is time order.
 -- Ids: UUIDv7 text from the single store generator, strictly increasing (AD-25).
 -- CHECK lists only the closed sets the spine fixes (document states AD-10, routing states AD-11,
--- actor kinds AD-14). Open sets (step states, revision sources, journal kinds) are Rust enums.
+-- actor kinds AD-14, copy states AD-35). Open sets (step states, hold reasons, revision sources,
+-- journal kinds) are Rust enums.
 
--- ===================== 0001_config_and_journal.sql (S1) =====================
+-- ===================== 0001_config_and_journal.sql (S1 or S4) =====================
 
 CREATE TABLE config_revisions (
     id          TEXT    PRIMARY KEY,                         -- UUIDv7
@@ -42,15 +44,24 @@ CREATE INDEX journal_events_kind_at     ON journal_events (kind, at);
 CREATE INDEX journal_events_document_id ON journal_events (document_id) WHERE document_id IS NOT NULL;
 CREATE INDEX journal_events_routing_id  ON journal_events (routing_id)  WHERE routing_id  IS NOT NULL;
 
+-- Install-wide facts that are not configuration. Known keys:
+--   restored_mark — written only into a snapshot copy (AD-42); its presence at start triggers the restore hold.
+CREATE TABLE meta (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+) STRICT;
+
 -- =================== 0002_documents_and_claims.sql (S2) =====================
 
 CREATE TABLE documents (
-    id                 TEXT    PRIMARY KEY,                  -- UUIDv7; bytes at <data>/documents/<id>
+    id                 TEXT    PRIMARY KEY,                  -- UUIDv7; bytes at <data>/documents/<id>, never modified
     state              TEXT    NOT NULL CHECK (state IN ('queued', 'held', 'routing', 'routed', 'expired')),
+    held_reason        TEXT,                                 -- duplicate | restored when state = 'held' (AD-40, AD-42)
+    duplicate_of       TEXT    REFERENCES documents (id),    -- earlier document with the same fingerprint (WF-M1)
     queue_id           TEXT    NOT NULL,                     -- configuration id
     input_id           TEXT    NOT NULL,                     -- configuration id
     original_name      TEXT    NOT NULL,                     -- file name as found in the input
-    size               INTEGER NOT NULL CHECK (size >= 0),
+    size               INTEGER NOT NULL CHECK (size > 0),    -- zero-byte files are not taken (E02 ticket decision)
     fingerprint        TEXT    NOT NULL CHECK (length(fingerprint) = 64),  -- SHA-256, lowercase hex
     source_path        TEXT    NOT NULL,
     source_size        INTEGER NOT NULL,
@@ -58,25 +69,36 @@ CREATE TABLE documents (
     source_deleted_at  TEXT,                                 -- NULL until intake deletes the source
     revision_id        TEXT    NOT NULL REFERENCES config_revisions (id),
     taken_at           TEXT    NOT NULL,
-    state_changed_at   TEXT    NOT NULL
+    state_changed_at   TEXT    NOT NULL,
+    CHECK ((state = 'held') = (held_reason IS NOT NULL))
 ) STRICT;
 
-CREATE INDEX documents_queue_state_taken ON documents (queue_id, state, taken_at);  -- queue view, oldest first
-CREATE INDEX documents_input_state       ON documents (input_id, state);            -- state check (AD-5)
-CREATE INDEX documents_fingerprint       ON documents (fingerprint);                -- E03 duplicate guard
+CREATE INDEX documents_queue_state_taken ON documents (queue_id, state, taken_at);  -- queue view, oldest first, oldest age
+CREATE INDEX documents_input_state       ON documents (input_id, state);            -- state check (spine AD-5)
+CREATE INDEX documents_fingerprint       ON documents (fingerprint);                -- minimal duplicate guard (AD-40)
 CREATE INDEX documents_source_pending    ON documents (source_path) WHERE source_deleted_at IS NULL;  -- crash recovery (AD-26)
+CREATE INDEX documents_source_deleted    ON documents (source_path, source_deleted_at) WHERE source_deleted_at IS NOT NULL;  -- reappeared files (WF-I7)
 
 CREATE TABLE claims (
     document_id  TEXT PRIMARY KEY REFERENCES documents (id) ON DELETE CASCADE,
     actor_kind   TEXT NOT NULL CHECK (actor_kind IN ('person', 'system', 'agent')),
     actor_id     TEXT NOT NULL,
-    taken_at     TEXT NOT NULL,
+    taken_at     TEXT NOT NULL,                              -- start of the triage time of this document (AD-39)
     expires_at   TEXT NOT NULL                               -- taken_at or last renewal + 5 min (spine AD-15)
 ) STRICT;
 
 CREATE INDEX claims_expires_at ON claims (expires_at);
 
--- =================== 0003_routings_and_steps.sql (S3) =======================
+-- Triage time without identity (spine AD-39): one counter per day and whole second.
+-- No actor, no document, no row order (WITHOUT ROWID, keyed by value): a sample cannot be tied to a routing.
+CREATE TABLE triage_time_counts (
+    day      TEXT    NOT NULL,                               -- YYYY-MM-DD, UTC
+    seconds  INTEGER NOT NULL CHECK (seconds BETWEEN 0 AND 3600),  -- capped at 3600
+    count    INTEGER NOT NULL CHECK (count >= 1),
+    PRIMARY KEY (day, seconds)
+) STRICT, WITHOUT ROWID;
+
+-- =================== 0003_routings_steps_copies.sql (S3) =======================
 
 CREATE TABLE routings (
     id           TEXT PRIMARY KEY,                           -- UUIDv7
@@ -88,7 +110,6 @@ CREATE TABLE routings (
     state        TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed', 'refused', 'incomplete', 'undone')),
     reason       TEXT,                                       -- code from contract.yaml routing_outcomes when refused, failed or incomplete
     reason_destination_id TEXT,                              -- destination the reason concerns, when any
-    attempt_id   TEXT UNIQUE,                                -- UUID of the submitting form; a repeat returns this routing (AD-27)
     actor_kind   TEXT NOT NULL CHECK (actor_kind IN ('person', 'system', 'agent')),
     actor_id     TEXT NOT NULL,
     started_at   TEXT NOT NULL,
@@ -103,15 +124,39 @@ CREATE INDEX routings_running          ON routings (state) WHERE state = 'runnin
 CREATE TABLE steps (
     id                TEXT    PRIMARY KEY,                   -- UUIDv7; names the file .pointsman-<id>.part
     routing_id        TEXT    NOT NULL REFERENCES routings (id),
-    position          INTEGER NOT NULL CHECK (position >= 0),-- 0-based index in the route
+    position          INTEGER NOT NULL CHECK (position >= 0),-- 0-based index in the route (stage order)
+    publish_rank      INTEGER,                               -- publish order: takes first, then keeps/unknown (spine AD-11)
     action            TEXT    NOT NULL,                      -- copy | release; E04 adds actions
     destination_id    TEXT,                                  -- copy only
     destination_path  TEXT,                                  -- folder at routing time
     staging_path      TEXT,                                  -- folder of the .part file (destination_path when no staging)
-    final_name        TEXT,                                  -- name given after the collision suffix
-    state             TEXT    NOT NULL,                      -- planned | done | failed | removed | left
+    consumer          TEXT,                                  -- takes | keeps | unknown at routing time
+    final_name        TEXT,                                  -- written BEFORE the publish (write-ahead, WF-B2)
+    state             TEXT    NOT NULL,                      -- planned | staged | publishing | published | already_present
+                                                             -- | skipped (delivered earlier) | failed | uncertain | not_published
+    publish_method    TEXT,                                  -- rename | link
     reason            TEXT,
-    already_present   INTEGER NOT NULL DEFAULT 0 CHECK (already_present IN (0, 1)),
     ended_at          TEXT,
     UNIQUE (routing_id, position)
 ) STRICT;
+
+CREATE INDEX steps_publishing ON steps (routing_id) WHERE state IN ('publishing', 'uncertain');  -- recovery probe (AD-29)
+
+-- Copies Pointsman placed in, or found already present at, a destination (spine AD-35).
+CREATE TABLE copies (
+    id                TEXT    PRIMARY KEY,                   -- UUIDv7
+    document_id       TEXT    NOT NULL REFERENCES documents (id),
+    routing_id        TEXT    NOT NULL REFERENCES routings (id),   -- routing that published or found it
+    step_id           TEXT    NOT NULL REFERENCES steps (id),
+    destination_id    TEXT    NOT NULL,
+    destination_path  TEXT    NOT NULL,
+    final_name        TEXT    NOT NULL,
+    already_present   INTEGER NOT NULL DEFAULT 0 CHECK (already_present IN (0, 1)),  -- never Pointsman's to delete (WF-I2)
+    state             TEXT    NOT NULL CHECK (state IN ('present', 'removed', 'gone', 'changed', 'left')),
+    published_at      TEXT    NOT NULL,
+    state_changed_at  TEXT    NOT NULL
+) STRICT;
+
+CREATE UNIQUE INDEX copies_one_present_per_destination ON copies (document_id, destination_id) WHERE state = 'present';
+CREATE INDEX copies_document_state    ON copies (document_id, state);     -- partially delivered, re-route skip
+CREATE INDEX copies_destination_state ON copies (destination_id, state);  -- state check (spine AD-5), E03 "not taken" check

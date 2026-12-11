@@ -121,7 +121,7 @@ main{flex:1;display:flex;flex-direction:column;min-height:0}
   </nav>
   <main id="main"></main>
 </div></div>
-<p class="note">Mockup for <code>EXPERIENCE.md#queue-view</code> and <code>#routing-result-and-refusal</code>. Grey dashed nav items are slots reserved for later epics and are hidden in E02. The spine wins on conflict.</p>
+<p class="note">Mockup for <code>EXPERIENCE.md#queue-view</code> and <code>#routing-result-and-refusal</code>. States added after the 2026-12-11 reviews (partly delivered, held, overview) are in review-states.html. Grey dashed nav items are slots reserved for later epics and are hidden in E02. The spine wins on conflict.</p>
 
 <template id="t-entries">
   <button class="entry" data-e="0"><span class="l">Comptabilité famille</span><span class="d">Facture ou ticket du ménage : Kesh famille et Paperless</span></button>
@@ -134,9 +134,9 @@ main{flex:1;display:flex;flex-direction:column;min-height:0}
 const T={
  en:{open:"Open in new tab",all:"All documents (7)",skip:"Skip to next document",entries:"Entries",
   running:f=>`Routing <b>${f}</b> to Comptabilité famille…`,
-  done:f=>`<b>${f}</b> sent to Comptabilité famille: 2 copies verified.`,
+  done:f=>`<b>${f}</b> sent to Comptabilité famille: 2 copies delivered and verified.`,
   refused:"<b>Not routed.</b> The destination Kesh famille is missing. Nothing was copied. The document stays in this queue.",
-  failed:"<b>Not routed.</b> The copy to Paperless failed. Pointsman removed the other copies. The document stays in this queue.",
+  failed:"<b>Not routed.</b> The copy to Paperless failed. The document stays in this queue.",
   other:"This document was routed from another screen.",
   details:"Details",noprev:"No preview for this file type.",noent:"This queue has no entries yet. Add one in the configuration.",
   empty:"Nothing waiting in À traiter.",emptyh:"New files appear here about a minute after they stop changing in the input folder.",
@@ -146,9 +146,9 @@ const T={
   meta:"Taken 11 Dec 2026, 13:58 · 412 KB · input A_traiter"},
  fr:{open:"Ouvrir dans un nouvel onglet",all:"Tous les documents (7)",skip:"Passer au document suivant",entries:"Entrées",
   running:f=>`Envoi de <b>${f}</b> vers Comptabilité famille…`,
-  done:f=>`<b>${f}</b> envoyé vers Comptabilité famille : 2 copies vérifiées.`,
+  done:f=>`<b>${f}</b> envoyé vers Comptabilité famille : 2 copies déposées et vérifiées.`,
   refused:"<b>Non envoyé.</b> La destination Kesh famille est introuvable. Rien n'a été copié. Le document reste dans cette file.",
-  failed:"<b>Non envoyé.</b> La copie vers Paperless a échoué. Pointsman a supprimé les autres copies. Le document reste dans cette file.",
+  failed:"<b>Non envoyé.</b> La copie vers Paperless a échoué. Le document reste dans cette file.",
   other:"Ce document a été envoyé depuis un autre écran.",
   details:"Détails",noprev:"Pas d'aperçu pour ce type de fichier.",noent:"Cette file n'a pas encore d'entrée. Ajoutez-en une dans la configuration.",
   empty:"Rien en attente dans À traiter.",emptyh:"Les nouveaux fichiers apparaissent ici environ une minute après leur dernière modification dans le dossier d'entrée.",

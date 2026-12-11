@@ -127,6 +127,30 @@ components:
   code-excerpt:
     background: '{colors.surface-sunken}'
     type: '{typography.mono}'
+  condition-panel:
+    background: '{colors.warning-surface}'
+    foreground: '{colors.ink}'
+    accent: '{colors.warning}'
+    border: '{colors.warning}'
+    radius: '{rounded.md}'
+  inline-confirm:
+    background: '{colors.surface-raised}'
+    border: '{colors.border-strong}'
+    radius: '{rounded.md}'
+  condition-badge:
+    background: '{colors.warning-surface}'
+    foreground: '{colors.warning}'
+    radius: '{rounded.full}'
+    type: '{typography.small}'
+  consumer-tag:
+    foreground: '{colors.ink-muted}'
+    border: '{colors.border-strong}'
+    radius: '{rounded.full}'
+    type: '{typography.small}'
+  notice-danger:
+    background: '{colors.danger-surface}'
+    foreground: '{colors.ink}'
+    accent: '{colors.danger}'
 ---
 
 # Pointsman — Design (E02 standalone tokens)
@@ -171,6 +195,12 @@ Flat. Panels separate by `{colors.border}` lines and surface tone, not shadows. 
 - **field-error** — red text under the field, field border turns `{colors.danger}`, plus an error summary box at the top of the form.
 - **route-step-row** — one action of a route: number, action, destination select, move up / move down / remove buttons (no drag).
 - **code-excerpt** — the TOML line quoted under an import error, with the line number in the gutter.
+- **condition-panel** (update after the reviews) — top of the entry column on the queue view: 4px `{colors.warning}` accent, icon, title in `{typography.label}`, one or two sentences, optional list of delivered copies, and room for an inline confirmation. One per document. Warning, not danger: the document is safe and waiting; it only needs a person's look.
+- **inline-confirm** — a white box inside a panel or a Details list: one sentence naming the action and its object, one primary button (or danger for removing a copy) and "Cancel". Replaces the row it confirms; never a modal.
+- **condition-badge** — pill beside the file name in the document header and in each document list row, repeating the condition title ("Partly delivered", "Held: same content already routed", "Verify before routing"); a lock glyph for "open on another screen".
+- **consumer-tag** — neutral pill on destination list rows: "takes files", "keeps files", "not known", and "removes without asking" in the warning colour when set.
+- **nav attention dot** — 8px dot after a queue's count badge when the queue holds a held or partly delivered document; the link's accessible name adds "needs attention".
+- **notice-danger** — blocking-state notices on every page: server unreachable, intake paused for lack of free space.
 
 ## Do's and Don'ts
 
@@ -179,3 +209,5 @@ Flat. Panels separate by `{colors.border}` lines and surface tone, not shadows. 
 - Don't load any font, icon set or script from outside the container (AD-3). Icons are inline SVG in templates or a local sprite.
 - Don't use inline `style` attributes or `<style>` blocks in the real templates: the `default-src 'self'` policy (AD-3) blocks them. The HTML mockups in `mockups/` use inline CSS only because they are standalone files.
 - Don't use modal dialogs on the triage path.
+- Don't colour a held or partly delivered document red: it is not an error, it waits for a person. Red stays for a routing that just failed and for blocking notices.
+- Don't put "remove a copy" among the entry buttons; it lives in the condition panel or the Details list, in danger style, behind an inline confirmation. Trash (E03) is an entry by decision; it sits last, separated from the other entries, and asks an inline confirmation.
