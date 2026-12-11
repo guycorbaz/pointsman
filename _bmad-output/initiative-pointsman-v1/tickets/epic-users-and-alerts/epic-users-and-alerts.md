@@ -54,4 +54,4 @@ Each user triages under their own login, and the administrator learns of a faile
 
 ## Notes
 
-- Open question: are per-user or per-group access rights on paths (inputs, queues, destinations) in v1, and which epic owns them? Owner: administrator, with John; before E06 starts.
+- Open question: OQ-7 — are per-user or per-group access rights on paths (inputs, queues, destinations) in v1, and which epic owns them? Owner: administrator, with John; before E06 starts.

@@ -68,4 +68,4 @@ A person routes a scanned invoice to Kesh and Paperless with one choice, copies 
 
 - Decision (2026-12-11): configuration and intake follow the architecture spine: AD-5 and AD-20 (OQ-3), AD-7 (OQ-4); exact keys are settled at E02 refinement.
 - Open question: do Paperless and Kesh ignore `.pointsman-*.part` files in their folders, and does the iPad preview show a whole PDF? Owners per the architecture spine, Open questions; before E02 is refined.
-- Assumption: until E06, the journal records one implicit actor for every routing (INV-8).
+- Decision (2026-12-11): until E06, the journal records one implicit actor for every routing (AD-14, INV-8).

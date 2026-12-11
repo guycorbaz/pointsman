@@ -57,5 +57,4 @@ A person corrects a wrong routing from the history, and a document dropped twice
 
 ## Notes
 
-- Source conflict: the PRD Epic map says E03 resumes routes after a restart, INV-9 says Pointsman reports them as incomplete; E03 follows INV-9 until the PRD is corrected.
-- Open question: OKR-3 has no baseline ("unknown"); who records the current rate of corrected routings, and when? Owner: administrator; before the first monthly reading.
+- Open question: OQ-8 — OKR-3 has no baseline ("unknown"); who records the current rate of corrected routings, and when? Owner: administrator; before the first monthly reading.

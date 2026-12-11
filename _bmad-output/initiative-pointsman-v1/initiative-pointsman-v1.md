@@ -44,13 +44,13 @@ Counter-metrics: median triage time per document stays ≤ 30 s (guards OKR-1); 
 | CAP-4 | Duplicate guard — hold documents whose fingerprint is in the fingerprint index | E03 | OKR-2 |
 | CAP-5 | Queues and option lists — nested queues; options read from the file system | E02, E04 | OKR-1, OKR-3 |
 | CAP-6 | Triage UI — queue view with preview, entries with descriptions, history, error page | E02, E04, E06 | OKR-1, OKR-3 |
-| CAP-7 | Configuration — one configuration; editor, validation, dry run on a document | E02, E05 | OKR-3, OKR-5 |
-| CAP-8 | Access — login, two roles, two triagers at once | E06 | OKR-1 |
-| CAP-9 | Alerts — error emails and digest of pending work | E06 | OKR-4 |
+| CAP-7 | Configuration — revisions in the database; web configurator with validation and TOML import and export (E02), extended by each epic's settings; dry run, revision history with rollback, removal rules (E05) | E02, E05 | OKR-3, OKR-5 |
+| CAP-8 | Access — configurable users, login, two roles, two triagers at once | E06 | OKR-1 |
+| CAP-9 | Alerts — content-free error emails and digest of pending work | E06 | OKR-4 |
 | CAP-10 | Languages — UI in English and French | E06 | OKR-5 |
 | CAP-11 | Agent access (v2) — MCP, one key per agent, OCR, proposed routes and file names | parked (E08) | OKR-3 |
 | CAP-12 | Mailbox input (v2) — forward-to mailbox as an input | parked (E09) | OKR-1 |
-| CAP-13 | Delivery — CI on GitHub, image builds, Docker Hub publication, Docker Compose file, user documentation | E01, E07 | OKR-5 |
+| CAP-13 | Delivery — CI on GitHub, image builds, Docker Hub publication, Docker Compose file, user documentation (LaTeX manual) | E01, E07 | OKR-5 |
 
 Epics of v1, in build order (detail and "saved for this epic" notes in the PRD's [Epic map](prd-pointsman/prd-pointsman.md#epic-map)):
 
@@ -125,18 +125,16 @@ Epics of v1, in build order (detail and "saved for this epic" notes in the PRD's
 - Parked: E08, CAP-11 — agent access over MCP, local OCR, proposed routes and file names; waits for a v2 initiative.
 - Parked: E09, CAP-12 — forward-to mailbox input, and with it the OKR-1 Excellent band (emailed documents included); waits for a v2 initiative.
 - Decision (2026-12-11): Pointsman enters real use only once users are configurable (end of E06); routings before that are trials, and OKR readings start after E06.
-- Assumption: until E06, the journal records one implicit actor for every routing, since no real use happens before then (INV-8).
-- Open question: are per-user or per-group access rights on paths (inputs, queues, destinations) in v1, and which epic owns them? Owner: administrator, with John; before E06 starts.
+- Decision (2026-12-11): until E06, the journal records one implicit actor for every routing; the architecture spine fixes it (AD-14).
+- Open question: OQ-7 — are per-user or per-group access rights on paths (inputs, queues, destinations) in v1, and which epic owns them? Owner: administrator, with John; before E06 starts.
 - Decision (2026-12-11): epics build in one linear chain, E01 to E07; departs from the PRD Needs column because E03 to E06 share the queue model, the configuration schema and the UI. Each epic that adds settings extends the web configurator and its validation in the same change, from E02 on.
 - Decision (2026-12-11): the PRD Epic map is authoritative on which epic moves which OKR; the OKR table's Owning Children follow it, and the PRD OKR table must catch up.
-- Source conflict: the PRD Epic map says E03 resumes routes after a restart, INV-9 says Pointsman reports them as incomplete; E03 follows INV-9 until the PRD is corrected.
-- Open question: OKR-3 has no baseline ("unknown"); who records the current rate of corrected routings, and when? Owner: administrator; before the first monthly reading.
-- Open question: how the OKR measures and the median triage time are read from the journal (a page or an export), and which epic builds it; owner: administrator with Sofia; before the first monthly reading after E06 (architecture spine, deferred decisions).
+- Open question: OQ-8 — OKR-3 has no baseline ("unknown"); who records the current rate of corrected routings, and when? Owner: administrator; before the first monthly reading.
+- Open question: OQ-9 — how the OKR measures and the median triage time are read from the journal (a page or an export), and which epic builds it; owner: administrator with Sofia; before the first monthly reading after E06 (architecture spine, deferred decisions).
 - Decision (2026-12-11): an install has at least an administrator and users; the administrator configures, users triage.
 - Decision (2026-12-11): documents, file names and journal contents never leave the organization running Pointsman.
 - Decision (2026-12-11): alert emails and digests carry no detail, only that work is waiting or an error needs handling; resolves the SMTP conflict (CAP-9).
 - Decision (2026-12-11): the v2 agent and OCR (CAP-11) run locally, inside the organization; resolves the hosting conflict.
 - Assumption: "locally, in principle" admits no configured exception to an outside AI service, by INV-13.
 - Decision (2026-12-11): the administrator wants the web configurator from E02 (relayed by Winston, AD-20 amended); E02 configures what it introduces, E03 and E04 add their settings, E05 completes it with dry run, revision history and rollback, and removal rules.
-- Waits on the PRD because: INV-13, INV-14, the decisions above and the configuration model of AD-5 and AD-20 (no configuration volume, no hand-edited file) are not yet in prd-pointsman.md; the architecture spine prevails meanwhile.
 - Decision (2026-12-11): the administrator's household is the first user, but Pointsman must also work in an SME environment; stakes are launch, not personal use, and every epic is judged against both.

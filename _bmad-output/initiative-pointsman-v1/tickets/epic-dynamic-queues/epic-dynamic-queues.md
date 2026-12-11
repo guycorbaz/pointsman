@@ -43,7 +43,7 @@ A person files a document into a project created the same day, without a configu
 
 ## Boundaries
 
-- Non-goal: editing routes in the web UI; E05 owns it.
+- Non-goal: dry run, revision history and removal rules; E05 owns them. E04 adds its option lists and exclusions to the web configurator.
 - Non-goal: exclusion defaults; exclusions are configured patterns only (INV-11).
 
 ## References
