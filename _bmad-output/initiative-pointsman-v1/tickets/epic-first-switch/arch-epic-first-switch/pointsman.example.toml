@@ -1,0 +1,37 @@
+schema = 1
+
+[[destination]]
+id = "accounting-import"
+label = "Accounting import"
+path = "/nas/accounting/import"
+staging = "/nas/accounting/import/.pointsman-staging"
+
+[[destination]]
+id = "archive-consume"
+label = "Archive consume folder"
+path = "/nas/archive/consume"
+marker = ".mounted"
+
+[[queue]]
+id = "inbox"
+label = "Inbox"
+
+[[input]]
+id = "scans"
+label = "Scanned documents"
+path = "/nas/shared/inbox"
+queue = "inbox"
+scan_interval = 10
+quiet_period = 60
+ignore = ["*.tmp"]
+
+[[entry]]
+id = "household-accounts"
+queue = "inbox"
+label = "Household accounts"
+description = "Invoice or receipt: accounting import and archive"
+route = [
+  { copy = "accounting-import" },
+  { copy = "archive-consume" },
+  { release = true },
+]

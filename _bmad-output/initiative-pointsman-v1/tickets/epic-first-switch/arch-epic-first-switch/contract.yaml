@@ -1,0 +1,267 @@
+# E02 First switch — machine-readable contracts.
+# Canonical source for: configuration schema 1 (keys, defaults, validation codes),
+# journal event kinds, web routes. Prose and rationale: arch-epic-first-switch.md (AD-21..AD-33).
+# Status: draft (2026-12-11). Owner: E02; later epics extend it in the change that adds a key,
+# a kind or a route (spine AD-6). Ids, codes and kinds listed here are stable once released.
+
+contract: pointsman-e02-first-switch
+version: 0.1.0
+
+# ---------------------------------------------------------------------------
+# 1. Configuration schema 1 (AD-21, AD-22, AD-24)
+# ---------------------------------------------------------------------------
+configuration:
+  schema: 1
+  exchange_format: TOML 1.0, UTF-8, LF line ends
+  canonical_form:
+    - "Top-level key order: schema, then [[destination]], [[queue]], [[input]], [[entry]] (dependency order)."
+    - "Within a table, keys in the order listed below; arrays keep their configured order."
+    - "Every optional key with a default is written with its effective value."
+    - "Optional keys without default (label on input and destination, marker, staging) are omitted when unset."
+    - "Route actions are inline tables, one per line, inside a multi-line array."
+    - "No comments. An export starts with no header; the file name carries the revision number."
+  id_rule:
+    pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+    length: "1..=48"
+    uniqueness: "unique within its kind; the same id may appear in two kinds"
+    stability: "an id referenced by the journal keeps its meaning; the configurator shows an existing id read-only (AD-23)"
+  text_rule:
+    label: "1..=80 characters after trimming, no line break, no control character"
+    description: "1..=200 characters after trimming, no line break, no control character"
+  path_rule:
+    - "absolute, UTF-8, no '.' or '..' component, no trailing '/', no repeated '/'"
+    - "not equal to and not inside the data directory (env POINTSMAN_DATA, default /data)"
+    - "compared component by component; '/nas/a' is not inside '/nas/ab'"
+  top_level:
+    schema: { type: integer, required: true, allowed: [1] }
+  tables:
+    destination:
+      kind: array of tables
+      keys:
+        id:      { type: string, required: true, rule: id_rule }
+        label:   { type: string, required: false, rule: text_rule.label, ui_fallback: id }
+        path:    { type: string, required: true, rule: path_rule, note: "the folder that receives copies" }
+        marker:  { type: string, required: false, rule: "relative path, no '..' component, not empty", note: "file or folder inside path that must exist at routing time (INV-5)" }
+        staging: { type: string, required: false, rule: path_rule, note: "existing folder on the same file system as path; holds .part files instead of path (AD-27)" }
+    queue:
+      kind: array of tables
+      keys:
+        id:    { type: string, required: true, rule: id_rule }
+        label: { type: string, required: true, rule: text_rule.label }
+    input:
+      kind: array of tables
+      keys:
+        id:            { type: string, required: true, rule: id_rule }
+        label:         { type: string, required: false, rule: text_rule.label, ui_fallback: id }
+        path:          { type: string, required: true, rule: path_rule }
+        queue:         { type: string, required: true, rule: "id of a declared queue" }
+        scan_interval: { type: integer, required: false, default: 10, range: "2..=3600", unit: seconds }
+        quiet_period:  { type: integer, required: false, default: 60, range: "5..=86400", unit: seconds }
+        ignore:        { type: array of strings, required: false, default: [], rule: "each a valid globset glob matched against the file name only, 1..=200 characters" }
+    entry:
+      kind: array of tables
+      order: "display order inside its queue"
+      keys:
+        id:          { type: string, required: true, rule: id_rule }
+        queue:       { type: string, required: true, rule: "id of a declared queue" }
+        label:       { type: string, required: true, rule: text_rule.label }
+        description: { type: string, required: true, rule: text_rule.description }
+        route:       { type: array of inline tables, required: true, rule: "see route_rule" }
+  route_rule:
+    actions:
+      copy:    { form: '{ copy = "<destination id>" }', meaning: "copy the document to the destination folder, verified (AD-27)" }
+      release: { form: '{ release = true }', meaning: "release the original: the document becomes routed (AD-27)" }
+    rules:
+      - "each action table has exactly one key, copy or release"
+      - "at least one copy action (E02-REQ-12; E03 relaxes this for trash)"
+      - "the same destination at most once per route"
+      - "exactly one release action, and it is the last action"
+  reserved_keys:
+    note: "Not accepted in schema 1 as shipped by E02 (unknown-key rule). Named here only so later epics do not pick a different name; each owner settles the shape."
+    entry.opens: E04 (entry that opens a queue)
+    "[[option_list]]": E04
+    "[store]": E03 (retention_days, fingerprint_days)
+    "[journal]": E03 (retention_days)
+    "[smtp]": E06
+    "[alerts]": E06
+
+# ---------------------------------------------------------------------------
+# 2. Validation findings (AD-22). Message = Fluent key config-<code with '.' and '_' as '-'>.
+#    English text is normative; French text is written by the story (AD-4 CI check).
+# ---------------------------------------------------------------------------
+validation:
+  finding_shape:
+    severity: "error | warning"
+    code: "one of the codes below"
+    path: "configuration path, 0-based: input[0].queue, entry[2].route[1].copy, schema"
+    line: "1-based line in the submitted TOML text; present for import and CLI, absent for configurator saves"
+    args: "map of named values used by the message"
+  ordering: "findings sorted by line, then by path; validation never stops at the first error"
+  errors:
+    toml.syntax:            "The file is not valid TOML: {detail}."            # line + column from the parser
+    toml.not_utf8:          "The file is not UTF-8 text."
+    schema.missing:         "The key schema is missing."
+    schema.unsupported:     "Schema {found} is not supported; this version reads schema {supported}."
+    key.unknown:            "Unknown key {key}."
+    key.missing:            "The key {key} is required."
+    value.type:             "{key} must be {expected}."
+    id.invalid:             "The id {id} must use lowercase letters, digits and single hyphens, 1 to 48 characters."
+    id.duplicate:           "Another {kind} already uses the id {id}."
+    label.duplicate:        "Another entry of queue {queue} already uses the label {label}."
+    text.empty:             "{key} must not be empty."
+    text.too_long:          "{key} is longer than {max} characters."
+    text.multiline:         "{key} must fit on one line."
+    number.range:           "{key} must be between {min} and {max}."
+    ref.queue:              "The queue {id} does not exist."
+    ref.destination:        "The destination {id} does not exist."
+    path.not_absolute:      "The path {path} must start with /."
+    path.not_normal:        "The path {path} must not contain ., .. or repeated or trailing /."
+    path.inside_data:       "The path {path} is inside Pointsman's data folder."
+    path.duplicate:         "The path {path} is already used by {kind} {other}."
+    path.loop:              "This creates a loop: {path} and the input {input} are the same folder, or one lies inside the other, so copies would come back as new documents."
+    path.input_overlap:     "The input folder {path} lies at or inside input {other}."
+    marker.invalid:         "The marker {marker} must be a relative path without .. ."
+    glob.invalid:           "The ignore pattern {pattern} is not valid: {detail}."
+    route.action:           "Each route step must be exactly one of copy or release."
+    route.no_copy:          "The route must copy to at least one destination."
+    route.copy_repeated:    "The route copies to {id} more than once."
+    route.release_missing:  "The route must end with release."
+    route.release_position: "Release must be the last step, and appear once."
+    release.value:          "release must be true."
+    # State check (AD-5), run inside activate_revision against the database:
+    state.in_use:           "{kind} {id} cannot be removed or renamed: {count} documents are still queued or routing with it."
+    revision.stale:         "The configuration changed since this form was opened (revision {base} → {active})."
+  warnings:
+    path.missing_now:       "This folder does not exist now. Routes to it will be refused until it exists."
+    staging.other_device:   "The staging folder is not on the same file system as the destination; routings to it will be refused."
+
+# ---------------------------------------------------------------------------
+# 3. Journal event kinds (AD-31). Columns: see migration-0001.sql journal_events.
+#    data is a JSON object; keys are snake_case; ids are configuration ids or UUIDv7 text.
+# ---------------------------------------------------------------------------
+journal:
+  e02_kinds:
+    revision.activated:
+      when: activate_revision commits a revision
+      refs: [revision_id]
+      data: { number: int, source: "configurator|import|cli|conversion", schema: int }
+    document.taken:
+      when: intake commits a new document
+      refs: [document_id, revision_id]
+      data: { input_id: str, queue_id: str, original_name: str, size: int, fingerprint: str }
+      state_change: "none → queued"
+    document.source_kept:
+      when: intake cannot delete the source of a committed document (first failure only, per document)
+      refs: [document_id]
+      data: { input_id: str, reason: "io error kind, e.g. permission_denied" }
+    input.unavailable:
+      when: an input folder becomes missing or unreadable (transition only)
+      data: { input_id: str, reason: "not_found|permission_denied|not_a_directory|other" }
+    input.available:
+      when: an unavailable input becomes readable again (transition only)
+      data: { input_id: str }
+    claim.taken:
+      when: a person opens a document and holds no live claim on it
+      refs: [document_id]
+      data: { queue_id: str, expires_at: str }
+    routing.started:
+      when: store::begin_routing commits (write-ahead)
+      refs: [document_id, routing_id, revision_id]
+      data: { queue_id: str, entry_id: str, entry_label: str }
+      state_change: "queued → routing"
+    routing.refused:
+      when: the destination check fails before the first copy (INV-5)
+      refs: [document_id, routing_id]
+      data: { reasons: "[{ destination_id, code }]", codes: "routing_outcomes.refused" }
+      state_change: "routing → queued"
+    routing.failed:
+      when: a step fails or fails verification (INV-1)
+      refs: [document_id, routing_id]
+      data: { failed_step: int, destination_id: str, code: "routing_outcomes.failed", removed: "[destination_id]", left: "[{ destination_id, final_name, why: missing|changed|io_error }]" }
+      state_change: "routing → queued"
+    routing.done:
+      when: every step is verified and the release step commits (INV-2)
+      refs: [document_id, routing_id]
+      data: { copies: "[{ destination_id, final_name, already_present: bool }]" }
+      state_change: "routing → routed"
+    routing.incomplete:
+      when: start-up finds a routing in state running (AD-29, INV-9)
+      actor: "system:startup"
+      refs: [document_id, routing_id]
+      data: { done_steps: "[{ destination_id, final_name }]", parts_removed: int }
+      state_change: "routing → queued"
+  reserved_names:
+    note: "Names only; the owning epic settles data and may rename before first use."
+    E03: [routing.undone, document.held, document.confirmed, document.expired, incident.opened, incident.resolved, fingerprint.purged]
+    E04: [document.moved]
+    E06: [user.created, session.opened, alert.sent]
+
+# ---------------------------------------------------------------------------
+# 3b. Routing outcome codes and their Fluent keys (AD-27, AD-30; E02-REQ-45).
+#     Key rule: routing-<refused|failed>-<code with '_' as '-'>; copy_left adds routing-failed-copy-left-<why>. Stored in routings.reason;
+#     the destination in routings.reason_destination_id. English text: Sally's EXPERIENCE.md microcopy.
+# ---------------------------------------------------------------------------
+routing_outcomes:
+  refused:                                # before the first copy; nothing copied (INV-5)
+    missing:            routing-refused-missing            # destination folder absent
+    marker_missing:     routing-refused-marker-missing     # marker file absent: share not mounted
+    not_a_directory:    routing-refused-not-a-directory
+    not_writable:       routing-refused-not-writable
+    staging_unusable:   routing-refused-staging-unusable   # staging absent, not writable, or on another device
+    config_invalid:     routing-refused-config-invalid     # live configuration invalid (AD-28); no destination argument
+  failed:                                 # during the copies; own matching copies removed (INV-1)
+    io_error:           routing-failed-io-error            # write, fsync or publish error
+    verify_mismatch:    routing-failed-verify-mismatch     # read-back SHA-256 differs from the fingerprint (INV-2)
+    name_exhausted:     routing-failed-name-exhausted      # ' (2)' to ' (99)' all taken
+    source_unreadable:  routing-failed-source-unreadable   # stored original missing or unreadable
+  copy_left:                              # one line per copy the rollback could not remove (E02-REQ-52); key by `why`
+    missing:            routing-failed-copy-left-missing   # the file is gone: the destination already took it (consumed)
+    changed:            routing-failed-copy-left-changed   # the file is there with other content: someone changed it; Pointsman leaves it
+    io_error:           routing-failed-copy-left-io-error  # the file still matches but deletion failed; a person must remove it
+  incomplete:           routing-incomplete                 # restart during the routing (AD-29); lists finished copies
+  not_queued:           routing-already-routed             # submit on a document no longer queued; no routing row
+  queue_view:
+    last_outcome:       "document-last-refused, document-last-failed, document-last-incomplete; args: time, code key text, destination label"
+    file_unreadable:    queue-file-unreadable
+
+# ---------------------------------------------------------------------------
+# 4. Web routes for E02 (AD-30). HTML only; htmx requests get fragments (HX-Request header).
+#    Every unsafe method passes the same-origin guard. While no revision exists,
+#    every GET outside /config*, /health, /assets/* answers 303 → /config.
+# ---------------------------------------------------------------------------
+web:
+  routes:
+    - { method: GET,  path: /,                              story: S2, does: "queue overview; 303 to /queues/{id} when exactly one queue exists" }
+    - { method: GET,  path: "/queues/{queue_id}",           story: S2, does: "queue view on the oldest unclaimed document; takes the claim; empty state polls this URL every 10 s" }
+    - { method: GET,  path: "/queues/{queue_id}/documents", story: S2, does: "fragment: document list panel (name, taken_at, last outcome) (E02-REQ-71)" }
+    - { method: GET,  path: "/documents/{document_id}",     story: S2, does: "queue view on this document; takes the claim; 303 to its queue when not queued" }
+    - { method: GET,  path: "/documents/{document_id}/file",story: S2, does: "the stored bytes; inline only for the preview allowlist, attachment otherwise (AD-30, E02-REQ-69); a missing or unreadable file answers 500 with the queue-file-unreadable message page" }
+    - { method: POST, path: "/documents/{document_id}/claim",story: S2, does: "renew the lease; 204, or 409 when another actor holds it" }
+    - { method: POST, path: "/documents/{document_id}/skip", story: S2, does: "release the claim; respond with the next unclaimed document of the queue, wrapping (E02-REQ-70)" }
+    - { method: POST, path: "/documents/{document_id}/route",story: S3, form: { entry: "entry id", attempt: "UUID set when the view rendered" }, does: "submit a routing; a known attempt returns its first outcome; await the outcome up to 30 s; done → banner + next document; refused/failed → banner + same document, entries enabled (E02-REQ-72); timeout → pending fragment polling /routings/{id}" }
+    - { method: GET,  path: "/routings/{routing_id}",       story: S3, does: "routing outcome fragment with its steps (used by the pending poll and the Details disclosure)" }
+    - { method: GET,  path: /history,                       story: S3, does: "read-only list of routings, newest first, ?before=<routing_id> paging, 50 per page — ONLY IF John and Sally keep E02-REQ-68" }
+    - { method: GET,  path: /config,                        story: S1, does: "configurator: active revision line, sections, errors of an invalid active revision; first-run checklist" }
+    - { method: GET,  path: "/config/{kind}/new",           story: S1, kinds: [destination, queue, input, entry], does: "fragment: empty object form" }
+    - { method: GET,  path: "/config/{kind}/{id}",          story: S1, does: "fragment: object form filled from the active revision" }
+    - { method: POST, path: "/config/{kind}",               story: S1, form: "object fields + base_revision", does: "add the object; validate the whole result; activate (AD-23)" }
+    - { method: POST, path: "/config/{kind}/{id}",          story: S1, form: "object fields + base_revision", does: "replace the object; validate; activate" }
+    - { method: POST, path: "/config/{kind}/{id}/remove",   story: S1, form: { base_revision: int }, does: "remove the object; validate; activate" }
+    - { method: POST, path: "/config/{kind}/{id}/move",     story: S1, form: { direction: "up|down", base_revision: int }, does: "entries only: move within its queue; validate; activate" }
+    - { method: GET,  path: /config/export,                 story: S4, does: "canonical TOML of the active revision; attachment pointsman-config-rev-<number>-<yyyy-mm-dd>.toml; text/plain; charset=utf-8" }
+    - { method: POST, path: /config/import,                 story: S4, form: "multipart file (≤ 1 MiB)", does: "step 1: validate, add nothing; respond with findings (line, path, quoted line) or a summary plus a hidden copy of the canonical text" }
+    - { method: POST, path: /config/import/confirm,         story: S4, form: { toml: "canonical text from step 1", base_revision: int }, does: "step 2: validate again and activate" }
+    - { method: GET,  path: /health,                        story: E01, does: "unchanged from E01" }
+  pending_state:
+    form: 'one form around the entry buttons: hx-post, hx-sync="this:drop", hx-indicator="#routing-pending", hx-disabled-elt naming the entry buttons and Skip'
+    css: "the pending banner shows under the htmx-request class; no inline style; hx-on banned"
+    verify_in_s2: "no CSP violation in the console with the real header; htmx 4 attribute names and indicator-style setting confirmed"
+  language:
+    rule: "until E06: Accept-Language, first of fr or en by q-value on the primary subtag, else en; Vary: Accept-Language; <html lang> matches (E02-OQ-20)"
+  form_field_names:
+    rule: "object form fields are the configuration path relative to the object: id, label, path, queue, scan_interval, ignore (one pattern per line), description, route[0].copy …"
+    error_mapping: "a finding whose path lies inside the edited object shows under its field; any other finding shows in the summary with the object's label and a link to /config/{kind}/{id}"
+  preview_allowlist:
+    inline: { pdf: application/pdf, jpg: image/jpeg, jpeg: image/jpeg, png: image/png, gif: image/gif, webp: image/webp }
+    otherwise: "application/octet-stream with Content-Disposition: attachment"
+    headers: [ "X-Content-Type-Options: nosniff", "Content-Security-Policy: default-src 'self'; frame-ancestors 'self'" ]

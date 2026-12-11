@@ -308,7 +308,7 @@ stateDiagram-v2
 - **Rule:** at start, `store` finds every routing in `running`. For each, it marks the routing `incomplete`, lists the steps done, returns the document to its queue and opens an incident.
 - **Rule:** the executor does not delete the finished copies an incomplete routing left; the incident lists them for a person to judge.
 - **Rule:** at start, the executor deletes the `.pointsman-<uuid>.part` files of every incomplete routing.
-- **Note:** the PRD Epic map says E03 "resumes" routes; the initiative follows INV-9 until the PRD is corrected. This AD follows INV-9.
+- **Note:** the PRD Epic map (v1.6.0) says E03 reports routes interrupted by a restart "as incomplete, not resumed", in line with INV-9 and this AD.
 
 ### AD-13 — Three records, three retentions
 
@@ -510,5 +510,5 @@ erDiagram
 - Does Paperless ignore `.pointsman-*.part` files in its consume folder, and does Kesh's import ignore them? Owner: Winston, in the panoramix trials (J2); needed by E02. If not, AD-11 stages copies in a configured folder beside the destination.
 - Does iPad Safari show a whole PDF in the preview frame, or only page one? Owner: administrator, at E02; fallback is a link opening the PDF in a new tab.
 - Does the container's deletion of a file in `A_traiter` reach the workstations through Synology Drive (risk R1)? Owner: administrator, in J2. AD-7 and INV-3 keep a reappearing file from being routed twice, but not from cluttering the queue.
-- Upstream texts still describe the old configuration: the PRD ("configuration volume", "hand-edited configuration file"), the initiative ("in the container volume"), the E02 ticket and the E05 done-when ("without opening the configuration file"). Owner: Sofia, with John for the PRD; before E02 is refined. AD-5 and AD-20 prevail meanwhile.
+- Resolved (2026-12-11): the PRD (v1.6.0), the initiative, the E02 ticket and the E05 ticket now describe the configuration as revisions in the database, set from the web configurator with TOML import and export (AD-5, AD-20).
 - The configurator starts in E02 (administrator, 2026-12-11): the E02 ticket gains the configurator screens for its own settings, the E05 ticket keeps dry run, revision history and removal rules. Owner: Sofia; before E02 is refined.
