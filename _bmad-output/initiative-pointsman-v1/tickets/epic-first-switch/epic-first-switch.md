@@ -72,6 +72,7 @@ A person routes a scanned invoice to Kesh and Paperless with one choice, copies 
 
 ## Notes
 
+- Decision (2026-12-11): the administrator accepts the joint recommendations of John, Sally and Winston on E02-OQ-1, 4, 5, 6, 8, 9, 10, 12, 13, 16, 17, 18, 19 and 20, as written in the epic PRD.
 - Decision (2026-12-11): zero-byte files are not taken; they carry no information (E02-OQ-7).
 - Decision (2026-12-11): scanners write to their own folders, outside `A_traiter`; intake takes top-level files only and ignores subfolders (E02-OQ-11, E02-REQ-25).
 - Decision (2026-12-11): anyone on the local network may configure Pointsman during the trial period before E06 (E02-OQ-14).
