@@ -1,0 +1,9 @@
+# Nothing enters the build context unless listed here.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!src
+!templates
+!assets
+!locales

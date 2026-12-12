@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="{{ language.code() }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ language.text("app-name") }}</title>
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <main>
+    <h1>{{ language.text("app-name") }}</h1>
+    <p>{{ language.text("home-tagline") }}</p>
+    <p class="version">{{ language.text_with("home-version", "version", VERSION) }}</p>
+  </main>
+</body>
+</html>
