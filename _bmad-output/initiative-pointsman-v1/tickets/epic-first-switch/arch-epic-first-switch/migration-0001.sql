@@ -1,8 +1,8 @@
 -- E02 First switch — first database schema (AD-25).
--- Status: draft 0.2.0 (2026-12-11, after the workflow and records reviews).
+-- Status: draft 0.3.0 (2026-12-12; story order S4, S2, S5, S6, S3, S1).
 -- Three files, one per story, so two stories never edit the same file:
---   migrations/0001_config_and_journal.sql   (built by the first of S1 or S4: the configuration core)
---   migrations/0002_documents_and_claims.sql (S2)
+--   migrations/0001_config_and_journal.sql   (S4: the configuration core)
+--   migrations/0002_documents_and_claims.sql (S2; S5 and S6 use it)
 --   migrations/0003_routings_steps_copies.sql (S3)
 -- The runner applies each file whose number is above PRAGMA user_version, in one transaction
 -- per file, then sets user_version to that number. A released file is never edited (spine AD-8).
@@ -14,7 +14,7 @@
 -- actor kinds AD-14, copy states AD-35). Open sets (step states, hold reasons, revision sources,
 -- journal kinds) are Rust enums.
 
--- ===================== 0001_config_and_journal.sql (S1 or S4) =====================
+-- ===================== 0001_config_and_journal.sql (S4) ===========================
 
 CREATE TABLE config_revisions (
     id          TEXT    PRIMARY KEY,                         -- UUIDv7

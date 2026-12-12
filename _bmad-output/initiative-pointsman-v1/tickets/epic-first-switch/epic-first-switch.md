@@ -2,9 +2,9 @@
 type: epic
 title: "E02: First switch"
 parent: initiative-pointsman-v1
-covers: [E02, CAP-1, CAP-2, CAP-5, CAP-6, CAP-7]
-okrs: [OKR-1]
-invariants: [INV-1, INV-2, INV-4, INV-5, INV-7, INV-8, INV-11, INV-13]
+covers: [E02, CAP-1, CAP-2, CAP-4, CAP-5, CAP-6, CAP-7, CAP-14]
+okrs: [OKR-1, OKR-2]
+invariants: [INV-1, INV-2, INV-3, INV-4, INV-5, INV-7, INV-8, INV-9, INV-11, INV-13]
 sources:
   - _bmad-output/initiative-pointsman-v1/initiative-pointsman-v1.md
   - _bmad-output/initiative-pointsman-v1/prd-pointsman/prd-pointsman.md
@@ -24,7 +24,7 @@ risk: high
 
 ## Description
 
-Delivers intake from one or more inputs, a queue per input, and a web configurator for the inputs, destinations, queues, entries and routes it introduces, with TOML import and export on the same page (AD-20); documents are triaged in the web UI with a preview. It sets the queue model, the configuration format and the journal that later epics extend. Derived from the [initiative](../../initiative-pointsman-v1.md) and the [PRD Epic map](../../prd-pointsman/prd-pointsman.md#epic-map).
+Delivers intake from one or more inputs, a queue per input, and a web configurator for the inputs, destinations, queues, entries and routes it introduces, with TOML import and export on the same page (AD-20); documents are triaged in the web UI with a preview. Destinations declare their consumer's behaviour and whether Pointsman may delete copies there; partly delivered documents keep their delivered copies and a re-route delivers only the missing ones. Routings are real from E02, so it also carries the minimal duplicate guard and the nightly snapshot of `/data` with its restore procedure. It sets the queue model, the configuration format and the journal that later epics extend. Derived from the [initiative](../../initiative-pointsman-v1.md) and the [PRD Epic map](../../prd-pointsman/prd-pointsman.md#epic-map).
 
 ## Outcome
 
@@ -35,35 +35,42 @@ A person routes a scanned invoice to Kesh and Paperless with one choice, copies 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | OKR-1 | Share of incoming documents routed by Pointsman rather than by hand | 0 % | 80 % | 95 % | 100 %, emailed documents included | Journal against the administrator's estimate of documents received; monthly, first 3 months | — |
+| OKR-2 | Documents found missing downstream (Kesh reconciliation, project review) per month | "regularly" | ≤ 1 | 0 over 3 months | 0 over 6 months | The administrator's note at each Kesh reconciliation and project review | — |
 
 ## Invariants
 
-- **INV-1 — All or nothing:** IF any copy of a route fails, THEN Pointsman shall keep the document in its queue.
+- **INV-1 — All or nothing:** IF any copy of a route fails, THEN Pointsman shall remove the copies it may remove, keep the document queued, and track copies left downstream.
 - **INV-2 — Verified release:** Pointsman shall release the original of a document only after it verifies every copy against the fingerprint.
+- **INV-3 — No silent double routing:** IF the fingerprint of a document is in the fingerprint index, THEN Pointsman shall hold the document until a person confirms the routing.
 - **INV-4 — When in doubt, nothing:** IF no actor has chosen an entry for a document, THEN Pointsman shall keep the document in its queue.
 - **INV-5 — Destination check:** IF a destination folder is missing at routing time, THEN Pointsman shall refuse the route before the first copy.
 - **INV-7 — Stable files only:** IF a file in an input is still being written, THEN Pointsman shall not take the file.
 - **INV-8 — Actor recorded:** Pointsman shall record the actor of each routing in the journal.
+- **INV-9 — No hidden half route:** IF Pointsman restarts during a route, THEN Pointsman shall report the route as incomplete.
 - **INV-11 — Configuration only:** Pointsman shall take every entry, route, destination and name from the configuration.
 - **INV-13 — Data stays inside:** Pointsman shall send no document content, file name or journal content outside the organization's network.
 
 ## Done when
 
 - A scanned invoice reaches Kesh and Paperless from one choice, copies verified (INV-1, INV-2).
+- A file dropped twice is held until a person confirms (INV-3).
+- A restore from the nightly snapshot holds every document not yet routed.
+- A route that fails after some copies are delivered keeps the document queued as partly delivered, and a re-route delivers only the missing copies (INV-1).
+- A restart during a route reports it as incomplete (INV-9).
 - A file still being written in the input is not taken (INV-7).
 - A route to a missing destination is refused before the first copy and the document stays queued (INV-5).
 - Each routing appears in the journal with its actor (INV-8).
 - On an empty database, the web UI opens the configurator; the administrator sets an input, two destinations, a queue, an entry and its route there, without a TOML file.
-- An invalid configuration (loop, missing destination, duplicate name) is refused, from the configurator or an import, with each error and its field or line.
+- An invalid configuration (a destination or staging folder nested with an input, a missing destination, a duplicate name) is refused, from the configurator or an import, with each error and its field or line.
 - A configuration exported as TOML and imported again gives the same configuration.
 
 ## Boundaries
 
 - Non-goal: dry run, revision history with rollback, and removal rules for entries; E05 owns them.
 - Non-goal: settings of retention, fingerprints, option lists and exclusions; E03 and E04 add them to the configurator.
-- Non-goal: retention, undo and the fingerprint index; E03 owns them.
+- Non-goal: retention, undo, trash, incidents and the fingerprint index with its retention; E03 owns them (E02 carries only the minimal guard).
 - Non-goal: nested queues and option lists; E04 owns them.
-- Non-goal: real use; Pointsman enters real use only after E06.
+- Non-goal: OKR readings; they start after E06. Routings in E02 are real copies, not trials.
 
 ## References
 

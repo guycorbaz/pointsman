@@ -2,12 +2,12 @@
 # Canonical source for: configuration schema 1 (keys, defaults, validation codes),
 # journal event kinds, routing outcome codes, web routes, the /health body and the snapshot layout.
 # Prose and rationale: arch-epic-first-switch.md (AD-21..AD-33, AD-40..AD-42) and the spine (AD-34..AD-39).
-# Status: draft 0.2.0 (2026-12-11, after the workflow and records reviews). Owner: E02; later epics
+# Status: draft 0.3.0 (2026-12-12, administrator's decisions on E02-OQ-21..29 applied; draft only until NAS trial J2). Owner: E02; later epics
 # extend it in the change that adds a key, a kind or a route (spine AD-6). Ids, codes and kinds
 # listed here are stable once released. Every example value is a placeholder (INV-12).
 
 contract: pointsman-e02-first-switch
-version: 0.2.0
+version: 0.3.0
 
 # ---------------------------------------------------------------------------
 # 1. Configuration schema 1 (AD-21, AD-22, AD-24; spine AD-34)
@@ -40,28 +40,28 @@ configuration:
     store:
       kind: table
       keys:
-        min_free_mb: { type: integer, required: false, default: 1024, range: "100..=1048576", unit: MiB, note: "intake pauses below this free space on the data volume, plus the file's size; the overview warns below twice this value; the snapshot is skipped below it (AD-26, AD-42)" }
+        min_free_mb: { type: integer, required: false, default: 1024, range: "100..=1048576", unit: MiB, note: "E02-REQ-127; intake pauses below this free space on the data volume, plus the file's size; the overview warns below twice this value; the snapshot is skipped below it (AD-26, AD-42)" }
     snapshot:
       kind: table
       keys:
         enabled: { type: boolean, required: false, default: true }
-        at:      { type: string, required: false, default: "02:30", rule: "HH:MM, 24-hour, local time of the container (TZ)" }
+        at:      { type: string, required: false, default: "02:30", req: E02-REQ-130, rule: "HH:MM, 24-hour, local time of the container (TZ)" }
     destination:
       kind: array of tables
       keys:
         id:                 { type: string, required: true, rule: id_rule }
         label:              { type: string, required: false, rule: text_rule.label, ui_fallback: id }
         path:               { type: string, required: true, rule: path_rule, note: "the folder that receives copies; Pointsman never creates it" }
-        consumer:           { type: string, required: false, default: unknown, allowed: [takes, keeps, unknown], note: "takes: the consumer removes each file it takes; keeps: files stay; unknown: treated as possibly taken (spine AD-34)" }
+        consumer:           { type: string, required: false, default: unknown, allowed: [takes, keeps, unknown], req: E02-REQ-123, note: "takes: the consumer removes each file it takes; keeps: files stay; unknown: treated as possibly taken (spine AD-34)" }
         allow_delete:       { type: boolean, required: false, default: false, note: "true: Pointsman may delete its own unchanged copies here without asking, after a failed publish and on undo; false: only after a person confirms (spine AD-34)" }
-        on_name_taken:      { type: string, required: false, default: suffix, allowed: [suffix, refuse], note: "suffix: ' (2)'..' (99)' before the extension; refuse: the step fails with name_taken (WF-C5)" }
+        on_name_taken:      { type: string, required: false, default: suffix, allowed: [suffix, refuse], status: "refuse kept as an advanced value 2026-12-12 (E02-OQ-29, E02-REQ-132)", note: "suffix: ' (2)'..' (99)' before the extension; refuse: the step fails with name_taken (WF-C5)" }
         marker:             { type: string, required: false, rule: "relative path, no '.' or '..' component, not empty", note: "file or folder that must exist at routing time (INV-5)" }
         marker_in_parent:   { type: boolean, required: false, default: false, note: "true: marker is resolved against the parent of path, so a consumer of path never sees it (WF-C6)" }
         staging:            { type: string, required: false, rule: path_rule, note: "existing folder on the same file system as path; holds .part files instead of path (AD-27)" }
-        watches_subfolders: { type: boolean, required: false, default: false, status: "pending E02-OQ-29 / administrator; drop cleanly if refused", note: "true: the consumer also looks into subfolders; a staging folder inside path is then an error, not a warning (WF-C4)" }
-        file_mode:          { type: string, required: false, status: "pending administrator (WF-C3, not decided); drop cleanly if refused", rule: "3 or 4 octal digits, e.g. \"0664\"; must give the owner read and write", note: "applied to each copy before publish (WF-C3); unset: the process umask" }
-        file_group:         { type: integer, required: false, status: "pending administrator (WF-C3, not decided); drop cleanly if refused", range: "0..=4294967294", note: "numeric group applied to each copy before publish; the container must be a member (compose group_add, spine AD-17)" }
-        copy_timeout:       { type: integer, required: false, default: 300, range: "10..=3600", unit: seconds, note: "deadline of each file operation of a step (WF-I4, AD-27)" }
+        watches_subfolders: { type: boolean, required: false, default: false, status: "advanced setting, kept 2026-12-12 (E02-OQ-29, E02-REQ-132, E02-REQ-133)", note: "true: the consumer also looks into subfolders; a staging folder inside path is then an error, not a warning (WF-C4)" }
+        file_mode:          { type: string, required: false, status: "advanced setting, kept 2026-12-12 (E02-OQ-29, WF-C3, E02-REQ-132, E02-REQ-134)", rule: "3 or 4 octal digits, e.g. \"0664\"; must give the owner read and write", note: "applied to each copy before publish (WF-C3); unset: the process umask" }
+        file_group:         { type: integer, required: false, status: "advanced setting, kept 2026-12-12 (E02-OQ-29, WF-C3, E02-REQ-132, E02-REQ-134)", range: "0..=4294967294", note: "numeric group applied to each copy before publish; the container must be a member (compose group_add, spine AD-17)" }
+        copy_timeout:       { type: integer, required: false, default: 300, range: "10..=3600", unit: seconds, note: "E02-REQ-128; deadline of each file operation of a step (WF-I4, AD-27)" }
     queue:
       kind: array of tables
       keys:
@@ -77,7 +77,7 @@ configuration:
         scan_interval:  { type: integer, required: false, default: 10, range: "2..=3600", unit: seconds }
         quiet_period:   { type: integer, required: false, default: 60, range: "5..=86400", unit: seconds }
         check_complete: { type: boolean, required: false, default: true, note: "PDF must end with %%EOF, JPEG with end-of-image, recognised by their first bytes (WF-I5, AD-26)" }
-        reappear_days:  { type: integer, required: false, default: 7, range: "0..=90", unit: days, note: "a file matching an already taken document by path, size, mtime and fingerprint within this window is deleted again and journaled; 0 disables (WF-I7)" }
+        reappear_days:  { type: integer, required: false, default: 7, range: "0..=90", unit: days, note: "E02-REQ-129; a file matching an already taken document by path, size, mtime and fingerprint within this window is deleted again and journaled; 0 disables (WF-I7)" }
         ignore:         { type: array of strings, required: false, default: [], rule: "each a valid globset glob matched against the file name only, 1..=200 characters" }
     entry:
       kind: array of tables
@@ -97,17 +97,17 @@ configuration:
       - "at least one copy action (E02-REQ-12; E03 relaxes this for trash)"
       - "the same destination at most once per route"
       - "exactly one release action, and it is the last action"
-    execution_note: "copies are staged and verified in route order; they are published with consumer = takes first, then keeps and unknown, each group in route order (spine AD-11)"
+    execution_note: "copies are staged and verified in route order; they are published with consumer = takes first, then keeps and unknown, each group in route order (spine AD-11, E02-REQ-125)"
   reserved_keys:
     note: "Not accepted in schema 1 as shipped by E02 (unknown-key rule). Named here only so later epics do not pick a different name; each owner settles the shape."
     entry.opens: E04 (entry that opens a queue)
     "[[option_list]]": E04
     store.retention_days: E03 (default 90, floor 7; spine AD-13)
     store.fingerprint_days: E03 (default 365, floor 7)
-    "[journal]": E03 (retention_days, default 365, at least store.retention_days)
+    "[journal]": E03 (retention_days, default 365 per E02-REQ-131, at least store.retention_days)
     destination.expect_taken_within: E03 (minutes; consumer = takes only; incident "copy not taken after delay")
-    "[smtp]": E06
-    "[alerts]": E06
+    "[smtp]": E10 (alerts epic, split from E06 on 2026-12-12)
+    "[alerts]": E10
 
 # ---------------------------------------------------------------------------
 # 2. Validation findings (AD-22). Message = Fluent key config-<code with '.' and '_' as '-'>.
@@ -138,7 +138,7 @@ validation:
     text.multiline:         "{key} must fit on one line."
     number.range:           "{key} must be between {min} and {max}."
     time.invalid:           "{key} must be a time of day written HH:MM."
-    file_mode.invalid:      "The file mode {value} must be three or four octal digits that give the owner read and write."   # pending administrator (WF-C3)
+    file_mode.invalid:      "The file mode {value} must be three or four octal digits that give the owner read and write."   # advanced setting (E02-OQ-29)
     ref.queue:              "The queue {id} does not exist."
     ref.destination:        "The destination {id} does not exist."
     path.not_absolute:      "The path {path} must start with /."
@@ -147,7 +147,7 @@ validation:
     path.duplicate:         "The path {path} is already used by {kind} {other}."
     path.loop:              "This creates a loop: {path} and the input {input} are the same folder, or one lies inside the other, so copies would come back as new documents."
     path.input_overlap:     "The input folder {path} lies at or inside input {other}."
-    staging.inside_watched_destination: "The staging folder {path} lies inside the destination, and the application there also watches subfolders: it would pick up unfinished copies. Use a folder next to the destination."   # pending E02-OQ-29
+    staging.inside_watched_destination: "The staging folder {path} lies inside the destination, and the application there also watches subfolders: it would pick up unfinished copies. Use a folder next to the destination."   # advanced setting (E02-OQ-29, E02-REQ-133)
     marker.invalid:         "The marker {marker} must be a relative path without . or .. ."
     glob.invalid:           "The ignore pattern {pattern} is not valid: {detail}."
     route.action:           "Each route step must be exactly one of copy or release."
@@ -163,9 +163,9 @@ validation:
     path.missing_now:           "This folder does not exist now. Routes to it will be refused until it exists."
     staging.other_device:       "The staging folder is not on the same file system as the destination; routings to it will be refused."
     staging.inside_destination: "The staging folder lies inside the destination. An application that also watches subfolders may pick up unfinished copies. A folder next to the destination is safer."
-    allow_delete.not_takes:     "Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing without asking anyone."
+    allow_delete.not_takes:     "Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing without asking anyone."   # E02-REQ-124
   floors_reserved_for_e03:
-    status: "pending administrator (RM-M2, not decided); drop cleanly if refused"
+    status: "decided 2026-12-12 (RM-M2, E02-OQ-29); built by E03 with the keys"
     note: "spine AD-5, AD-13 (RM-M2): every retention ≥ 7 days; journal retention ≥ store.retention_days; codes retention.floor and retention.journal_shorter arrive with the keys."
 
 # ---------------------------------------------------------------------------
@@ -275,7 +275,8 @@ journal:
     note: "Names only; the owning epic settles data and may rename before first use."
     E03: [routing.undone, document.expired, document.trashed, incident.opened, incident.resolved, fingerprint.purged]
     E04: [document.moved]
-    E06: [user.created, user.role_changed, user.password_reset, session.opened, session.refused, original.opened, alert.sent]
+    E06: [user.created, user.role_changed, user.password_reset, session.opened, session.refused, original.opened]
+    E10: [alert.sent]
     v2: [proposal.created, proposal.accepted, proposal.rejected]
 
 # ---------------------------------------------------------------------------
@@ -337,11 +338,11 @@ web:
     - { method: GET,  path: "/documents/{document_id}/file",story: S2, does: "the stored bytes; inline only for the preview allowlist, attachment otherwise (AD-30, E02-REQ-69); a missing or unreadable file answers 500 with the queue-file-unreadable message page" }
     - { method: POST, path: "/documents/{document_id}/claim",story: S2, does: "renew the lease (htmx every 60s attribute, no script); 204, or 409 when another actor holds it" }
     - { method: POST, path: "/documents/{document_id}/skip", story: S2, does: "release the claim; respond with the next unclaimed document of the queue, wrapping (E02-REQ-70)" }
-    - { method: POST, path: "/documents/{document_id}/route",story: S3, form: { entry: "entry id", confirm_hold: "true when the person confirmed a held document (AD-40)", "copy.<copy_id>": "remove|leave, one per present copy the route leaves out (spine AD-35)" }, does: "submit a routing; await the outcome up to 30 s; done → banner + next document; refused/failed → banner + same document, entries enabled (E02-REQ-72); timeout → pending fragment polling /routings/{id}; a repeat on a document no longer queued answers routing-already-routed" }
+    - { method: POST, path: "/documents/{document_id}/route",story: S3, form: { entry: "entry id", confirm_hold: "true when the person confirmed a held document (AD-40)", "copy.<copy_id>": "remove|leave, one per present copy the route leaves out, leave preselected, one confirmation (spine AD-35, E02-REQ-126)" }, does: "submit a routing; await the outcome up to 30 s; done → banner kept until the next action (E02-REQ-135) + next document; refused/failed → banner + same document, entries enabled (E02-REQ-72); timeout → pending fragment polling /routings/{id}; a repeat on a document no longer queued answers routing-already-routed" }
     - { method: POST, path: "/documents/{document_id}/copies/{copy_id}/remove", story: S3, form: { confirm: "yes" }, does: "person-confirmed removal of a present copy (spine AD-34, AD-35): deletes it only if it still matches and is not already_present; journals copy.removed or copy.gone / copy.changed; returns the updated condition panel" }
     - { method: GET,  path: "/routings/{routing_id}",       story: S3, does: "routing outcome fragment with its steps and copies (pending poll, Details disclosure, earlier routing of a duplicate)" }
     - { method: GET,  path: /history,                       story: S3, does: "read-only list of routings, newest first, ?before=<routing_id> paging, 50 per page (E02-REQ-68, kept by E02-OQ-8)" }
-    - { method: GET,  path: /config,                        story: S1, does: "configurator: active revision line, sections, errors of an invalid active revision; first-run checklist" }
+    - { method: GET,  path: /config,                        story: S4, does: "configurator page: active revision line, errors of an invalid active revision, export and import (S4); sections and first-run checklist added by S1" }
     - { method: GET,  path: "/config/{kind}/new",           story: S1, kinds: [destination, queue, input, entry], does: "fragment: empty object form" }
     - { method: GET,  path: "/config/{kind}/{id}",          story: S1, does: "fragment: object form filled from the active revision" }
     - { method: GET,  path: "/config/settings",             story: S1, does: "fragment: form for [store] and [snapshot]" }

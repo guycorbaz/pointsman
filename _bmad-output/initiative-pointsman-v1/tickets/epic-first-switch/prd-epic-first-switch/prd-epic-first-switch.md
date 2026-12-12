@@ -1,10 +1,10 @@
 ---
 title: "E02: First switch — Epic PRD"
 template: prd-epic
-version: 1.3.0
+version: 1.4.0
 status: draft
 created: "2026-12-11"
-updated: "2026-12-11"
+updated: "2026-12-12"
 parent: _bmad-output/initiative-pointsman-v1/prd-pointsman/prd-pointsman.md
 epic: E02
 sources:
@@ -27,17 +27,19 @@ sources:
 - [Context](#context) — objective, capabilities, OKR, binding invariants, what is out
 - [Journeys and flows](#journeys-and-flows) — E02-UJ-1 to E02-UJ-6
 - [Rules, edge cases and failure modes](#rules-edge-cases-and-failure-modes) — the cases builders would otherwise guess
-- [Requirements](#requirements) — E02-REQ-01 to E02-REQ-122, EARS (01 to 76 frozen; 77 onward from the review decisions of 2026-12-11; grouped by topic)
+- [Requirements](#requirements) — E02-REQ-01 to E02-REQ-135, EARS (01 to 76 frozen; 77 to 122 from the review decisions of 2026-12-11; 123 to 135 from the decisions of 2026-12-12; grouped by topic)
 - [Instrumentation](#instrumentation) — journal events behind OKR-1 and the triage-time counter-metric
-- [Seams](#seams) — E01, E03–E06, Kesh, Paperless, NAS mounts
+- [Seams](#seams) — E01, E03–E06, E10, Kesh, Paperless, NAS mounts
 - [Changes to the parent](#changes-to-the-parent) — deltas for the PRD, the epic ticket and the spine
-- [Chunky story slice map](#chunky-story-slice-map) — six stories, build order (S4-first proposal pending) and the 100 % coverage matrix
-- [Open questions](#open-questions) — E02-OQ-1 to E02-OQ-29, with owners and status
+- [Chunky story slice map](#chunky-story-slice-map) — six stories, build order S4, S2, S5, S6, S3, S1 (decided 2026-12-12) and the 100 % coverage matrix
+- [Open questions](#open-questions) — E02-OQ-1 to E02-OQ-29, with owners and status; only E02-OQ-2 still open
 - [Assumptions](#assumptions) — proposals not yet confirmed by the administrator
 
 ## Context
 
-Parent: [Pointsman v1 — Initiative PRD](../../../prd-pointsman/prd-pointsman.md), [Epic map, E02](../../../prd-pointsman/prd-pointsman.md#e02-first-switch); epic ticket [E02: First switch](../epic-first-switch.md); architecture [spine](../../../arch-spine-pointsman/arch-spine-pointsman.md), AD-5 to AD-15 and AD-20. Version 1.3.0 integrates the administrator's decisions of 2026-12-11 taken after the [workflow review](../../../reviews/review-workflow-2026-12-11.md) (WF-*) and the [records review](../../../reviews/review-records-2026-12-11.md) (RM-*), recorded in the [initiative](../../../initiative-pointsman-v1.md) Notes, and the answers to E02-OQ-1 to E02-OQ-20 recorded in the epic ticket's Notes.
+Parent: [Pointsman v1 — Initiative PRD](../../../prd-pointsman/prd-pointsman.md), [Epic map, E02](../../../prd-pointsman/prd-pointsman.md#e02-first-switch); epic ticket [E02: First switch](../epic-first-switch.md); architecture [spine](../../../arch-spine-pointsman/arch-spine-pointsman.md), AD-5 to AD-15 and AD-20. Version 1.3.0 integrates the administrator's decisions of 2026-12-11 taken after the [workflow review](../../../reviews/review-workflow-2026-12-11.md) (WF-*) and the [records review](../../../reviews/review-records-2026-12-11.md) (RM-*), recorded in the [initiative](../../../initiative-pointsman-v1.md) Notes, and the answers to E02-OQ-1 to E02-OQ-20 recorded in the epic ticket's Notes. Version 1.4.0 integrates the administrator's decisions of 2026-12-12, which accept the joint recommendations on E02-OQ-21 to E02-OQ-29 (epic ticket Notes) and split alerts out of E06 into E10 (initiative Notes).
+
+**Status.** Every open question but one is settled. This epic PRD stays `draft` only because of E02-OQ-2 (whether Paperless ignores Pointsman's temporary files, and whether the shares accept the publish step), which the administrator's NAS trial of 2026-12-12 answers and which blocks S3.
 
 **Objective.** A person routes a scanned invoice to Kesh and Paperless with one choice, copies delivered and verified, from an installation the administrator configured in the browser without a TOML file; nothing routed reaches a destination twice, and the installation comes back from last night's snapshot.
 
@@ -47,7 +49,7 @@ Parent: [Pointsman v1 — Initiative PRD](../../../prd-pointsman/prd-pointsman.m
 
 **Binding invariants** (cited by handle, text in the [parent](../../../prd-pointsman/prd-pointsman.md#invariants)): all or nothing (INV-1, as restated on 2026-12-11: for what Pointsman may remove, with copies left downstream reported and tracked), verified release (INV-2), no silent double routing (INV-3, minimal guard), when in doubt nothing (INV-4), destination check (INV-5), stable files only (INV-7), actor recorded (INV-8), no hidden half route (INV-9, accepted with E02-OQ-4), configuration only (INV-11), data stays inside (INV-13).
 
-**Out for this epic:** retention, undo, trash, the fingerprint index with its own retention, incidents (including the copy not taken after a delay) and the journal retention setting (E03); nested queues and option lists (E04); dry run, revision history with rollback and removal rules for entries (E05); users, login, roles, per-queue access rights, security events, error page, alert emails, the choice of UI language and the journal export (E06, owners per parent OQ-14 and OQ-15); OKR readings (after E06). Routings in E02 are real: they move real documents into real destinations (parent, Before and after E06).
+**Out for this epic:** retention, undo, trash, the fingerprint index with its own retention, incidents (including the copy not taken after a delay) and the journal retention setting (E03); nested queues and option lists (E04); dry run, revision history with rollback and removal rules for entries (E05); users, login, roles, per-queue access rights, security events, error page, the choice of UI language and the journal export (E06); alert emails and the digest (E10) (parent OQ-14 and OQ-15, settled 2026-12-12); retention settings and their floors (E03, E05); OKR readings (after E06). Routings in E02 are real: they move real documents into real destinations (parent, Before and after E06).
 
 ## Journeys and flows
 
@@ -71,8 +73,8 @@ Alternate: the active revision is invalid against this Pointsman version at star
 1. The scanner writes `Scan_2026-12-11_0832.pdf` into the input folder. For 60 s its size and time do not change across two scans; the file ends like a complete PDF. Pointsman takes it, fingerprints it, moves it to the internal store and reads the store copy back before it deletes the source; its log names the document by id only (E02-REQ-22 to E02-REQ-28, E02-REQ-99, E02-REQ-104, E02-REQ-112).
 2. A user opens the queue "À traiter" (1 document, oldest waiting 4 minutes) (E02-REQ-106). The oldest unclaimed document opens with its preview beside the entries, each with its label and description, and a link opens the file in a new tab (E02-REQ-32 to E02-REQ-37, E02-REQ-69). The user could skip it or pick another from the queue's list (E02-REQ-70, E02-REQ-71).
 3. The user reads the supplier's invoice in the preview and picks "Comptabilité famille". No confirmation step follows (E02-REQ-42, E02-OQ-19).
-4. Pointsman checks that both destination folders exist and accept writes, copies to Kesh then Paperless, verifies each copy against the fingerprint and gives it its final name (E02-REQ-43, E02-REQ-46 to E02-REQ-48).
-5. **Value moment:** both copies are delivered and verified, and the page says so in those words, not "imported"; Pointsman releases the original, the document leaves the queue, and the journal records the routing with the actor and the revision. The next document opens (E02-REQ-53, E02-REQ-54, E02-REQ-58, E02-REQ-59, E02-REQ-38, E02-REQ-87).
+4. Pointsman checks that both destination folders exist and accept writes, stages and verifies the copies to Kesh then Paperless against the fingerprint, and only then gives each copy its final name, destinations whose consumer takes files first (E02-REQ-43, E02-REQ-46 to E02-REQ-48, E02-REQ-125).
+5. **Value moment:** both copies are delivered and verified, and the page says so in those words, not "imported", until the user's next action (E02-REQ-135); Pointsman releases the original, the document leaves the queue, and the journal records the routing with the actor and the revision. The next document opens (E02-REQ-53, E02-REQ-54, E02-REQ-58, E02-REQ-59, E02-REQ-38, E02-REQ-87).
 
 Alternate: a file with the same name already sits in the Kesh folder with other content; the copy lands as `Scan_2026-12-11_0832 (2).pdf` (E02-REQ-50); for a destination set to refuse clashing names, the copy fails instead (E02-REQ-84). Alternate: a Word file arrives; it has no preview; the page says so and offers to download the file (E02-REQ-36, E02-REQ-69). Alternate: the stored file cannot be read; the page says so in place of the preview (E02-REQ-121). Alternate: an empty file in the input is not taken and is counted on the overview (E02-REQ-115, E02-REQ-105).
 
@@ -82,10 +84,10 @@ Alternate: a file with the same name already sits in the Kesh folder with other 
 2. Pointsman refuses the routing before the first copy; the document stays in "À traiter", still on screen, and the page names `kesh-famille` as missing (E02-REQ-44, E02-REQ-45, E02-REQ-72).
 3. Later the share is back, but Paperless's folder rejects the second copy. The administrator allowed deletion in `kesh-famille`, so Pointsman deletes the unchanged Kesh copy it made, returns the document to its queue and tells the user which destination failed (E02-REQ-51, E02-REQ-45, E02-REQ-78).
 4. Had deletion not been allowed in `kesh-famille`, the Kesh copy would stay: Pointsman names it in the report, keeps the document queued as partly delivered with `kesh-famille` listed, and offers a person to remove the copy after confirming (E02-REQ-52, E02-REQ-79, E02-REQ-80, E02-REQ-88, E02-REQ-89). For a destination whose consumer keeps files or is unknown, the report says the copy may already have been taken (E02-REQ-81).
-5. The user chooses "Comptabilité famille" again for the partly delivered invoice; Pointsman copies only to `paperless` and the document is routed (E02-REQ-90).
+5. The user chooses "Comptabilité famille" again for the partly delivered invoice; its route covers `kesh-famille`, so Pointsman copies only to `paperless` and the document is routed (E02-REQ-90). Had the user chosen an entry whose route leaves out `kesh-famille`, the page would ask, in one confirmation, to leave or remove the Kesh copy, "leave" preselected (E02-REQ-126).
 6. **Value moment:** the journal shows a refused and a failed routing, both with the actor; every copy in a destination is either accounted for by the document or reported (E02-REQ-58).
 
-Alternate: Pointsman restarts in the middle of a routing; at start it returns the document to its queue, records the routing as incomplete, removes its temporary files, and records as delivered a copy it published just before the restart; with copies left, the document is partly delivered (E02-REQ-56, E02-REQ-57, E02-REQ-92, E02-REQ-88). Alternate: a copy hangs on a share that stopped answering; the step fails at its deadline, the overview shows the running routing's age, and the health status reports a fault while it runs too long (E02-REQ-109 to E02-REQ-111). Alternate: a copy step finds the same file already in the folder; the step counts as done, and a later rollback never deletes that file (E02-REQ-49, E02-REQ-91). Incidents, email and the error page come with E03 and E06.
+Alternate: Pointsman restarts in the middle of a routing; at start it returns the document to its queue, records the routing as incomplete, removes its temporary files, and records as delivered a copy it published just before the restart; with copies left, the document is partly delivered (E02-REQ-56, E02-REQ-57, E02-REQ-92, E02-REQ-88). Alternate: a copy hangs on a share that stopped answering; the step fails at its deadline, the overview shows the running routing's age, and the health status reports a fault while it runs too long (E02-REQ-109 to E02-REQ-111). Alternate: a copy step finds the same file already in the folder; the step counts as done, and a later rollback never deletes that file (E02-REQ-49, E02-REQ-91). Incidents come with E03, the error page with E06, and emails with E10.
 
 ### E02-UJ-4 — The administrator keeps the configuration as a TOML file
 
@@ -102,7 +104,7 @@ Alternate: Pointsman restarts in the middle of a routing; at start it returns th
 4. The user chooses "Comptabilité famille"; Pointsman asks for a confirmation first, since the same content was already routed. The user cancels and skips the document (E02-REQ-95, E02-REQ-70).
 5. **Value moment:** the invoice does not reach Kesh twice. Had the user confirmed, the journal would record the confirmation with the actor (E02-REQ-96, E02-REQ-97).
 
-Alternate: a PDF passes the quiet period but does not end like a complete PDF; Pointsman leaves it in the input and counts it as possibly incomplete on the overview, and takes it once it ends like a complete file (E02-REQ-99, E02-REQ-105, E02-OQ-25). Discarding a held duplicate waits for an answer (E02-OQ-24).
+Alternate: a PDF passes the quiet period but does not end like a complete PDF; Pointsman leaves it in the input and counts it as possibly incomplete on the overview, and takes it once it ends like a complete file; there is no "take it anyway", the file is fixed at the source (E02-REQ-99, E02-REQ-105, E02-OQ-25). A held duplicate has no discard exit in E02; it stays held until a person confirms it (E02-OQ-24).
 
 ### E02-UJ-6 — The administrator restores Pointsman from last night's snapshot
 
@@ -169,19 +171,24 @@ flowchart TD
 | A copy Pointsman cannot or may not delete when the routing fails | Listed in the failure report; document queued as partly delivered with that copy | E02-REQ-52, 88, 89 |
 | Destination does not allow deletion | No copy deleted there without a person's confirmation; a confirmed removal deletes only an unchanged copy | E02-REQ-79, 80 |
 | Consumer keeps files or is unknown | Reports say a copy left or gone may already have been taken | E02-REQ-81 |
-| Same entry chosen for a partly delivered document | Copies only to destinations without a delivered copy | E02-REQ-90 |
-| Another entry chosen for a partly delivered document | Open (E02-OQ-23) | — |
+| Entry whose route covers every destination holding a delivered copy, chosen for a partly delivered document ("same entry", compared by destination) | Copies only to destinations without a delivered copy, without asking | E02-REQ-90 |
+| Entry whose route leaves out a destination holding a delivered copy | One confirmation with a choice per such copy to leave or remove it, "leave" preselected; a removal deletes only an unchanged copy | E02-REQ-126, 80 |
+| Every copy staged and verified | Published: destinations that take files first, those that keep files or are unknown last | E02-REQ-125 |
+| Deletion allowed on a destination that keeps files or is unknown | Warning, saved; never refused | E02-REQ-124 |
+| New destination | Consumer behaviour starts as unknown | E02-REQ-123 |
 | A copy step found the same file already there | Counted as done; never deleted by a rollback; reported as already there | E02-REQ-49, 91 |
 | Restart after a copy was published, before it was recorded | Copy found at start and recorded as delivered | E02-REQ-92 |
-| A copy step hangs (share stopped answering) | Step fails at the step deadline; running routing's age on the overview; fault in the health status past the alarm time | E02-REQ-109, 110, 111 |
+| A copy step hangs (share stopped answering) | Step fails at the step deadline (5 minutes per copy by default); running routing's age on the overview; fault in the health status past the alarm time | E02-REQ-109, 110, 111, 128 |
 | Fingerprint already seen at intake | Held; a choice of entry asks for a confirmation first; confirmation journaled with the actor | E02-REQ-93, 95, 96 |
-| A file reappears in an input soon after its source was deleted (same path, size, time, fingerprint) | Deleted again, journaled; no document | E02-REQ-98 |
-| Stable PDF or JPEG that does not end like a complete file | Left in the input, counted as possibly incomplete, checked again at each scan (E02-OQ-25) | E02-REQ-99, 105 |
+| A file reappears in an input within the reappearance window (7 days by default) after its source was deleted (same path, size, time, fingerprint) | Deleted again, journaled; no document | E02-REQ-98, 129 |
+| A held duplicate nobody wants | Stays held until a person confirms; no discard exit in E02 (E02-OQ-24) | E02-REQ-95 |
+| Stable PDF or JPEG that does not end like a complete file | Left in the input, counted as possibly incomplete, checked again at each scan; no "take it anyway", fixed at the source (E02-OQ-25) | E02-REQ-99, 105 |
 | Store copy differs from the fingerprint when read back at intake | Source not deleted | E02-REQ-104 |
-| Free space on the data volume below the floor | No file taken; intake shown as paused; routing goes on | E02-REQ-107 |
+| Free space on the data volume below the floor (1 GiB by default) | No file taken; intake shown as paused; routing goes on | E02-REQ-107, 127 |
 | Nightly snapshot fails | Failure shown on every page until a snapshot succeeds | E02-REQ-101 |
 | Start from a restored snapshot | Every document not yet routed is held for verification | E02-REQ-103 |
 | Staging folder inside its destination folder | Warning, saved | E02-REQ-82 |
+| Staging folder inside its destination folder, consumer declared as watching subfolders | Refused | E02-REQ-133 |
 | Destination set to refuse clashing names, final name taken with other content | Copy fails; routing rolled back as for any failed copy | E02-REQ-84 |
 | Label over 80, description over 200 or id over 48 characters | Refused (E02-OQ-18, accepted) | E02-REQ-119 |
 | Stored file of a queued document unreadable | The page says so in place of the preview; a routing of it fails (E02-OQ-16, accepted) | E02-REQ-121 |
@@ -195,7 +202,7 @@ Routing states follow the spine ([AD-11](../../../arch-spine-pointsman/arch-spin
 
 ## Requirements
 
-**ID freeze (2026-12-11).** The ids E02-REQ-01 to E02-REQ-76 are frozen. They are grouped by topic, not in numeric order. No id is renumbered or reused; a new requirement takes the next free number (E02-REQ-77 onward), and a dropped requirement keeps its id, marked withdrawn. On 2026-12-11 the review decisions added E02-REQ-77 to E02-REQ-114, and the settled E02 open questions added E02-REQ-115 to E02-REQ-121. Three frozen requirements keep their id and their intent, with amended wording (marked *amended*): E02-REQ-51 and E02-REQ-52 (restated INV-1) and E02-REQ-46 (copies staged and verified in the configured order; their publish order follows Winston's spine AD-11, pending E02-OQ-23b). E02-REQ-122 (alignment round) protects copies of partly delivered documents.
+**ID freeze (2026-12-11).** The ids E02-REQ-01 to E02-REQ-76 are frozen. They are grouped by topic, not in numeric order. No id is renumbered or reused; a new requirement takes the next free number (E02-REQ-77 onward), and a dropped requirement keeps its id, marked withdrawn. On 2026-12-11 the review decisions added E02-REQ-77 to E02-REQ-114, and the settled E02 open questions added E02-REQ-115 to E02-REQ-121. Three frozen requirements keep their id and their intent, with amended wording (marked *amended*): E02-REQ-51 and E02-REQ-52 (restated INV-1) and E02-REQ-46 (copies staged and verified in the configured order; their publish order is E02-REQ-125, settled by E02-OQ-23b). E02-REQ-122 (alignment round) protects copies of partly delivered documents. On 2026-12-12 the administrator's decisions on E02-OQ-21 to E02-OQ-29 added E02-REQ-123 to E02-REQ-135 and amended E02-REQ-90 ("same entry" compared by destination, E02-OQ-23c).
 
 **Configurator and revisions (CAP-7)**
 
@@ -227,6 +234,16 @@ Routing states follow the spine ([AD-11](../../../arch-spine-pointsman/arch-spin
 - **E02-REQ-119 — Text limits (E02-OQ-18):** IF a label exceeds 80 characters, a description 200 characters or an id 48 characters, THEN Pointsman shall refuse the configuration.
 - **E02-REQ-120 — Language before E06 (E02-OQ-20):** WHILE no user exists, the web UI shall use the browser's preferred language among English and French, English by default.
 
+**Settled values (E02-OQ-26, decided 2026-12-12)**
+
+- **E02-REQ-127 — Free-space floor default:** Pointsman shall use a free-space floor of 1 GiB on the data volume unless the administrator sets another.
+- **E02-REQ-128 — Step deadline default:** Pointsman shall use a step deadline of 5 minutes per copy unless the administrator sets another for the destination.
+- **E02-REQ-129 — Reappearance window default:** Pointsman shall use a reappearance window of 7 days unless the administrator sets another for the input.
+- **E02-REQ-130 — Snapshot time default:** Pointsman shall write the nightly snapshot at 02:30, local time of the container, unless the administrator sets another time.
+- **E02-REQ-131 — Journal kept:** Pointsman shall keep each journal event for at least 365 days, the default that E03's journal retention setting takes.
+
+The routing alarm time (E02-REQ-111) takes no value of its own: Winston's contract derives it from the step deadlines (twice their sum plus 60 s).
+
 **Destinations and their consumers (initiative decision 2026-12-11; WF-C1, WF-C4 to WF-C6, WF-D5, RM-D1, RM-D4)**
 
 - **E02-REQ-77 — Consumer behaviour:** The configurator shall let the administrator declare each destination's consumer as one that takes files, keeps files, or is unknown.
@@ -240,6 +257,13 @@ Routing states follow the spine ([AD-11](../../../arch-spine-pointsman/arch-spin
 - **E02-REQ-85 — Marker above:** WHERE a destination places its marker file in the destination's parent folder, Pointsman shall check the marker file in that parent folder.
 - **E02-REQ-86 — Destination contract:** The documentation shall state the destination contract: what Pointsman guarantees to every consumer and what the installer must check.
 - **E02-REQ-87 — Routed means delivered:** The web UI and the documentation shall describe a routed document as delivered and verified, never as accepted by a consumer.
+- **E02-REQ-123 — Consumer unknown by default:** The configurator shall give a new destination the consumer behaviour unknown until the administrator declares another.
+- **E02-REQ-124 — Deletion on a non-taking destination (E02-OQ-21):** IF the administrator allows deletion where the consumer keeps files or is unknown, THEN the configurator shall warn and save the configuration.
+- **E02-REQ-132 — Advanced destination settings (E02-OQ-29, WF-C3):** The configurator shall offer as advanced destination settings: subfolders watched, file mode, file group and the refusal of clashing names.
+- **E02-REQ-133 — Watched subfolders (E02-OQ-29):** WHERE a destination's consumer watches subfolders, IF the destination's staging folder lies inside the destination folder, THEN Pointsman shall refuse the configuration.
+- **E02-REQ-134 — File mode and group (WF-C3):** WHERE a destination sets a file mode or a file group, Pointsman shall give each copy that mode and group before it publishes the copy.
+
+Retention floors (RM-M2), kept by the same decision, bind the retention settings of E03 and E05; E02 has no retention setting, so no E02 requirement carries them.
 
 **TOML import and export (CAP-7)**
 
@@ -304,6 +328,7 @@ Routing states follow the spine ([AD-11](../../../arch-spine-pointsman/arch-spin
 - **E02-REQ-69 — Open or download:** The web UI shall offer each document's file in a new tab, or as a download for types outside the preview allow-list.
 - **E02-REQ-70 — Skip:** WHEN a person skips a document, Pointsman shall release the claim and show the next unclaimed document of the queue.
 - **E02-REQ-71 — Any document:** The web UI shall let a person open any document of a queue from a list of the queue's documents.
+- **E02-REQ-135 — Success shown (UX Q-13):** WHEN a routing ends with every copy verified, the web UI shall show the success message until the person's next action.
 - **E02-REQ-72 — Same document after a failure:** IF a routing is refused or fails, THEN the web UI shall keep the same document on screen with its entries enabled.
 - **E02-REQ-106 — Oldest waiting (WF-I6):** The web UI shall show, per queue, the age of the oldest waiting document.
 - **E02-REQ-121 — Unreadable stored file (E02-OQ-16):** IF the stored file of a queued document cannot be read, THEN the web UI shall state it in place of the preview.
@@ -315,6 +340,7 @@ Routing states follow the spine ([AD-11](../../../arch-spine-pointsman/arch-spin
 - **E02-REQ-44 — Refusal (INV-5):** IF a destination check fails, THEN Pointsman shall refuse the routing before the first copy and keep the document in its queue.
 - **E02-REQ-45 — Reason shown:** IF Pointsman refuses or fails a routing, THEN the web UI shall show the person the destination concerned and the reason.
 - **E02-REQ-46 — Ordered actions, *amended*:** Pointsman shall prepare and verify the copies of a route in their configured order.
+- **E02-REQ-125 — Publish order (E02-OQ-23b):** WHEN every copy of a routing is verified, Pointsman shall publish copies for consumers that take files first, then the others.
 - **E02-REQ-47 — Temporary name:** Pointsman shall write each copy under a temporary name and give the copy its final name only after verification.
 - **E02-REQ-48 — Verified copy (INV-2):** Pointsman shall verify each copy by comparing the copy's SHA-256 with the document's fingerprint.
 - **E02-REQ-49 — Same file present:** IF the final name exists in a destination with the document's fingerprint, THEN Pointsman shall count the copy as done.
@@ -332,7 +358,8 @@ Routing states follow the spine ([AD-11](../../../arch-spine-pointsman/arch-spin
 
 - **E02-REQ-88 — Partly delivered:** IF a routing ends failed or incomplete with copies left downstream, THEN Pointsman shall keep the document queued as partly delivered, with each delivered copy.
 - **E02-REQ-89 — Delivered copies shown:** WHILE a document is partly delivered, the web UI shall show each destination that holds a copy of it.
-- **E02-REQ-90 — Missing copies only:** WHEN a person routes a partly delivered document with the same entry, Pointsman shall copy only to destinations without a delivered copy.
+- **E02-REQ-90 — Missing copies only, *amended* (E02-OQ-23c):** WHEN an entry's route covers every destination holding a delivered copy, Pointsman shall copy a partly delivered document only to the other destinations.
+- **E02-REQ-126 — Another entry (E02-OQ-23a):** IF the chosen route leaves out a delivered copy's destination, THEN the web UI shall ask once to leave or remove each, "leave" preselected.
 - **E02-REQ-91 — Already there:** IF a copy step found the same file already present, THEN Pointsman shall report the file as already there and exclude it from every deletion.
 - **E02-REQ-92 — Published before recorded (WF-B2):** IF Pointsman restarts after it publishes a copy and before it records the copy, THEN Pointsman shall record that copy as delivered.
 
@@ -375,10 +402,11 @@ Routings before E06 are real copies, journaled like any other under the implicit
 | Other side | What E02 needs or gives | Owner | When unavailable |
 |---|---|---|---|
 | E01 pipeline and skeleton | Needs the image, CI, Fluent setup and minimal web page | E01 (done first) | E02 does not ship |
-| E03 Safe routing | Gives the journal, routing states, the kept originals, the held state with the minimal duplicate guard, and the tracked copies of partly delivered documents; E03 adds retention (90 days by default), undo, trash (administrator only, with confirmation), the fingerprint index with its retention, the journal retention setting, and incidents, among them "copy not taken after delay" | E03 | Until E03, originals stay in the store, the guard compares with every document taken, and failures and copies left show only in the web UI |
+| E03 Safe routing | Gives the journal, routing states, the kept originals, the held state with the minimal duplicate guard, and the tracked copies of partly delivered documents; E03 adds retention (90 days by default), undo, trash (administrator only, with confirmation), the fingerprint index with its retention, the journal retention setting (365 days by default, E02-REQ-131) with the retention floors (RM-M2, kept 2026-12-12), and incidents, among them "copy not taken after delay" | E03 | Until E03, originals stay in the store, the guard compares with every document taken, and failures and copies left show only in the web UI |
 | E04 Dynamic queues | Gives the queue model and entry shape; E04 adds entries that open a queue, option lists and the loop check between queues | E04 | Entries only run routes in E02 |
 | E05 Configuration | Gives the configurator, revisions and shared validation; E05 adds dry run, revision history with rollback, removal rules | E05 | Revisions are kept but not browsable |
-| E06 Users and alerts | Gives the implicit actor seam (AD-14) and one access check on every page that shows a document (spine AD-37); E06 adds users, roles, per-queue access rights, security events, the administrator-only configurator, error page, emails | E06 | One implicit actor; anyone on the LAN can configure and confirm (E02-OQ-14) |
+| E06 Users and alerts | Gives the implicit actor seam (AD-14) and one access check on every page that shows a document (spine AD-37); E06 adds users, roles, per-queue access rights, security events, the journal export, the administrator-only configurator and the error page | E06 | One implicit actor; anyone on the LAN can configure and confirm (E02-OQ-14, upheld by E02-OQ-22) |
+| E10 Alerts | Gives the journal events and incidents that alerts count; E10 adds content-free alert emails and the digest (kind and count only, no age; parent OQ-18) | E10 | Failures and copies left show only in the web UI |
 | Kesh import folder | Receives copies; Kesh takes them on a manual import and does not ignore temporary files (Winston, from Kesh's source), so its destination uses a staging folder (E02-REQ-74) | Kesh | Destination check refuses; document stays queued |
 | Paperless consume folder | Receives copies within seconds and takes them; must ignore temporary files, or use a staging folder (E02-OQ-2, NAS trial) | Paperless | Same; a copy it took cannot be taken back, so a failure after it leaves the document partly delivered |
 | Any consumer | The destination contract (E02-REQ-86): what Pointsman guarantees and what the installer checks | Consumer owner; installer | — |
@@ -390,13 +418,16 @@ Routings before E06 are real copies, journaled like any other under the implicit
 
 **Applied on 2026-12-11 to the [initiative PRD](../../../prd-pointsman/prd-pointsman.md) (version 1.7.0), from the administrator's review decisions:** INV-1 restated; Document, Destination, Route, Retained original, Actor, Journal and Incident rewritten, Snapshot and Proposal (v2) added; the state diagram gains partly delivered and the restore hold; "Never: Pointsman is not an archive" and the agent boundary; scope, OKR wording ("routed" means delivered and verified; triage time without identity); CAP-14 (snapshot and restore) and CAP-15 (records trail); the E02, E03, E06, E07 and E08 entries of the Epic map; OQ-5, OQ-6 and OQ-7 settled, OQ-12 to OQ-18 opened; risks. E02 now owns CAP-4 (minimal guard) and CAP-14, binds INV-3 and INV-9, and moves OKR-2 as well as OKR-1.
 
+**Applied on 2026-12-12 to the initiative PRD (version 1.8.0):** E06 split, with E10 (Alerts) taking the alert emails, the digest and OKR-4 (OQ-14, OQ-15 settled); no age in the digest, INV-14 unchanged (OQ-18); OQ-12, OQ-13 and OQ-16 deferred after v1; E02 story order in the E02 entry of the Epic map.
+
 **Still for Sofia** (this run edits neither file):
 
 1. Epic ticket E02: add INV-3 and INV-9 to `invariants`, CAP-4 and CAP-14 to `covers`, OKR-2 to `okrs`; restate INV-1; extend Done when with "a file dropped twice is held until a person confirms" and "a restore from the nightly snapshot holds every document not yet routed"; drop "retention, undo and the fingerprint index" as one non-goal in favour of "retention, undo, trash and the fingerprint index with its own retention"; "loop" reads "a destination or staging folder nested with an input" (E02-OQ-5, accepted).
-2. Epic tickets E03, E06, E07 and the initiative Capabilities table: follow the PRD Epic map 1.7.0 (CAP-4 and CAP-14 into E02, CAP-15, per-queue rights and security events in E06, the E10 split proposal, OQ-6 settled in E07's Notes).
-3. `tickets.toml`: E02 description gains the duplicate guard and the snapshot.
+2. Epic tickets E03, E06, E07 and the initiative Capabilities table: follow the PRD Epic map 1.8.0 (CAP-4 and CAP-14 into E02, CAP-15, per-queue rights, security events and the journal export in E06, OQ-6 settled in E07's Notes); create the E10 (Alerts) epic ticket with CAP-9 and OKR-4, and remove alerts from E06.
+3. `tickets.toml`: E02 description gains the duplicate guard and the snapshot; E10 added after E06.
+4. E02 stories: build in the order S4, S2, S5, S6, S3, S1 (E02-OQ-28); S4 then carries the shared validator and the revision store that S1 would otherwise build.
 
-**Still for Winston** (spine 1.x and E02 design): the spine already carries AD-34 to AD-39 and the amended AD-7, AD-10 to AD-13, AD-16 to AD-18 (read on 2026-12-11, 22:36). Points to agree are listed in [Alignment](#alignment-with-the-e02-ux-and-architecture-designs).
+**Still for Winston** (spine 1.x and E02 design): the spine already carries AD-34 to AD-39 and the amended AD-7, AD-10 to AD-13, AD-16 to AD-18 (read on 2026-12-11, 22:36). Points to agree are listed in [Alignment](#alignment-with-the-e02-ux-and-architecture-designs). From the decisions of 2026-12-12: AD-16 goes back to a digest without ages (parent OQ-18); the pending marks on `watches_subfolders`, `file_mode`, `file_group` and the retention floors (AD-13) are lifted; the publish order of AD-11 is confirmed (E02-REQ-125).
 
 **Earlier deltas, now settled:** "loop" in E02 (E02-OQ-5, accepted); INV-9 in E02 (E02-OQ-4, accepted); release without retention (E02-REQ-54, no parent change); removal overlap with E05 (E02-OQ-9, accepted: E02 owns the integrity refusal); recent routings (E02-OQ-8, accepted); staging folder and publish (spine AD-11, amended by Winston); same-site guard (E02-REQ-75, no parent change).
 
@@ -404,30 +435,30 @@ Routings before E06 are real copies, journaled like any other under the implicit
 
 Read on 2026-12-11 after the review decisions: Winston's spine (AD-34 to AD-39 and the amended ADs; his E02 technical design was not yet updated) and Sally's [experience spine](../ux-epic-first-switch/EXPERIENCE.md) and [epic UX](../ux-epic-first-switch/ux-epic-first-switch.md). The three agree on: consumer behaviour per destination with `unknown` as default; deletion off by default, a warning (not a refusal) when allowed on a destination that keeps files or is unknown; a confirmed removal of a copy left downstream, deleting only an unchanged copy; partly delivered derived from tracked copies, re-route with the same entry delivering only missing copies; the held state with a confirmation before routing, reasons `duplicate` and `restored`; "routed" worded as delivered and verified; the overview with oldest age, files not taken by reason and free space; the restore hold; ids in logs; log rotation; triage time without identity.
 
-Points still to agree, for the administrator where they are scope:
+Points that were still to agree, settled on 2026-12-12 by the administrator's acceptance of the joint recommendations unless the row says otherwise:
 
 | Point | John (this PRD) | Winston (spine) | Sally (UX) |
 | --- | --- | --- | --- |
-| Possibly incomplete file (WF-I5) | Left in the input and counted (E02-REQ-99), following Winston's reason; E02-OQ-25 | Left in the input, rechecked each scan (AD-7) | Designs both; Q-18 |
-| Another entry on a partly delivered document | Open (E02-OQ-23) | Routing starts only after a person decides, per copy, to remove or leave it (AD-35) | One confirmation "Route anyway", copies stay recorded; Q-15 |
-| Publish order | Open (E02-OQ-23b); E02-REQ-46 amended: staged and verified in configured order, published per AD-11 meanwhile | Destinations that take files first, keeps and unknown last (AD-11, after RM-D1) | — |
-| "Watches subfolders" setting (WF-C4) | Not decided; only the warning is required (E02-REQ-82); E02-OQ-29 | In the destination settings, error when set (AD-34) | Not designed; Q-22 |
-| File mode and group per destination (WF-C3) | Not decided; not required | In the destination settings (AD-34, AD-17) | — |
-| Age in the digest (WF-I6) | INV-14 allows kind and count only; parent OQ-18 | AD-16 amended to carry ages | — |
-| Retention floors (RM-M2) | Not decided | Adopted in AD-13 (7 days; journal ≥ originals) | — |
-| Snapshot failure | Shown on every page until a snapshot succeeds (E02-REQ-101) | Journaled, shown on the overview (AD-36) | — |
-| Default values | E02-OQ-26 | `min_free_mb` 1024, `copy_timeout` 300 s, `reappear_days` 7, snapshot 02:30, journal 365 days | Q-20 |
-| Journal export epic | Parent OQ-15 (proposal E06) | Open, before E05 | Q-23 |
+| Possibly incomplete file (WF-I5) | Left in the input and counted (E02-REQ-99); no "take it anyway" (E02-OQ-25, settled) | Left in the input, rechecked each scan (AD-7) | Designs both; Q-18 |
+| Another entry on a partly delivered document | Per copy, "leave" preselected, one confirmation (E02-REQ-126; E02-OQ-23a, settled) | Routing starts only after a person decides, per copy, to remove or leave it (AD-35) | One confirmation "Route anyway", copies stay recorded; Q-15 |
+| Publish order | All staged and verified first; takes first, keeps and unknown last (E02-REQ-125; E02-OQ-23b, settled) | Destinations that take files first, keeps and unknown last (AD-11, after RM-D1) | — |
+| "Watches subfolders" setting (WF-C4) | Kept as an advanced setting; refusal when set (E02-REQ-132, 133; E02-OQ-29, settled) | In the destination settings, error when set (AD-34) | Not designed; Q-22 |
+| File mode and group per destination (WF-C3) | Kept as advanced settings (E02-REQ-132, 134) | In the destination settings (AD-34, AD-17) | — |
+| Age in the digest (WF-I6) | No age in the digest; INV-14 unchanged (parent OQ-18, settled) | AD-16 amended to carry ages | — |
+| Retention floors (RM-M2) | Kept; they bind E03 and E05, not E02 | Adopted in AD-13 (7 days; journal ≥ originals) | — |
+| Snapshot failure (not part of the 2026-12-12 decisions) | Shown on every page until a snapshot succeeds (E02-REQ-101) | Journaled, shown on the overview (AD-36) | — |
+| Default values | Decided (E02-REQ-127 to 131; E02-OQ-26) | `min_free_mb` 1024, `copy_timeout` 300 s, `reappear_days` 7, snapshot 02:30, journal 365 days | Q-20 |
+| Journal export epic | E06 (parent OQ-15, settled) | Open, before E05 | Q-23 |
 
 ## Chunky story slice map
 
 Six stories, each verifiable end to end on the NAS. S5 and S6 are new: the minimal duplicate guard and the snapshot moved into E02 on 2026-12-11.
 
-**Build order.**
+**Build order (decided 2026-12-12, E02-OQ-27 and E02-OQ-28):** S4, S2, S5, S6, S3, S1.
 
-- **Current order:** S1, S2, S5, S3, S6; S4 at any point after S1.
-- **Proposed order, pending the administrator (Sofia's slicing proposal, WF-D4):** S4 first, so that S2, S5 and S3 run against a TOML-imported configuration, then S1, then S6. S4 then carries the shared validator and the revision store that S1 builds today; Winston states his seams work in either order (spine, Open questions). E02-OQ-28.
-- In either order, S6 ships before E02 is done; whether real documents go through Pointsman between S3 and S6 is E02-OQ-27.
+- S4 comes first, so that S2, S5 and S3 run against a TOML-imported configuration; S4 carries the shared validator and the revision store that S1 would otherwise build (Sofia's slicing proposal, WF-D4; Winston's seams work in either order).
+- S6 ships before S3, so the nightly snapshot exists before the first real routing (RM-B1).
+- S1, the browser configurator, comes last, on the validator and revision store S4 built.
 
 | Story | Outcome | Journey beats |
 |---|---|---|
@@ -446,23 +477,23 @@ Six stories, each verifiable end to end on the NAS. S5 and S6 are new: the minim
 | E02-REQ-02 | S1 | E02-REQ-43 | S3 | E02-REQ-84 | S3 |
 | E02-REQ-03 | S1 | E02-REQ-44 | S3 | E02-REQ-85 | S3 |
 | E02-REQ-04 | S1 | E02-REQ-45 | S3 | E02-REQ-86 | S3 |
-| E02-REQ-05 | S1 | E02-REQ-46 | S3 | E02-REQ-87 | S3 |
-| E02-REQ-06 | S1 | E02-REQ-47 | S3 | E02-REQ-88 | S3 |
-| E02-REQ-07 | S1 | E02-REQ-48 | S3 | E02-REQ-89 | S3 |
-| E02-REQ-08 | S1 | E02-REQ-49 | S3 | E02-REQ-90 | S3 |
-| E02-REQ-09 | S1 | E02-REQ-50 | S3 | E02-REQ-91 | S3 |
-| E02-REQ-10 | S1 | E02-REQ-51 | S3 | E02-REQ-92 | S3 |
-| E02-REQ-11 | S1 | E02-REQ-52 | S3 | E02-REQ-93 | S5 |
-| E02-REQ-12 | S1 | E02-REQ-53 | S3 | E02-REQ-94 | S5 |
+| E02-REQ-05 | S4, S1 | E02-REQ-46 | S3 | E02-REQ-87 | S3 |
+| E02-REQ-06 | S4, S1 | E02-REQ-47 | S3 | E02-REQ-88 | S3 |
+| E02-REQ-07 | S4, S1 | E02-REQ-48 | S3 | E02-REQ-89 | S3 |
+| E02-REQ-08 | S4, S1 | E02-REQ-49 | S3 | E02-REQ-90 | S3 |
+| E02-REQ-09 | S4, S1 | E02-REQ-50 | S3 | E02-REQ-91 | S3 |
+| E02-REQ-10 | S4, S1 | E02-REQ-51 | S3 | E02-REQ-92 | S3 |
+| E02-REQ-11 | S4, S1 | E02-REQ-52 | S3 | E02-REQ-93 | S5 |
+| E02-REQ-12 | S4, S1 | E02-REQ-53 | S3 | E02-REQ-94 | S5 |
 | E02-REQ-13 | S4 | E02-REQ-54 | S3 | E02-REQ-95 | S5 |
 | E02-REQ-14 | S4 | E02-REQ-55 | S3 | E02-REQ-96 | S5 |
 | E02-REQ-15 | S4 | E02-REQ-56 | S3 | E02-REQ-97 | S5 |
 | E02-REQ-16 | S4 | E02-REQ-57 | S3 | E02-REQ-98 | S5 |
-| E02-REQ-17 | S1 | E02-REQ-58 | S3 | E02-REQ-99 | S2 |
+| E02-REQ-17 | S4, S1 | E02-REQ-58 | S3 | E02-REQ-99 | S2 |
 | E02-REQ-18 | S4 | E02-REQ-59 | S1 | E02-REQ-100 | S6 |
-| E02-REQ-19 | S1 | E02-REQ-60 | S1 | E02-REQ-101 | S6 |
-| E02-REQ-20 | S1 | E02-REQ-61 | S1 | E02-REQ-102 | S6 |
-| E02-REQ-21 | S1 | E02-REQ-62 | S1 | E02-REQ-103 | S6 |
+| E02-REQ-19 | S4, S1 | E02-REQ-60 | S4, S1 | E02-REQ-101 | S6 |
+| E02-REQ-20 | S4, S1 | E02-REQ-61 | S4, S1 | E02-REQ-102 | S6 |
+| E02-REQ-21 | S1 | E02-REQ-62 | S4, S1 | E02-REQ-103 | S6 |
 | E02-REQ-22 | S2 | E02-REQ-63 | S1 | E02-REQ-104 | S2 |
 | E02-REQ-23 | S2 | E02-REQ-64 | S2 | E02-REQ-105 | S2 |
 | E02-REQ-24 | S2 | E02-REQ-65 (OKR-1) | S2 | E02-REQ-106 | S2 |
@@ -478,31 +509,35 @@ Six stories, each verifiable end to end on the NAS. S5 and S6 are new: the minim
 | E02-REQ-34 | S2 | E02-REQ-75 | S1 | E02-REQ-116 | S1 |
 | E02-REQ-35 | S2 | E02-REQ-76 | S2 | E02-REQ-117 | S1 |
 | E02-REQ-36 | S2 | E02-REQ-77 | S1 | E02-REQ-118 | S1 |
-| E02-REQ-37 | S2 | E02-REQ-78 | S1 | E02-REQ-119 | S1 |
+| E02-REQ-37 | S2 | E02-REQ-78 | S1 | E02-REQ-119 | S4, S1 |
 | E02-REQ-38 | S3 | E02-REQ-79 | S3 | E02-REQ-120 | S1 |
 | E02-REQ-39 | S2 | E02-REQ-80 | S3 | E02-REQ-121 | S2 |
 | E02-REQ-40 | S2 | E02-REQ-81 | S3 |  |  |
-| E02-REQ-41 | S3 | E02-REQ-82 | S1 |  |  |
-| E02-REQ-122 | S1 |  |  |  |  |
+| E02-REQ-41 | S3 | E02-REQ-82 | S4, S1 |  |  |
+| E02-REQ-122 | S4, S1 | E02-REQ-127 | S2 | E02-REQ-132 | S1 |
+| E02-REQ-123 | S1 | E02-REQ-128 | S3 | E02-REQ-133 | S4, S1 |
+| E02-REQ-124 | S4, S1 | E02-REQ-129 | S5 | E02-REQ-134 | S3 |
+| E02-REQ-125 | S3 | E02-REQ-130 | S6 | E02-REQ-135 | S3 |
+| E02-REQ-126 | S3 | E02-REQ-131 | S2 |  |  |
 
 | Invariant | Story | Realized by |
 |---|---|---|
-| INV-1 All or nothing (restated) | S3 | E02-REQ-51, 52, 79, 80, 88, 89, 90, 91 |
+| INV-1 All or nothing (restated) | S3 | E02-REQ-51, 52, 79, 80, 88, 89, 90, 91, 125, 126 |
 | INV-2 Verified release | S3 | E02-REQ-47, 48, 53, 104 (intake read-back, S2) |
-| INV-3 No silent double routing (minimal guard) | S5 | E02-REQ-93, 95, 96, 98 |
+| INV-3 No silent double routing (minimal guard) | S5 | E02-REQ-93, 95, 96, 98, 129 |
 | INV-4 When in doubt, nothing | S2 | E02-REQ-39 |
 | INV-5 Destination check | S3 (marker in S1) | E02-REQ-21, 43, 44, 85 |
 | INV-7 Stable files only | S2 | E02-REQ-23, 27, 99 |
 | INV-8 Actor recorded | S3 (actor seam in S1) | E02-REQ-58, 59, 96 |
 | INV-9 No hidden half route | S3 | E02-REQ-56, 57, 92 |
-| INV-11 Configuration only | S1 | E02-REQ-63, 77 |
+| INV-11 Configuration only | S1 | E02-REQ-63, 77, 123 |
 | INV-13 Data stays inside | S2 | E02-REQ-64 |
 
-Zero uncovered items: 122 requirements, 4 OKR-1 measurement requirements among them, 10 binding invariants.
+Zero uncovered items: 135 requirements, 4 OKR-1 measurement requirements among them, 10 binding invariants.
 
 ## Open questions
 
-E02-OQ-1 and E02-OQ-3 to E02-OQ-20 were settled by the administrator on 2026-12-11 (epic ticket Notes); their rows stay for traceability. E02-OQ-21 to E02-OQ-29 come from the review decisions.
+E02-OQ-1 and E02-OQ-3 to E02-OQ-20 were settled by the administrator on 2026-12-11, and E02-OQ-21 to E02-OQ-29 on 2026-12-12 by accepting the joint recommendations (epic ticket Notes); their rows stay for traceability. Only E02-OQ-2 is open.
 
 | ID | Question | Owner | Needed by | Blocks |
 |---|---|---|---|---|
@@ -526,25 +561,22 @@ E02-OQ-1 and E02-OQ-3 to E02-OQ-20 were settled by the administrator on 2026-12-
 | **E02-OQ-18 — Text limits** | Settled: label ≤ 80, description ≤ 200, id ≤ 48 characters (E02-REQ-119) | — | — | — |
 | **E02-OQ-19 — Confirmation before routing** | Settled: one tap routes a plain queued document; held documents ask first (E02-REQ-95). See E02-OQ-22 | — | — | — |
 | **E02-OQ-20 — UI language before E06** | Settled: the browser's preferred language, English by default (E02-REQ-120) | — | — | — |
-| **E02-OQ-21 — Removing a copy left downstream** | Does E02 offer a person the confirmed removal of a copy left downstream (E02-REQ-80), or only report it and leave clean-up to a person in the folder? Winston and Sally both design the confirmed removal. And is the deletion setting per destination (E02-REQ-78, as all three design it), or one setting bounded by each consumer's behaviour, and is it allowed on a destination that keeps files (today: allowed with a warning)? | Administrator | Before S3 | E02-REQ-78, 79, 80 |
-| **E02-OQ-22 — Answers given for "trials"** | E02-OQ-14 (anyone may configure) and E02-OQ-19 (no confirmation) were accepted when routings before E06 were trials; they are now real. Do both answers still hold? | Administrator | Before S1 | E02-REQ-01, 02, 42 |
-| **E02-OQ-23 — Partly delivered: other entry, publish order** | (a) When a person chooses another entry for a partly delivered document, what happens to the copies already delivered: a decision per copy to remove or leave it (Winston, AD-35), or one "Route anyway" that leaves them recorded (Sally)? (b) Are copies to destinations that keep files published last (Winston, after RM-D1), or those to destinations that take files (WF-B1)? E02-REQ-46 (amended) keeps the configured order for staging and verifying; publishing follows AD-11 until this is answered. (c) Does "the same entry" mean the same entry id, or also the same route (Sally Q-16)? | Administrator, with Winston | Before S3 | E02-REQ-46, 88, 90 |
-| **E02-OQ-24 — Discarding a held duplicate** | E02 lets a person confirm a held document, but not discard it; trash comes with E03 and is reserved to the administrator. Does an unwanted held duplicate stay held until E03, or does E02 need a discard exit (WF-M1)? | Administrator | Before S5 | E02-REQ-95 |
-| **E02-OQ-25 — Possibly incomplete files** | E02-REQ-99 leaves such a file in the input (Winston's choice: deleting the source of a file still being written loses pages); the review proposed taking and holding it. Confirm, and say whether a person needs a "take it anyway" action for a damaged file that never completes | Administrator | Before S2 | E02-REQ-99, 105 |
-| **E02-OQ-26 — Values** | Reappearance window, step deadline, routing alarm time, free-space floor, snapshot time. Winston proposes: `reappear_days` 7, `copy_timeout` 300 s, `min_free_mb` 1024, snapshot at 02:30 | Administrator, on Winston's proposal | Before S1 | E02-REQ-98, 100, 107, 109, 111 |
-| **E02-OQ-27 — Real documents before S6** | May real documents go through Pointsman once S3 ships and before S6 brings the snapshot, or does real use of E02 wait for S6 (RM-B1: backups from the first day)? | Administrator | Before S3 ships | E02-REQ-100 |
-| **E02-OQ-28 — S4 before S1** | Pending: Sofia's slicing proposal to build S4 first (WF-D4) | Administrator, with Sofia | Before S1 | Build order |
-| **E02-OQ-29 — "Watches subfolders"** | Does a destination declare that its consumer watches subfolders, turning the staging-inside-destination warning into a refusal (WF-C4)? Winston includes it; not decided | Administrator | Before S1 | E02-REQ-82 |
+| **E02-OQ-21 — Removing a copy left downstream** | Settled 2026-12-12: E02 offers the confirmed removal of a copy left downstream (E02-REQ-80); the deletion setting is per destination (E02-REQ-78); allowing it on a destination that keeps files or is unknown warns, never refuses (E02-REQ-124) | — | — | — |
+| **E02-OQ-22 — Answers given for "trials"** | Settled 2026-12-12: both still hold before E06; anyone on the local network may configure, and one tap routes a plain queued document without confirmation | — | — | — |
+| **E02-OQ-23 — Partly delivered: other entry, publish order** | Settled 2026-12-12: (a) a choice per delivered copy to leave or remove it, "leave" preselected, in one confirmation (E02-REQ-126); (b) every copy staged and verified before any is published, destinations that keep files or are unknown published last (E02-REQ-125, AD-11); (c) "the same entry" is compared by destination: any entry whose route covers every destination holding a delivered copy (E02-REQ-90, amended) | — | — | — |
+| **E02-OQ-24 — Discarding a held duplicate** | Settled 2026-12-12: no discard exit in E02; a held duplicate waits until a person confirms it | — | — | — |
+| **E02-OQ-25 — Possibly incomplete files** | Settled 2026-12-12: the file stays in the input (E02-REQ-99); no "take it anyway", a damaged file is fixed at the source | — | — | — |
+| **E02-OQ-26 — Values** | Settled 2026-12-12: 1 GiB minimum free space on `/data`, 5 minutes per copy, 7-day reappearance window, nightly snapshot at 02:30, journal kept 365 days (E02-REQ-127 to 131); the routing alarm time derives from the step deadlines | — | — | — |
+| **E02-OQ-27 — Real documents before S6** | Settled 2026-12-12: S6 ships before S3, so the snapshot exists before the first real routing | — | — | — |
+| **E02-OQ-28 — S4 before S1** | Settled 2026-12-12: story order S4, S2, S5, S6, S3, S1 | — | — | — |
+| **E02-OQ-29 — "Watches subfolders"** | Settled 2026-12-12: kept as an advanced destination setting that turns the staging-inside-destination warning into a refusal (E02-REQ-132, 133), with `file_mode`, `file_group`, the refusal of clashing names and the retention floors | — | — | — |
 
-For other epics, in the administrator's words: the queue-loop check belongs to **E04** (nested queues); browsing past revisions and removal messages belong to **E05**; incidents, among them "copy not taken after delay" and "downstream correction needed", the error page and emails belong to **E03** and **E06**; trash reserved to the administrator, retention of 90 days and the journal retention belong to **E03**; per-queue access rights, security events and (proposed) the journal export belong to **E06**.
+For other epics, in the administrator's words: the queue-loop check belongs to **E04** (nested queues); browsing past revisions and removal messages belong to **E05**; incidents, among them "copy not taken after delay" and "downstream correction needed", belong to **E03**, the error page to **E06**, and alert emails and the digest to **E10**; trash reserved to the administrator, retention of 90 days and the journal retention belong to **E03**; per-queue access rights, security events and the journal export belong to **E06** (parent OQ-14, OQ-15).
 
 ## Assumptions
 
 Proposals not yet confirmed by the administrator; each has its open question or a note.
 
-- E02-REQ-77: a new destination starts with its consumer behaviour `unknown`; Winston and Sally read this as the initiative decision, which names the three values but no default.
-- E02-REQ-80: E02 offers the confirmed removal of a copy left downstream (E02-OQ-21).
-- E02-REQ-99: a possibly incomplete file stays in the input (E02-OQ-25).
 - E02-REQ-103: Pointsman can tell at start that it runs on a restored snapshot (Winston: a mark in the snapshot, spine AD-36).
 - E02-REQ-54: released originals stay in the internal store, never purged, until E03.
 - E02-REQ-60: a stale configurator save is refused rather than merged (Sally and Winston agree).

@@ -16,7 +16,7 @@ risk: low
 
 ## Description
 
-Delivers the user documentation once Pointsman is usable: a README with screenshots, a website, the Docker Hub description, a documented Docker Compose file and an install guide for a Synology NAS. Derived from the [initiative](../../initiative-pointsman-v1.md) and the [PRD Epic map](../../prd-pointsman/prd-pointsman.md#epic-map).
+Delivers the user documentation once Pointsman is usable: the LaTeX manual, a README with screenshots, a website, the Docker Hub description, a documented Docker Compose file and an install guide for a Synology NAS. Derived from the [initiative](../../initiative-pointsman-v1.md) and the [PRD Epic map](../../prd-pointsman/prd-pointsman.md#epic-map).
 
 ## Outcome
 
@@ -36,7 +36,9 @@ A person outside the household, an SME included, installs and configures Pointsm
 ## Done when
 
 - An outside person runs Pointsman from the published image and configures three routes, following the documentation alone (OKR-5).
-- The install guide puts the internal store, fingerprint index and configuration in the NAS backups.
+- The install guide puts `/data` and its nightly snapshot folder in the NAS backups and carries E02's restore procedure.
+- The manual says Pointsman is not an archive, where it sits in the records chain, and carries the destination contract.
+- The install guide documents SMTP for E10's alerts.
 - The guide states Pointsman is not meant for the Internet; remote access goes through the installer's VPN or proxy.
 - The `latest` tag moves to the first release.
 
@@ -55,4 +57,4 @@ A person outside the household, an SME included, installs and configures Pointsm
 - Open question: OQ-10 — how the website, README and Docker Hub description reuse the LaTeX manual, since LaTeX produces PDF; owner: administrator, at E07 refinement.
 - Open question: OQ-11 — is the manual published in English only, or also in French like the UI? Owner: administrator, at E07 refinement.
 - Open question: OQ-2 — who is the outside person who installs and configures Pointsman for OKR-5; owner: administrator; before E07 starts.
-- Open question: OQ-6 — whether legal retention duties change the defaults for an SME install; owner: administrator; before E07.
+- Decision (2026-12-11): OQ-6 settled — Pointsman is not an archive; legal retention belongs to the archive downstream.

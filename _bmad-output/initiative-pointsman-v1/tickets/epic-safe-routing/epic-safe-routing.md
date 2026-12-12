@@ -2,7 +2,7 @@
 type: epic
 title: "E03: Safe routing"
 parent: initiative-pointsman-v1
-covers: [E03, CAP-2, CAP-3, CAP-4]
+covers: [E03, CAP-2, CAP-3, CAP-4, CAP-15]
 okrs: [OKR-2, OKR-3]
 invariants: [INV-1, INV-2, INV-3, INV-8, INV-9, INV-10]
 sources:
@@ -16,7 +16,7 @@ risk: medium
 
 ## Description
 
-Delivers retention, undo, trash, the fingerprint index and the handling of routes interrupted by a restart. Failed, refused and interrupted routes become incidents in the journal, which E06 alerts on. Derived from the [initiative](../../initiative-pointsman-v1.md) and the [PRD Epic map](../../prd-pointsman/prd-pointsman.md#epic-map).
+Delivers retention (90 days by default), undo, trash reserved to the administrator with confirmation, the fingerprint index with its retention (extending E02's minimal guard), journal retention, and incidents. Failed, refused and interrupted routes, copies left downstream, and copies to a destination that takes files still there after the configured delay become incidents in the journal, which E10 alerts on. Derived from the [initiative](../../initiative-pointsman-v1.md) and the [PRD Epic map](../../prd-pointsman/prd-pointsman.md#epic-map).
 
 ## Outcome
 
@@ -31,7 +31,7 @@ A person corrects a wrong routing from the history, and a document dropped twice
 
 ## Invariants
 
-- **INV-1 — All or nothing:** IF any copy of a route fails, THEN Pointsman shall keep the document in its queue.
+- **INV-1 — All or nothing:** IF any copy of a route fails, THEN Pointsman shall remove the copies it may remove, keep the document queued, and track copies left downstream.
 - **INV-2 — Verified release:** Pointsman shall release the original of a document only after it verifies every copy against the fingerprint.
 - **INV-3 — No silent double routing:** IF the fingerprint of a document is in the fingerprint index, THEN Pointsman shall hold the document until a person confirms the routing.
 - **INV-8 — Actor recorded:** Pointsman shall record the actor of each routing in the journal.
@@ -40,15 +40,16 @@ A person corrects a wrong routing from the history, and a document dropped twice
 
 ## Done when
 
-- A routing undone from the history puts the document back in its queue, and a dropped duplicate is held (INV-3).
-- Undo removes the copies it can and states which destination already consumed the file.
+- A routing undone from the history puts the document back in its queue, and a dropped duplicate is held through the fingerprint index (INV-3).
+- Undo removes an unchanged copy only where the administrator allowed deletion or a person confirms it, reports every copy left downstream, and says each consumer's own records are corrected by their owner.
 - A route interrupted by a restart is reported as incomplete (INV-9).
 - A released original stays retrievable for the configured retention period (INV-10).
 
 ## Boundaries
 
 - Non-goal: undo inside Paperless through its API (v2).
-- Non-goal: alert emails for incidents; E06 owns them.
+- Non-goal: alert emails for incidents; E10 owns them.
+- Non-goal: Pointsman is not an archive; legal retention belongs downstream.
 
 ## References
 

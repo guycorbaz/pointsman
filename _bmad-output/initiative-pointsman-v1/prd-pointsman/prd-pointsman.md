@@ -1,10 +1,10 @@
 ---
 title: "Pointsman v1 — Initiative PRD"
 template: prd
-version: 1.7.0
+version: 1.8.0
 status: final
 created: "2026-12-11"
-updated: "2026-12-11"
+updated: "2026-12-12"
 sources:
   - README.md
   - _bmad-output/party-mode/memories/product-team/memory.md
@@ -28,12 +28,12 @@ sources:
 - [Shared nouns and seams](#shared-nouns-and-seams) — vocabulary, consumer behaviour, partly delivered, outside systems
 - [Journeys](#journeys) — end-to-end flows
 - [Capabilities Matrix](#capabilities-matrix) — capabilities to epics and OKRs
-- [Epic map](#epic-map) — the slices, one linear chain E01 to E07
-- [Deferred decisions and risks](#deferred-decisions-and-risks) — open and settled questions, OQ-1 to OQ-18
+- [Epic map](#epic-map) — the slices, E01 to E07 in one linear chain, and E10 (Alerts, split from E06 on 2026-12-12)
+- [Deferred decisions and risks](#deferred-decisions-and-risks) — open, settled and deferred questions, OQ-1 to OQ-18
 
 ## Problem and users
 
-Readers: the administrator, the architect (Winston), the product owner (Sofia) and coding agents. Built on the [README](../../../README.md) and the Product Team roundtable of 2026-12-11; brought in line with the administrator's decisions of 2026-12-11 recorded in the [initiative](../initiative-pointsman-v1.md) Notes and with the [architecture spine](../arch-spine-pointsman/arch-spine-pointsman.md). Version 1.7.0 integrates the decisions taken after the [workflow review](../reviews/review-workflow-2026-12-11.md) (WF-*) and the [records review](../reviews/review-records-2026-12-11.md) (RM-*).
+Readers: the administrator, the architect (Winston), the product owner (Sofia) and coding agents. Built on the [README](../../../README.md) and the Product Team roundtable of 2026-12-11; brought in line with the administrator's decisions of 2026-12-11 recorded in the [initiative](../initiative-pointsman-v1.md) Notes and with the [architecture spine](../arch-spine-pointsman/arch-spine-pointsman.md). Version 1.7.0 integrated the decisions taken after the [workflow review](../reviews/review-workflow-2026-12-11.md) (WF-*) and the [records review](../reviews/review-records-2026-12-11.md) (RM-*). Version 1.8.0 integrates the administrator's decisions of 2026-12-12: E06 split, with a new E10 for alerts (OQ-14, OQ-15); no age in the digest (OQ-18); OQ-12, OQ-13 and OQ-16 deferred after v1; the E02 story order.
 
 **The problem.** A household receives 10 to 30 documents per week: paper scanned by two scanners that write to a Synology NAS, PDFs, and sometimes photos or Office files. About ten per week arrive by email; a user saves their attachments by hand into the inbox folder `A_traiter`. The user then copies each document by hand to every place it must go: the Kesh accounting import folder, the Paperless archive, a project's `input` folder. During archive campaigns the volume rises. The copying is the error source: a copy is regularly forgotten, or a file lands in the wrong place. No tool in place fills this gap: Paperless only classifies, and Kesh waits for documents to be brought to it.
 
@@ -62,7 +62,7 @@ Judged by the administrator alone. Bands proposed by John and accepted by the ad
 | **OKR-1 — Routed through Pointsman** | Share of incoming documents routed (delivered and verified) by Pointsman rather than by hand | 0 % | 80 % | 95 % | 100 %, emailed documents included (parked with E09) | Journal against the administrator's estimate of documents received; monthly, first 3 months after E06 | E02, E04, E06 (E09 parked) |
 | **OKR-2 — Found missing** | Documents found missing downstream (Kesh reconciliation, project review) per month | "regularly" | ≤ 1 | 0 over 3 months | 0 over 6 months | The administrator's note at each Kesh reconciliation and project review | E02, E03 |
 | **OKR-3 — Correct routing** | Routings undone or corrected, per 100 documents | unknown (OQ-8) | ≤ 5 | ≤ 2 | ≤ 1 | Undo and re-route events in the journal; monthly | E03, E04, E05 (E08 parked) |
-| **OKR-4 — Failures surface** | Time from a failed route to the administrator's email | n/a | < 24 h | < 1 h | < 15 min | Journal timestamp against email timestamp; at each incident | E06 |
+| **OKR-4 — Failures surface** | Time from a failed route to the administrator's email | n/a | < 24 h | < 1 h | < 15 min | Journal timestamp against email timestamp; at each incident | E10 |
 
 **Objective 2 — Usable by others.** A person outside the household, an SME included, can set Pointsman up. Users triage but do not configure; the administrator configures.
 
@@ -184,7 +184,7 @@ Seams:
 | Kesh import folder | Copies; Kesh takes them on a manual import (consumer that takes files, declared by the administrator) | Kesh |
 | Paperless consume folder | Copies; Paperless takes them within seconds (consumer that takes files) | Paperless |
 | Project folders (`Projets actuels`) | Folder names read; copies into each project's `input` folder, emptied at project review | Administrator |
-| Any destination's consumer | The destination contract: a copy appears under its final name in one step, complete and verified; never overwritten; temporary files only under Pointsman's own names; Pointsman deletes only its own unchanged copies, only where allowed or confirmed; routed means delivered and verified. What the installer must check is part of the contract. Contents follow WF-D5 and RM-D4; E02 writes it (proposal, OQ-15) | Consumer owner; installer |
+| Any destination's consumer | The destination contract: a copy appears under its final name in one step, complete and verified; never overwritten; temporary files only under Pointsman's own names; Pointsman deletes only its own unchanged copies, only where allowed or confirmed; routed means delivered and verified. What the installer must check is part of the contract. Contents follow WF-D5 and RM-D4; E02 writes it (OQ-15) | Consumer owner; installer |
 | NAS backups | The nightly snapshot folder of `/data` | Administrator (NAS) |
 | Mail server (SMTP) | Content-free alerts only: error emails and digests stating the kind and count of pending work (INV-14); the only outbound connection (AD-3) | Email provider |
 | Browsers on the local network | The web UI, the web configurator included | Users, administrator |
@@ -211,7 +211,7 @@ flowchart LR
 - **UJ-1 — A user routes a scanned invoice.** A scanner drops a file into `A_traiter`. Pointsman takes it once stable, fingerprints it and moves it to the internal store; a fingerprint already seen holds it until a person confirms (E02). The user opens the queue, reads the preview and picks "Comptabilité famille" (E02). Pointsman checks the destinations, copies to the Kesh import and Paperless consume folders, verifies the copies and releases the original to retention (E02, E03).
 - **UJ-2 — A user files a document into a project.** The user picks "Projets"; the document moves to the projects queue. The user searches the project among 62 and picks it. Pointsman creates the `input` subfolder when missing and copies the document (E04).
 - **UJ-3 — A user corrects a wrong routing.** In the history the user undoes a routing. The document goes back to its queue. Pointsman removes its unchanged copies where the administrator allowed deletion or a person confirms it, and reports each copy left downstream, which the consumer's owner corrects (E03).
-- **UJ-4 — A route fails while nobody watches.** The Kesh share is not mounted. Pointsman refuses the route before the first copy and keeps the document queued. The error page shows the incident and the administrator gets an email that names no document (E03, E06).
+- **UJ-4 — A route fails while nobody watches.** The Kesh share is not mounted. Pointsman refuses the route before the first copy and keeps the document queued. The error page shows the incident (E03, E06) and the administrator gets an email that names no document (E10).
 - **UJ-5 — The administrator adds a route.** In the web configurator the administrator creates an entry with its description and actions and saves it as a new configuration revision (E02); from E05 the administrator first tries it on a queued document without effect (E05).
 - **UJ-6 — The administrator removes a route.** The administrator removes an entry and its route. Pointsman refuses the removal while a queue behind the entry holds documents. The history keeps past routings readable, and an earlier revision can be made active again (E05).
 - **UJ-7 — A document dropped by mistake is discarded.** The administrator trashes it and confirms. The original goes to retention like any routed document and stays recoverable from the history (E03; the administrator role from E06).
@@ -246,18 +246,18 @@ flowchart TD
 | **CAP-5 — Queues and option lists** | Nested queues; options read from the file system | E02, E04 | OKR-1, OKR-3 |
 | **CAP-6 — Triage UI** | Queue view with preview, entries with descriptions, history, error page | E02, E04, E06 | OKR-1, OKR-3 |
 | **CAP-7 — Configuration** | Configuration revisions in the database; web configurator with validation and TOML import and export (E02), extended by each epic's settings; dry run on a document, revision history with rollback, removal rules (E05) | E02, E05 | OKR-3, OKR-5 |
-| **CAP-8 — Access** | Configurable users, login, two roles, two triagers at once, per-queue access rights, security events | E06 (split proposed, OQ-14) | OKR-1 |
-| **CAP-9 — Alerts** | Content-free error emails and digest of pending work | E06 | OKR-4 |
+| **CAP-8 — Access** | Configurable users, login, two roles, two triagers at once, per-queue access rights, security events | E06 | OKR-1 |
+| **CAP-9 — Alerts** | Content-free error emails and digest of pending work; kind and count only, no age (INV-14, OQ-18) | E10 | OKR-4 |
 | **CAP-10 — Languages** | UI in English and French | E06 | OKR-5 |
 | **CAP-11 — Agent access** (v2, parked) | MCP, one key per agent, local OCR, proposals of routes and file names that a person accepts | parked (E08) | OKR-3 |
 | **CAP-12 — Mailbox input** (v2, parked) | Forward-to mailbox as an input | parked (E09) | OKR-1 |
 | **CAP-13 — Delivery** | CI on GitHub, image builds, Docker Hub publication, Docker Compose file, user documentation (LaTeX manual) | E01, E07 | OKR-5 |
 | **CAP-14 — Snapshot and restore** | A consistent nightly snapshot of `/data`, a written restore procedure, documents not yet routed held after a restore | E02, E07 (manual) | OKR-2 |
-| **CAP-15 — Records trail** | Journal export, journal retention by default no shorter than the retained originals, security events | E03 (retention), E06 (security events; export proposed, OQ-15) | OKR-5 |
+| **CAP-15 — Records trail** | Journal export, journal retention by default no shorter than the retained originals, security events | E03 (retention), E06 (security events, journal export; OQ-15) | OKR-5 |
 
 ## Epic map
 
-E01 to E07 make v1 and build in one linear chain, E01 → E02 → … → E07: E03 to E06 share the queue model, the configuration schema and the UI. Each epic that adds settings extends the web configurator and its validation in the same change, from E02 on. E08 and E09 (v2) are parked out of this initiative, with CAP-11, CAP-12 and the OKR-1 Excellent band, until a v2 initiative is created. **First epic: E01**: it needs nothing else, and every later epic ships through its pipeline. E02 then proves the promise on the real NAS, with real documents: routings before E06 are real, so E02 also carries the minimal duplicate guard and the nightly snapshot with its restore procedure. The epic the administrator is least sure of: **E05**. E06 is the heaviest; a split is proposed for Sofia (OQ-14).
+E01 to E07 and E10 make v1. E01 to E07 build in one linear chain, E01 → E02 → … → E07: E03 to E06 share the queue model, the configuration schema and the UI. Each epic that adds settings extends the web configurator and its validation in the same change, from E02 on. E08 and E09 (v2) are parked out of this initiative, with CAP-11, CAP-12 and the OKR-1 Excellent band, until a v2 initiative is created. **First epic: E01**: it needs nothing else, and every later epic ships through its pipeline. E02 then proves the promise on the real NAS, with real documents: routings before E06 are real, so E02 also carries the minimal duplicate guard and the nightly snapshot with its restore procedure. The epic the administrator is least sure of: **E05**. E06 was the heaviest and was split on 2026-12-12 (OQ-14): E06 keeps users, roles, per-queue access rights, security events and the journal export; **E10: Alerts** takes the alert emails, the digest and OKR-4, after E06. E10's place in the chain relative to E07, the epic tickets and `tickets.toml` follow at Sofia's next replan.
 
 ### E01: Pipeline and skeleton
 - Owns CAP-13 (first cut).
@@ -285,7 +285,7 @@ Saved for this epic:
 - Routings are real from E02: back up from the first day (RM-B1); say plainly that E02 moves real documents (RM-M3).
 - The minimal duplicate guard: a fingerprint already seen holds the document until a person confirms (WF-D1, WF-I7).
 - Review findings that bind E02 behaviour: WF-B2, WF-I2, WF-I4 to WF-I8, WF-C4 to WF-C6, RM-M1, RM-I8 (logs), RM-B1; requirements in the [E02 epic PRD](../tickets/epic-first-switch/prd-epic-first-switch/prd-epic-first-switch.md).
-- Pending the administrator: Sofia's proposal to build S4 (TOML import) before S1 (WF-D4).
+- Story order, decided 2026-12-12: S4, S2, S5, S6, S3, S1, so that the snapshot exists before the first real routing and routing runs on an imported configuration first (WF-D4; E02-OQ-27, E02-OQ-28).
 
 ### E03: Safe routing
 - Owns CAP-2, CAP-3, CAP-4, CAP-15 (journal retention).
@@ -320,18 +320,28 @@ Saved for this epic:
 - An entry can be removed only when its queue or queues are empty; the history keeps past routings readable.
 
 ### E06: Users and alerts
-- Owns CAP-6 (error page), CAP-8, CAP-9, CAP-10, CAP-15 (security events).
-- Delivers configurable users with login and two roles, per-queue access rights, security events, two triagers at once, content-free error emails and digest (INV-14), English and French UI. OKR readings start when this epic ships.
-- Done when a failed route while nobody watches reaches the administrator by email within the OKR-4 band.
-- Moves OKR-1, OKR-4, OKR-5. Needs E03, E05.
+- Owns CAP-6 (error page), CAP-8, CAP-10, CAP-15 (security events, journal export).
+- Delivers configurable users with login and two roles, per-queue access rights, security events, the journal export, two triagers at once, English and French UI. OKR readings start when this epic ships. Alert emails and the digest moved to E10 on 2026-12-12 (OQ-14).
+- Done when (proposed by John for Sofia to confirm at the replan, since the earlier Done when, an email within the OKR-4 band, moved to E10): two users log in, each sees and triages only the queues the administrator granted, their logins are recorded as security events, and the journal export carries their routings.
+- Moves OKR-1, OKR-5. Needs E03, E05.
 
 Saved for this epic:
 - Two triagers working at the same time see different documents.
-- One email per incident, not one per scan cycle; the digest frequency is configurable.
 - Per-queue access rights are in v1 (OQ-7 settled); a person sees and triages only the queues the administrator grants.
 - Security events: user created, role changed, logins, opening a retained original (RM-I7).
 - Trash is reserved to the administrator role.
-- Split proposed for Sofia (OQ-14): E06 keeps users, roles, per-queue access rights and security events; a new epic **E10: Alerts** takes the error emails, the digest and OKR-4, after E06.
+- Split settled 2026-12-12 (OQ-14, OQ-15): E06 keeps users, roles, per-queue access rights, security events and the journal export; alert emails, the digest and OKR-4 go to E10. The epic keeps its ticket title until Sofia's replan.
+
+### E10: Alerts
+- Split from E06 on 2026-12-12 (OQ-14).
+- Owns CAP-9.
+- Delivers content-free error emails and a digest of pending work that state only the kind and count of pending work (INV-14); the age of waiting documents shows in the interface only (OQ-18).
+- Done when a failed route while nobody watches reaches the administrator by email within the OKR-4 band.
+- Moves OKR-4. Needs E03 (incidents), E06.
+
+Saved for this epic:
+- One email per incident, not one per scan cycle; the digest frequency is configurable.
+- The digest carries no age of waiting documents; INV-14 stays as written (OQ-18).
 
 ### E07: Install for others
 - Owns CAP-13.
@@ -368,25 +378,25 @@ Saved for this epic:
 | **OQ-4 — Stable-file detection** | Settled 2026-12-11 by the architecture spine, AD-7: inputs are polled; a file is taken after a quiet period, 60 s by default, set per input; several inputs, each naming its queue | Settled (Winston) | — |
 | **OQ-5 — Agents and held duplicates** | Settled 2026-12-11 with the v2 agent boundary (WF-D3): only a person confirms a held document; an agent never does | Settled (administrator) | — |
 | **OQ-6 — Retention for an SME** | Settled 2026-12-11 (RM-I1, RM-D2): Pointsman is not an archive; legal retention belongs to the archive downstream, and once a copy is taken the consumer's copy and trail are the record of reference. The default retention of originals becomes 90 days (RM-I2) | Settled (administrator) | — |
-| **OQ-7 — Access rights on paths** | Settled 2026-12-11: per-queue access rights are in v1. The owning epic is OQ-14 | Settled (administrator) | — |
+| **OQ-7 — Access rights on paths** | Settled 2026-12-11: per-queue access rights are in v1, owned by E06 (OQ-14) | Settled (administrator) | — |
 | **OQ-8 — Baseline of corrected routings** | OKR-3 has no baseline ("unknown"): who records the current rate of corrected routings, and when | Administrator | Before the first monthly reading |
 | **OQ-9 — Reading the measures** | How the OKR measures and the median triage time (computed without the person's identity) are read from the journal (a page or an export), and which epic builds it. The v1 journal export (OQ-15) is a candidate | Administrator, with Sofia | Before the first monthly reading after E06 |
 | **OQ-10 — Reuse of the manual** | How the website, README and Docker Hub description reuse the LaTeX manual, since LaTeX produces PDF | Administrator | E07 |
 | **OQ-11 — Manual languages** | Whether the manual is published in English only, or also in French like the UI | Administrator | E07 |
-| **OQ-12 — Purge one document now** | Whether v1 offers an administrator-only, journaled "purge this document now", with a reason, for early erasure of personal data (RM-I8), and which epic owns it | Administrator | Before E03 is refined |
-| **OQ-13 — Retention owner per destination** | Whether each destination names who owns the retention of the files it keeps, shown in the configurator, with a warning when a route sends to two destinations that keep files (RM-D3) | Administrator | Before E03 is refined |
-| **OQ-14 — Owner of per-queue access rights; E06 split** | Proposal for Sofia: per-queue access rights go to E06 with users and roles, since rights are a check on the actor; because E06 is the heaviest epic, E06 keeps users, roles, access rights and security events, and a new **E10: Alerts** takes error emails, the digest and OKR-4 | Administrator, with Sofia | Before E06 is refined |
-| **OQ-15 — Owners of the journal export and the destination contract** | Proposal: the journal export goes with the security events in E06 (the audit trail of RM-I7); the destination contract is written in E02, which fixes the publish behaviour, and carried into the manual in E07 | Administrator, with Sofia | Journal export: before E06 is refined; contract: before E02 S3 |
-| **OQ-16 — Archive flag** | Whether a destination may be marked as an archive, with a configurator warning when a route has no archive destination (RM-I1) | Administrator | Before E05 is refined |
+| **OQ-12 — Purge one document now** | Deferred after v1 (2026-12-12); stays open: whether Pointsman offers an administrator-only, journaled "purge this document now", with a reason, for early erasure of personal data (RM-I8), and which epic owns it | Administrator | After v1 |
+| **OQ-13 — Retention owner per destination** | Deferred after v1 (2026-12-12); stays open: whether each destination names who owns the retention of the files it keeps, shown in the configurator, with a warning when a route sends to two destinations that keep files (RM-D3) | Administrator | After v1 |
+| **OQ-14 — Owner of per-queue access rights; E06 split** | Settled 2026-12-12: per-queue access rights go to E06 with users and roles, since rights are a check on the actor; E06 keeps users, roles, per-queue access rights, security events and the journal export, and a new **E10: Alerts** takes the alert emails, the digest and OKR-4 | Settled (administrator) | — |
+| **OQ-15 — Owners of the journal export and the destination contract** | Settled 2026-12-12: the journal export goes with the security events in E06 (the audit trail of RM-I7); the destination contract is written in E02, which fixes the publish behaviour, and carried into the manual in E07 | Settled (administrator) | — |
+| **OQ-16 — Archive flag** | Deferred after v1 (2026-12-12); stays open: whether a destination may be marked as an archive, with a configurator warning when a route has no archive destination (RM-I1) | Administrator | After v1 |
 | **OQ-17 — Trash before E06** | Trash arrives in E03 and is reserved to the administrator role, but roles arrive in E06. Proposal: until E06, the implicit actor holds the administrator's rights, as for configuring (E02-OQ-14), and trash still asks for confirmation | Administrator | Before E03 is refined |
-| **OQ-18 — Age in the digest** | The workflow review proposes that the digest carry the age of the oldest waiting document (WF-I6); INV-14 allows only kind and count. Amend INV-14, or leave the age on the overview only? | Administrator | Before E06 is refined |
+| **OQ-18 — Age in the digest** | Settled 2026-12-12: the digest carries no age of waiting documents (WF-I6 not adopted for the digest); INV-14 stays as written, and the age shows in the interface only | Settled (administrator) | — |
 
 Risks to the whole:
 
 | Risk | What is being done |
 |---|---|
 | Synology Drive reports deletions badly, so a routed file can reappear in an input | Minimal duplicate guard from E02 and fingerprint index from E03 (INV-3); a file that reappears soon after its deletion is recognized and deleted again (WF-I7, E02); Pointsman polls inputs and compares with its records (AD-7) |
-| A mounted destination is missing at routing time | Route refused before the first copy (INV-5); incident and content-free email (E06); the Compose file refuses to start when a shared folder is missing (AD-17) |
+| A mounted destination is missing at routing time | Route refused before the first copy (INV-5); incident (E03) and content-free email (E10); the Compose file refuses to start when a shared folder is missing (AD-17) |
 | The same paper scanned twice gives two fingerprints | Accepted limit; Paperless, Kesh and the project review catch it downstream |
 | Documents and configuration now live in the `/data` volume, so losing it loses pending work and the configuration; a restored copy could route again what was routed since | Consistent nightly snapshot and written restore procedure in E02; documents not yet routed are held after a restore (RM-B1); install guide puts the snapshot folder in the NAS backups (E07); a TOML export serves as a readable backup of the configuration (AD-20) |
 | A consumer that keeps files is mistaken for one that took them, and Pointsman deletes a record of reference | Consumer behaviour declared per destination; no deletion without a person's confirmation unless allowed for the destination (WF-C1, RM-D1) |
