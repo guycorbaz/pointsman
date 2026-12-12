@@ -1,8 +1,8 @@
 ---
 title: "E02: First switch — Epic PRD"
 template: prd-epic
-version: 1.4.0
-status: draft
+version: 1.5.0
+status: final
 created: "2026-12-11"
 updated: "2026-12-12"
 parent: _bmad-output/initiative-pointsman-v1/prd-pointsman/prd-pointsman.md
@@ -18,6 +18,7 @@ sources:
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/ux-epic-first-switch.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md
+  - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/nas-trial-j2.md
 ---
 
 # E02: First switch — Epic PRD
@@ -32,14 +33,14 @@ sources:
 - [Seams](#seams) — E01, E03–E06, E10, Kesh, Paperless, NAS mounts
 - [Changes to the parent](#changes-to-the-parent) — deltas for the PRD, the epic ticket and the spine
 - [Chunky story slice map](#chunky-story-slice-map) — six stories, build order S4, S2, S5, S6, S3, S1 (decided 2026-12-12) and the 100 % coverage matrix
-- [Open questions](#open-questions) — E02-OQ-1 to E02-OQ-29, with owners and status; only E02-OQ-2 still open
+- [Open questions](#open-questions) — E02-OQ-1 to E02-OQ-29, with owners and status; all settled
 - [Assumptions](#assumptions) — proposals not yet confirmed by the administrator
 
 ## Context
 
 Parent: [Pointsman v1 — Initiative PRD](../../../prd-pointsman/prd-pointsman.md), [Epic map, E02](../../../prd-pointsman/prd-pointsman.md#e02-first-switch); epic ticket [E02: First switch](../epic-first-switch.md); architecture [spine](../../../arch-spine-pointsman/arch-spine-pointsman.md), AD-5 to AD-15 and AD-20. Version 1.3.0 integrates the administrator's decisions of 2026-12-11 taken after the [workflow review](../../../reviews/review-workflow-2026-12-11.md) (WF-*) and the [records review](../../../reviews/review-records-2026-12-11.md) (RM-*), recorded in the [initiative](../../../initiative-pointsman-v1.md) Notes, and the answers to E02-OQ-1 to E02-OQ-20 recorded in the epic ticket's Notes. Version 1.4.0 integrates the administrator's decisions of 2026-12-12, which accept the joint recommendations on E02-OQ-21 to E02-OQ-29 (epic ticket Notes) and split alerts out of E06 into E10 (initiative Notes).
 
-**Status.** Every open question but one is settled. This epic PRD stays `draft` only because of E02-OQ-2 (whether Paperless ignores Pointsman's temporary files, and whether the shares accept the publish step), which the administrator's NAS trial of 2026-12-12 answers and which blocks S3.
+**Status.** Final (version 1.5.0, 2026-12-12). Every open question is settled: E02-OQ-2 was the last, answered by the administrator's [NAS trial J2](../arch-epic-first-switch/nas-trial-j2.md) and the decisions recorded with it in the epic ticket Notes (hard links not used; the input not fed by Synology Drive). Winston's E02 architecture is final on the same results. No open question blocks a story.
 
 **Objective.** A person routes a scanned invoice to Kesh and Paperless with one choice, copies delivered and verified, from an installation the administrator configured in the browser without a TOML file; nothing routed reaches a destination twice, and the installation comes back from last night's snapshot.
 
@@ -409,7 +410,7 @@ Routings before E06 are real copies, journaled like any other under the implicit
 | E06 Users and alerts | Gives the implicit actor seam (AD-14) and one access check on every page that shows a document (spine AD-37); E06 adds users, roles, per-queue access rights, security events, the journal export, the administrator-only configurator and the error page | E06 | One implicit actor; anyone on the LAN can configure and confirm (E02-OQ-14, upheld by E02-OQ-22) |
 | E10 Alerts | Gives the journal events and incidents that alerts count; E10 adds content-free alert emails and the digest (kind and count only, no age; parent OQ-18) | E10 | Failures and copies left show only in the web UI |
 | Kesh import folder | Receives copies; Kesh takes them on a manual import and does not ignore temporary files (Winston, from Kesh's source), so its destination uses a staging folder (E02-REQ-74) | Kesh | Destination check refuses; document stays queued |
-| Paperless consume folder | Receives copies within seconds and takes them; must ignore temporary files, or use a staging folder (E02-OQ-2, NAS trial) | Paperless | Same; a copy it took cannot be taken back, so a failure after it leaves the document partly delivered |
+| Paperless consume folder | Receives copies and takes them: it polls its consume folder and takes a renamed copy within 15 to 30 s; it ignores `.pointsman-*.part` files and subfolders (E02-OQ-2, NAS trial J2) | Paperless | Same; a copy it took cannot be taken back, so a failure after it leaves the document partly delivered |
 | Any consumer | The destination contract (E02-REQ-86): what Pointsman guarantees and what the installer checks | Consumer owner; installer | — |
 | NAS backup of the snapshot folder | Copies the nightly snapshot off the volume; its destination and encryption are the installer's duty | Administrator (NAS) | A lost volume loses the waiting documents since the last backup |
 | NAS shared folders under `/nas/` | Inputs and destinations live there (AD-17) | Administrator | Input unavailable (E02-REQ-31) or routing refused (E02-REQ-44) |
@@ -538,12 +539,12 @@ Zero uncovered items: 135 requirements, 4 OKR-1 and 4 OKR-2 measurement requirem
 
 ## Open questions
 
-E02-OQ-1 and E02-OQ-3 to E02-OQ-20 were settled by the administrator on 2026-12-11, and E02-OQ-21 to E02-OQ-29 on 2026-12-12 by accepting the joint recommendations (epic ticket Notes); their rows stay for traceability. Only E02-OQ-2 is open.
+E02-OQ-1 and E02-OQ-3 to E02-OQ-20 were settled by the administrator on 2026-12-11, and E02-OQ-21 to E02-OQ-29 on 2026-12-12 by accepting the joint recommendations (epic ticket Notes); their rows stay for traceability. E02-OQ-2 was settled on 2026-12-12 by the NAS trial J2; no question is open.
 
 | ID | Question | Owner | Needed by | Blocks |
 |---|---|---|---|---|
 | **E02-OQ-1 — Target band** | Settled: E02 aims for no band alone, only for complete events (joint recommendation accepted) | — | — | — |
-| **E02-OQ-2 — Temporary files at destinations** | Open. Do Paperless and Kesh ignore `.pointsman-*.part` files? Kesh does not (Winston, from its source), hence the staging folder. Paperless, the rename or hard-link publish on the shares, and whether Paperless wakes on a copy moved in: NAS trial of 2026-12-12 | Winston, with the administrator (NAS trial) | Before S3 | E02-REQ-47, 74 |
+| **E02-OQ-2 — Temporary files at destinations** | Settled 2026-12-12 by the [NAS trial J2](../arch-epic-first-switch/nas-trial-j2.md): Paperless ignores `.pointsman-*.part` files, takes a copy renamed into its consume folder, and polls its folder; Kesh does not ignore temporary files, so its destination still needs a staging folder (E02-REQ-74); Pointsman publishes by rename without replace only, hard links are not used (administrator's decision); a staging folder and its destination must sit under one bind mount, since a rename between two mounts fails | — | — | — |
 | **E02-OQ-3 — iPad preview** | Settled: iPad Safari shows the whole PDF | — | — | — |
 | **E02-OQ-4 — Restart in E02** | Settled: INV-9 binds E02; incidents stay with E03 | — | — | — |
 | **E02-OQ-5 — What "loop" means in E02** | Settled: a destination or staging folder nested with an input, either way | — | — | — |
@@ -576,7 +577,7 @@ For other epics, in the administrator's words: the queue-loop check belongs to *
 
 ## Assumptions
 
-Proposals not yet confirmed by the administrator; each has its open question or a note.
+Proposals not yet confirmed by the administrator, none of them blocking a story; each has a note.
 
 - E02-REQ-103: Pointsman can tell at start that it runs on a restored snapshot (Winston: a mark in the snapshot, spine AD-36).
 - E02-REQ-54: released originals stay in the internal store, never purged, until E03.

@@ -1,7 +1,7 @@
 ---
 title: "Pointsman v1 — Architecture Spine"
 template: arch-spine
-version: 1.2.0
+version: 1.3.0
 status: final
 created: "2026-12-11"
 updated: "2026-12-12"
@@ -14,6 +14,7 @@ sources:
   - _bmad-output/initiative-pointsman-v1/tickets/epic-pipeline-and-skeleton/epic-pipeline-and-skeleton.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/epic-first-switch.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md
+  - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/nas-trial-j2.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md
   - Kesh repository (~/devel/kesh): Cargo.toml, Dockerfile, rust-toolchain.toml
   - crates.io API and static.rust-lang.org, read 2026-12-11 (versions in Stack)
@@ -34,7 +35,7 @@ sources:
 - [Capability map](#capability-map) — epic to module and AD
 - [Explicitly deferred decisions](#explicitly-deferred-decisions) — what waits for an epic
 - [Review findings: adopted, adapted, not adopted](#review-findings-adopted-adapted-not-adopted) — WF-* and RM-* traced to ADs
-- [Open questions](#open-questions) — to verify on the NAS or ask
+- [Open questions](#open-questions) — still to decide or ask
 
 ## Context and inherited invariants
 
@@ -45,6 +46,8 @@ Stakes: launch. Pointsman runs in a household and must also run in an SME (initi
 **Revision 1.1.0 (2026-12-11)** integrates the administrator's decisions taken after the [workflow review](../reviews/review-workflow-2026-12-11.md) (WF-*) and the [records review](../reviews/review-records-2026-12-11.md) (RM-*), recorded in the initiative Notes, and the review findings the architecture can fix. New ADs AD-34 to AD-39; amended AD-5, AD-7, AD-8, AD-10 to AD-18. The [traceability table](#review-findings-adopted-adapted-not-adopted) maps every finding to its AD or open question.
 
 **Revision 1.2.0 (2026-12-12)** applies the administrator's acceptance of every joint recommendation (initiative and E02 ticket Notes, 2026-12-12): the settings and floors marked pending are kept (AD-5, AD-13, AD-17, AD-34); the publish order, the per-destination reading of "same entry" and the per-copy choice for another entry are decided (AD-11, AD-35); the defaults are decided (`min_free_mb` 1024, `copy_timeout` 300 s, `reappear_days` 7, snapshot at 02:30, journal 365 days); E02 offers no discard exit for a held duplicate and no "take it anyway" for a possibly incomplete file (AD-7, AD-10); E02 builds its stories in the order S4, S2, S5, S6, S3, S1; E06 is split and a new epic **E10 Alerts** owns the alert emails, the digest and OKR-4 (AD-16, Capability map); the digest carries no age (AD-16, OQ-18 settled).
+
+**Revision 1.3.0 (2026-12-12)** applies the [NAS trial J2](../tickets/epic-first-switch/arch-epic-first-switch/nas-trial-j2.md) results and the administrator's decisions (E02 ticket Notes, 2026-12-12): hard links are not used at the destinations, so the executor publishes by `renameat2(RENAME_NOREPLACE)` only (AD-11); a staging folder and its destination sit under the same bind mount (AD-17, AD-34); the input is not fed by Synology Drive, and the reappearance guard stays as a safeguard (AD-7); a file the container deletes does not reach the Synology recycle bin (AD-34). The J2 open question is closed.
 
 OKR bounds every AD is checked against:
 
@@ -235,7 +238,7 @@ Telemetry hooks for the OKRs, all read from the database (no external telemetry,
 - **Rule (WF-I8):** IF the free space of `/data` is below `[store] min_free_mb` plus the file's size, THEN `intake` takes nothing and the input status shows low space. Routing of queued documents goes on.
 - **Rule:** `intake` copies the file into the internal store, hashing the bytes it writes, fsyncs the copy, then reads it back from disk and compares the hash (RM-M1). It then checks the source size and modification time again. IF the read-back differs or the source changed, THEN `intake` discards the copy and waits for the next quiet period.
 - **Rule:** `intake` deletes the source only after the copy is fsynced, read back, and its document row is committed. The row records the source path, size and modification time.
-- **Rule:** IF a source file matches a document row by path, size, modification time and fingerprint, THEN `intake` deletes the source and creates no document. This covers a crash between the commit and the deletion, and (WF-I7) a file that Synology Drive brings back after the deletion, within the input's `reappear_days`. Each such deletion is journaled.
+- **Rule:** IF a source file matches a document row by path, size, modification time and fingerprint, THEN `intake` deletes the source and creates no document. This covers a crash between the commit and the deletion, and (WF-I7) a file that Synology Drive brings back after the deletion, within the input's `reappear_days`. Each such deletion is journaled. The reference input is not, in principle, fed by Synology Drive (decided 2026-12-12); the guard stays as a safeguard.
 - **Rule (minimal duplicate guard, from E02):** IF the fingerprint of a new document equals the fingerprint of another document not yet `expired`, or (from E03) is in the fingerprint index, THEN `intake` sets the new document to `held` with reason `duplicate` (INV-3).
 - **Rule:** `scan_interval` and `quiet_period` are settings of each input. Defaults: `scan_interval = 10`, `quiet_period = 60` (seconds); `reappear_days = 7` and `[store] min_free_mb = 1024` (decided 2026-12-12, E02-OQ-26). The documentation advises a longer quiet period for inputs fed by a sync client or a slow upload, and a separate input and queue for an archive campaign (WF-I5, WF-I8).
 - **Why:** inputs are local folders on the NAS, bind-mounted into the container. A quiet period does not prove a file is complete (a sheet feeder can pause longer than 60 s), so the completeness check catches the common types; leaving an incomplete file in the input is safer than taking it, because deleting the source of a file a scanner still writes loses its remaining pages.
@@ -295,7 +298,7 @@ stateDiagram-v2
 - **Rule:** the executor works in two phases. **Stage:** for each copy, in route order, it writes `.pointsman-<step id>.part` in the destination's staging folder (or in the destination), fsyncs it, reads it back from disk, and compares its SHA-256 with the fingerprint; it commits each staged step. **Publish:** only when every copy is staged and verified, it gives each copy its final name.
 - **Rule (E02-OQ-23b, decided 2026-12-12):** the publish order puts destinations whose consumer takes files first, and destinations whose consumer keeps files or is unknown last; within each group, route order (AD-34).
 - **Rule (WF-B2):** before each publish, the executor commits the chosen final name on the step (write-ahead). It then publishes and commits the copy (AD-35).
-- **Rule (WF-I1):** the executor publishes with `renameat2(RENAME_NOREPLACE)`, which a watching consumer sees as a file moved in. WHERE the file system refuses that call, it publishes with a hard link and removes the `.part` file. Neither ever replaces an existing name.
+- **Rule (WF-I1, decided 2026-12-12):** the executor publishes only with `renameat2(RENAME_NOREPLACE)`, which a watching consumer sees as a file moved in and a polling consumer as a complete file, and which never replaces an existing name (`EEXIST`). There is no hard-link fallback: the administrator does not use hard links at the destinations. WHERE the call is refused (unsupported, blocked, or across mounts), the step fails with `publish_unsupported`, its `.part` file is removed, and the publish-failure rule below applies.
 - **Rule:** IF the final name exists with the same fingerprint, THEN the step is done as `already_present`; the copy is tracked as not Pointsman's own (AD-35). IF it exists with other content, THEN the destination's collision policy applies: add ` (2)`, ` (3)` and so on before the extension, or fail the step with `name_taken` (WF-C5). The executor never overwrites.
 - **Rule (WF-I4):** every file operation of a step runs on a blocking thread under a deadline (the destination's `copy_timeout`). IF the deadline passes, THEN the step fails with `timeout`; a publish that timed out leaves its step `uncertain`, which the next routing of that document, or the next start, probes (AD-12).
 - **Rule:** IF a step fails during the stage phase, THEN nothing is published: the executor removes the `.part` files, sets the routing to `failed` and returns the document to its queue.
@@ -363,6 +366,7 @@ stateDiagram-v2
 - **Prevents:** a container that cannot write to the shared folders (the Paperless UID 1034 lesson); state written inside the image; copies written into an empty folder Docker created; container logs growing without bound.
 - **Rule:** the image runs as a non-root user. The Compose file sets `user: "<uid>:<gid>"` to the NAS account that owns the shares, and `group_add` for any group a destination's `file_group` names (WF-C3; decided 2026-12-12 with `file_group`).
 - **Rule:** two mount kinds: `/data` (database, configuration revisions, internal store, snapshot), and a few parent folders (the NAS shared folders in use), mounted under `/nas/`. Inputs and destinations are paths below them, set in the web UI, so adding a destination changes no Compose file. Pointsman mounts no network share itself.
+- **Rule (NAS trial J2):** a destination and its staging folder lie under one bind mount, because a rename between two bind mounts fails with `EXDEV` even on one disk. The install guide mounts one parent folder per NAS volume in use, holding the destinations and their staging folders; the configuration check and the destination check compare mounts, not devices (E02 AD-24, AD-27).
 - **Rule:** the Compose file declares each bind mount with `create_host_path: false`, so a missing shared folder stops the start instead of becoming an empty folder that passes the INV-5 check.
 - **Rule:** the binary listens on one port, set by the environment variable `POINTSMAN_PORT` (default 8080), and serves `/health` for the smoke test and the executor liveness (AD-11). The Docker healthcheck runs `pointsman healthcheck`, so the image needs no `curl`.
 - **Rule (RM-I8):** the Compose file sets log rotation for the container (`logging` with the `json-file` driver, a maximum size and a maximum file count).
@@ -391,9 +395,9 @@ stateDiagram-v2
 - **Rule:** each destination declares `consumer`: `takes` (the consumer removes each file it takes), `keeps` (files stay in the folder), or `unknown`. Default `unknown` (initiative decision).
 - **Rule:** each destination declares `allow_delete`, default `false`. WHILE it is `false`, Pointsman deletes a copy there only after a person confirms (AD-35). The administrator sets it `true` where the consumer permits deletion. The configurator warns, without refusing, when it is `true` on a `keeps` or `unknown` destination.
 - **Rule:** reports word a missing copy by behaviour: `takes` — taken; `keeps` or `unknown` — may already have been taken. Pointsman never states as fact that a copy in a `keeps` or `unknown` destination was or was not used.
-- **Rule:** per-destination settings also cover: `on_name_taken` (`suffix` default, or `refuse`), `staging` (a folder on the same device), `marker` and `marker_in_parent`, `watches_subfolders` (a staging folder inside the destination is a warning, and an error when this is `true`), `file_mode` and `file_group` applied to each copy before publish (WF-C3), `copy_timeout` (AD-11, default 300 s). `watches_subfolders`, `file_mode`, `file_group` and `on_name_taken = "refuse"` are kept as advanced settings (E02-OQ-29, decided 2026-12-12). E03 adds `expect_taken_within` for `takes` destinations: a copy still present after that delay opens a content-free incident "copy not taken after delay" (initiative decision).
+- **Rule:** per-destination settings also cover: `on_name_taken` (`suffix` default, or `refuse`), `staging` (a folder under the same bind mount as the destination, AD-17), `marker` and `marker_in_parent`, `watches_subfolders` (a staging folder inside the destination is a warning, and an error when this is `true`), `file_mode` and `file_group` applied to each copy before publish (WF-C3), `copy_timeout` (AD-11, default 300 s). `watches_subfolders`, `file_mode`, `file_group` and `on_name_taken = "refuse"` are kept as advanced settings (E02-OQ-29, decided 2026-12-12). E03 adds `expect_taken_within` for `takes` destinations: a copy still present after that delay opens a content-free incident "copy not taken after delay" (initiative decision).
 - **Rule (WF-C7):** Pointsman never writes a probe or test file into a destination. It learns about a consumer only from real copies.
-- **Rule:** a written destination contract, `docs/destination-contract.md`, states what Pointsman guarantees any consumer: the final name appears in one step, complete and verified; Pointsman never overwrites; it may add ` (2)` before the extension (or refuse, per destination); temporary files are only `.pointsman-*.part`, in the staging folder or the destination; it deletes only its own unchanged copies, and only on a failed publish or an undo, per `allow_delete` or a person's confirmation; "routed" means delivered and verified, not accepted; the pre-copy check is Pointsman-side only. It also states what the installer must check: the consumer ignores dot files or a staging folder is set; permissions let the consumer read and remove the copies; the marker sits where the consumer does not touch it (the parent folder for consumed folders, WF-C6).
+- **Rule:** a written destination contract, `docs/destination-contract.md`, states what Pointsman guarantees any consumer: the final name appears in one step, complete and verified; Pointsman never overwrites; it may add ` (2)` before the extension (or refuse, per destination); temporary files are only `.pointsman-*.part`, in the staging folder or the destination; it deletes only its own unchanged copies, and only on a failed publish or an undo, per `allow_delete` or a person's confirmation; "routed" means delivered and verified, not accepted; the pre-copy check is Pointsman-side only. It also states that a file Pointsman deletes (a copy, or an input's source) is gone: on the reference NAS the recycle bin catches deletions over SMB or File Station only, not a container's (NAS trial J2). It also states what the installer must check: the consumer ignores dot files or a staging folder is set; the staging folder sits under the same bind mount as the destination; permissions let the consumer read and remove the copies; the marker sits where the consumer does not touch it (the parent folder for consumed folders, WF-C6).
 - **Why:** an arbitrary consumer is any folder-watching tool, an ERP, a sync client or a person. Only the installer knows its behaviour, so Pointsman asks, defaults to the safe reading, and writes down its own side.
 
 ### AD-35 — Copies are tracked; partial delivery; a re-route delivers only missing copies
@@ -495,7 +499,7 @@ Versions read from crates.io, GitHub and static.rust-lang.org on 2026-12-11.
 | tracing | 0.1.44 | Logs |
 | tempfile | 3.27.0, dev only | Temporary folders and database in fault tests |
 
-Choices with a trade-off carry an AD: axum and askama with htmx (AD-2), Fluent (AD-4), configuration in SQLite with TOML exchange (AD-5, AD-20), SQLite through rusqlite (AD-8), rename publish with a hard-link fallback (AD-11). Rejected: a Svelte or Leptos front end (second build chain, or a young framework for one developer); `rust-i18n` (weaker plural rules); `sqlx` (async gains nothing at this load; compile-time checks need a database at build time); a backup sidecar container (breaks AD-1).
+Choices with a trade-off carry an AD: axum and askama with htmx (AD-2), Fluent (AD-4), configuration in SQLite with TOML exchange (AD-5, AD-20), SQLite through rusqlite (AD-8), rename-without-replace publish, no hard-link fallback (AD-11). Rejected: a Svelte or Leptos front end (second build chain, or a young framework for one developer); `rust-i18n` (weaker plural rules); `sqlx` (async gains nothing at this load; compile-time checks need a database at build time); a backup sidecar container (breaks AD-1).
 
 ## Structural seed and operations
 
@@ -613,7 +617,7 @@ E10 needs E03 (incidents) and E06 ([PRD Epic map](../prd-pointsman/prd-pointsman
 | --- | --- | --- |
 | WF-B1, RM-D1, WF-C1, WF-D2, WF-D5, RM-D4 | AD-34, AD-35, AD-11 | Adopted per the administrator's decisions |
 | WF-B2 | AD-11, AD-12; E02 AD-29, AD-33 | Adopted: write-ahead final name, recovery probe, fault test |
-| WF-I1 | AD-11 | Adopted: `renameat2(RENAME_NOREPLACE)`, hard-link fallback; NAS trial J2 with Paperless in inotify mode |
+| WF-I1 | AD-11 | Adopted: `renameat2(RENAME_NOREPLACE)` only; the hard-link fallback dropped (decided 2026-12-12); NAS trial J2: Paperless polls, ignores `.pointsman-*.part`, takes a renamed copy |
 | WF-I2, WF-I3, WF-M2 | AD-18, AD-35 | Adopted |
 | WF-I4 | AD-11, AD-17; E02 AD-41 | Adopted: per-step deadline, heartbeat, `/health` |
 | WF-I5 | AD-7 | Adopted: completeness check; incomplete files stay in the input |
@@ -644,10 +648,10 @@ E10 needs E03 (incidents) and E06 ([PRD Epic map](../prd-pointsman/prd-pointsman
 
 ## Open questions
 
-- **NAS trial J2 (administrator, 2026-12-12), before E02 S3:** (a) do the bind-mounted shares accept `renameat2(RENAME_NOREPLACE)` from the container, and if not, `link(2)`? (b) with Paperless in inotify mode, does a copy published by rename get consumed, and one published by hard link? (c) does Paperless ignore `.pointsman-*.part` files in its consume folder and leave subfolders alone? (d) does the container's deletion of a file in `A_traiter` reach the workstations through Synology Drive (risk R1), and does a deleted file come back? If (a) fails for both calls, S3 cannot publish atomically and the design must change before S3. With the story order S4, S2, S5, S6, S3, S1, the results are needed before the fifth story.
 - **`accept` list per destination (WF-C2)** — refuse before the first copy a type the consumer cannot take? Not decided. Owner: administrator; E05.
 - **`retention_owner` per destination (RM-D3, PRD OQ-13)**, **archive flag (RM-I1, PRD OQ-16)** and **purge-now of one document (RM-I8, PRD OQ-12)** — deferred after v1 (initiative Notes, 2026-12-12); they stay open. Owner: administrator.
 - **E10's place relative to E07** — set at Sofia's next replan with the epic tickets and `tickets.toml`; E10 needs E03 and E06 (PRD Epic map). Owner: Sofia with the administrator.
+- Resolved (2026-12-12): NAS trial J2 — publish by rename without replace only, no hard link (AD-11); Paperless in the reference installation polls every 30 s, ignores `.pointsman-*.part` files and subfolders, and takes a renamed copy within 15 to 30 s; rename without replace refuses an existing name with `EEXIST` through SMB; the run through a container bind mount is untested and low risk (E02 Assumptions); staging under the same bind mount (AD-17); the input is not fed by Synology Drive, the guard stays (AD-7); container deletions bypass the recycle bin (AD-34).
 - Resolved (2026-12-12): possibly incomplete files get no "take it anyway" action (E02-OQ-25, AD-7); defaults decided (E02-OQ-26); publish order keeps and unknown last (E02-OQ-23b, AD-11); S4 first, story order S4, S2, S5, S6, S3, S1 (E02-OQ-28, WF-D4); the digest carries no age (OQ-18, AD-16); E06 split, E10 Alerts created (OQ-14, OQ-15); pending destination settings and retention floors kept (E02-OQ-29, RM-M2).
 - Resolved (2026-12-11): the configurator starts in E02; the configuration lives in revisions with TOML exchange (AD-5, AD-20).
 - Resolved (2026-12-11): iPad Safari shows the whole PDF (E02 ticket Notes).

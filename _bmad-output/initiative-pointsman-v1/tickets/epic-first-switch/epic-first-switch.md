@@ -263,7 +263,6 @@ Verbatim from the [E02 epic PRD](prd-epic-first-switch/prd-epic-first-switch.md#
 - Decision (2026-12-11): anyone on the local network may configure Pointsman during the trial period before E06 (E02-OQ-14).
 - Decision (2026-12-11): entries show in configuration order, with move up and move down in the configurator (E02-OQ-15).
 - Decision (2026-12-11): iPad Safari shows the whole PDF in the preview (E02-OQ-3).
-- Waits on the administrator's NAS trial on 2026-12-12 because: whether Paperless ignores `.pointsman-*.part` files and whether the shares accept hard links decides S3 (E02-OQ-2).
 - Decision (2026-12-11): configuration and intake follow the architecture spine: AD-5 and AD-20 (OQ-3), AD-7 (OQ-4); exact keys are settled at E02 refinement.
 - Open question: do Paperless and Kesh ignore `.pointsman-*.part` files in their folders, and does the iPad preview show a whole PDF? Owners per the architecture spine, Open questions; before E02 is refined.
 - Decision (2026-12-11): until E06, the journal records one implicit actor for every routing (AD-14, INV-8).
@@ -274,7 +273,7 @@ Verbatim from the [E02 epic PRD](prd-epic-first-switch/prd-epic-first-switch.md#
 - Decision (2026-12-12): story order S4, S2, S5, S6, S3, S1, so that the snapshot exists before the first real routing and routing runs on an imported configuration first (E02-OQ-27, E02-OQ-28).
 - Decision (2026-12-12): open configuration and one-tap routing without confirmation still hold before E06 (E02-OQ-22); the success banner stays until the next action (UX Q-13).
 - Decision (2026-12-12, Sofia): E02 refined from the epic PRD 1.4.0, the E02 architecture 1.3.0 and the E02 UX 1.3.0; the six stories follow the epic PRD's slice map verbatim, in the decided order S4, S2, S5, S6, S3, S1. Configuration rules built by S4's shared validator are also listed under S1, whose forms show them.
-- Open question: E02-OQ-2 — do Paperless (inotify) and the NAS shares accept the publish method (rename without replace, hard link fallback) and ignore `.pointsman-*.part` files, and does Synology Drive bring deleted files back? Owner: administrator; NAS trial J2, 2026-12-12; blocks S3.
+- Decision (2026-12-12): E02-OQ-2 settled by the NAS trial J2 (arch-epic-first-switch/nas-trial-j2.md): Paperless ignores `.pointsman-*.part` files and subfolders and takes a copy published by rename without replace; copies are published by rename only, with the staging folder under the same bind mount as its destination. S3 is unblocked.
 - Decision (2026-12-12): the administrator approves the split of E02 into six stories, in order S4, S2, S5, S6, S3, S1.
 - Decision (2026-12-12): the administrator states hard links are not used at the destinations; Pointsman publishes by rename without replace only, and the hard-link fallback in AD-27 is for Winston to drop (NAS trial J2).
 - Decision (2026-12-12): the input folder is not, in principle, fed by Synology Drive, so trial F does not apply; the reappearance guard stays in S5 as a safeguard.

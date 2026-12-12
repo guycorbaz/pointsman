@@ -233,6 +233,7 @@ Rules:
 1. "What happens to files here" is always answered; "Not known" is preselected on a new destination and is never shown as an error.
 2. The removal checkbox is available whatever the consumer behaviour. WHEN it is on and the behaviour is "Files stay in the folder" or "Not known", a warning shows under it: `config-allow-delete-not-takes` (contract warning `allow_delete.not_takes`; "Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing without asking anyone."). The save is allowed. The setting is per destination (E02-REQ-78). A warning, never a refusal (administrator, 2026-12-12, E02-OQ-21).
 3. WHEN the staging folder lies inside the destination folder, the form shows the warning `config-staging-inside-destination` under the staging field and still saves (E02-REQ-82). WHERE "The application also looks into subfolders" is ticked, the same case is an error, `config-staging-inside-watched-destination` (contract, E02-REQ-133), the save is refused, and the Advanced disclosure opens on that field.
+   WHEN the staging folder is not under the same mount as the destination folder (Docker bind mount; contract 0.4.0 warning `staging.other_mount`), the form shows the warning `config-staging-other-mount` under the staging field and still saves; routings to that destination are then refused with `routing-refused-staging-unusable`. Pointsman publishes a finished copy by renaming it, which works only within one mount.
 4. WHEN the marker is "In the folder above it" (`marker_in_parent`, E02-REQ-85), the marker path is resolved against the parent of the destination folder; the help line under the field shows the resolved path in mono so the administrator sees where Pointsman will look (`configurator-destination-marker-resolved`).
 5. The list row of a destination shows its consumer behaviour as a short tag ("takes files", "keeps files", "not known") and a "removes without asking" tag when the checkbox is on.
 6. Reserved, hidden in E02: "Expect the file to be taken within … minutes" (contract reserved key `destination.expect_taken_within`, E03; incident "copy not taken after delay"; only when the behaviour is "takes"). See [Reserved for later epics](#reserved-for-later-epics).
@@ -503,6 +504,7 @@ Same rules as above. `{ $consumer }` takes `takes`, `keeps` or `unknown` (the de
 | `history-outcome-partial` | partly delivered | partiellement livré |
 | `history-outcome-remaining` | remaining copies | copies manquantes |
 | `history-confirmed-by` | confirmed by { $actor } | confirmé par { $actor } |
+| `config-staging-other-mount` | The staging folder is not under the same mount as the destination; routings to it will be refused. Mount one parent folder that holds both. | Le dossier de préparation n'est pas sur le même montage que la destination ; les envois vers elle seront refusés. Montez un seul dossier parent qui contient les deux. |
 | `config-staging-inside-watched-destination` | The staging folder { $path } lies inside the destination, and the application there also watches subfolders: it would pick up unfinished copies. Use a folder next to the destination. | Le dossier de préparation { $path } se trouve dans la destination, et l'application qui reçoit surveille aussi les sous-dossiers : elle prendrait des copies inachevées. Utilisez un dossier à côté de la destination. |
 | `config-value-allowed` | { $key } must be one of: { $allowed }. | { $key } doit valoir l'une de ces valeurs : { $allowed }. |
 | `config-time-invalid` | { $key } must be a time of day written HH:MM. | { $key } doit être une heure écrite HH:MM. |
@@ -628,6 +630,7 @@ Visual specs: [DESIGN.md#components](DESIGN.md#components).
 | Queue view | Stale form for a held or partly delivered document | `routing-refused-hold-unconfirmed` or `routing-refused-copy-undecided`; the panel re-renders with its confirmation |
 | Configurator | Destination with removal on and behaviour "keeps" or "Not known" | Warning `config-allow-delete-not-takes` under the checkbox; save allowed |
 | Configurator | Staging folder inside the destination | Warning `config-staging-inside-destination`; save allowed. With "also looks into subfolders": error `config-staging-inside-watched-destination`, save refused |
+| Configurator | Staging folder under another mount than its destination | Warning `config-staging-other-mount`; save allowed; routings to that destination refused with `routing-refused-staging-unusable` |
 | Configurator | Snapshot turned off in Settings | Warning `configurator-settings-snapshot-off`; save allowed |
 | Configurator | First run | Checklist header; nav reduced |
 | Configurator | Validation error | Field errors and the error summary; input kept; no revision added |
@@ -766,7 +769,7 @@ Requirement ids are John's [epic PRD](../prd-epic-first-switch/prd-epic-first-sw
 | E02-REQ-46 to E02-REQ-51, E02-REQ-53 to E02-REQ-57 | Execution | Non-UI; outcomes shown in the banner | S3 |
 | E02-REQ-52 (amended) | Copies left reported | `routing-copy-left-kept`, `routing-failed-copy-left-missing`, `-changed`, `-io-error` | S3 |
 | E02-REQ-58, E02-REQ-59, E02-REQ-65 to E02-REQ-67 | Journal, implicit actor, OKR-1 events | Non-UI; the revision line shows the actor `local` | S1–S3 |
-| E02-REQ-74 | Staging folder | Destination form field "Staging folder (optional)" ([Configurator](#configurator)); `routing-refused-staging-unusable` | S1, S3 |
+| E02-REQ-74 | Staging folder | Destination form field "Staging folder (optional)" ([Configurator](#configurator)); warning `config-staging-other-mount` ([Destination form](#destination-form) rule 3); `routing-refused-staging-unusable` | S1, S3 |
 | E02-REQ-75 | Same-site changes only | `request-cross-site-refused` notice ([State Patterns](#state-patterns)) | S1 |
 | E02-REQ-76 | Unreadable names | Input status notice with `input-error-unreadable-name` ([State Patterns](#state-patterns)) | S2 |
 | E02-REQ-68 | Recent routings | [Recent routings](#recent-routings) | S3 |

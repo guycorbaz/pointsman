@@ -1,5 +1,5 @@
 -- E02 First switch — first database schema (AD-25).
--- Status: draft 0.3.0 (2026-12-12; story order S4, S2, S5, S6, S3, S1).
+-- Status: final 0.4.0 (2026-12-12; story order S4, S2, S5, S6, S3, S1; rename-only publish, no publish_method column).
 -- Three files, one per story, so two stories never edit the same file:
 --   migrations/0001_config_and_journal.sql   (S4: the configuration core)
 --   migrations/0002_documents_and_claims.sql (S2; S5 and S6 use it)
@@ -134,7 +134,6 @@ CREATE TABLE steps (
     final_name        TEXT,                                  -- written BEFORE the publish (write-ahead, WF-B2)
     state             TEXT    NOT NULL,                      -- planned | staged | publishing | published | already_present
                                                              -- | skipped (delivered earlier) | failed | uncertain | not_published
-    publish_method    TEXT,                                  -- rename | link
     reason            TEXT,
     ended_at          TEXT,
     UNIQUE (routing_id, position)

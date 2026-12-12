@@ -234,3 +234,5 @@ Tests B and D were run from a workstation through the SMB mount of the consume f
 | A — hard link | Not needed: the administrator states hard links are not used, and they are impossible through SMB mounts. |
 | F — Synology Drive brings a deleted file back | Not applicable: the administrator states the input folder is not, in principle, fed by Synology Drive. The reappearance guard (S5) stays as a safeguard. |
 
+
+Read by Winston on 2026-12-12: results applied in the E02 architecture 1.4.0 (AD-24, AD-27, AD-29, AD-33) and the spine 1.3.0 (AD-11, AD-17, AD-34).
