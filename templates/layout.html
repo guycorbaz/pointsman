@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="{{ page.language.code() }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %}{{ page.language.text("app-name") }}</title>
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <nav class="nav-bar" aria-label="{{ page.language.text("nav-label") }}">
+    <a class="brand" href="/">{{ page.language.text("app-name") }}</a>
+    <span class="version">{{ page.version() }}</span>
+    {% if page.active.is_some() %}
+    <a class="nav-right" href="/config">{{ page.language.text("nav-configuration") }}</a>
+    {% endif %}
+  </nav>
+  <main>
+    {% if page.is_invalid() %}
+    <p class="box box-warning"><span aria-hidden="true">⚠</span> {{ page.language.text("configurator-invalid-active") }} <a href="/config">{{ page.language.text("nav-configuration") }}</a></p>
+    {% endif %}
+    {% block main %}{% endblock %}
+  </main>
+</body>
+</html>

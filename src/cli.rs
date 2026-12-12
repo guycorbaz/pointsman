@@ -1,0 +1,72 @@
+//! The repair command `pointsman config import -`, for when the web page cannot help.
+
+use std::io::Read;
+
+use crate::auth::ConfigActor;
+use crate::config::{self, Finding, IMPORT_LIMIT, Severity, quote};
+use crate::i18n::Language;
+use crate::store::{Activation, ActivationError, Source, Store};
+
+const LANGUAGE: Language = Language::English;
+
+/// Checks and activates the configuration read from `input`.
+pub fn import(store: &Store, input: impl Read) -> Result<(), String> {
+    let mut bytes = Vec::new();
+    input
+        .take(IMPORT_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("cannot read the configuration: {error}"))?;
+    if bytes.len() > IMPORT_LIMIT {
+        return Err(LANGUAGE.text("import-too-large"));
+    }
+
+    let lossy = String::from_utf8_lossy(&bytes);
+    let text = config::decode(&bytes).map_err(|finding| refuse(&[finding], &lossy))?;
+    let mut checked = config::parse_toml(text, store.data_folders())
+        .map_err(|findings| refuse(&findings, text))?;
+    config::check_folders(&mut checked);
+    print(&checked.warnings, text);
+
+    let actor = ConfigActor::cli();
+    let message = match store.activate_revision(text, Source::Cli, None, &actor) {
+        Ok(Activation::Added { number }) => {
+            LANGUAGE.text_with("import-done", [("number", number.to_string())])
+        }
+        Ok(Activation::Unchanged { .. }) => LANGUAGE.text("import-no-change"),
+        Err(ActivationError::Refused(findings)) => return Err(refuse(&findings, text)),
+        Err(ActivationError::Store(error)) => return Err(error.to_string()),
+    };
+    println!("{message}");
+    Ok(())
+}
+
+/// Prints every error, and returns the closing message.
+fn refuse(findings: &[Finding], text: &str) -> String {
+    print(findings, text);
+    LANGUAGE.text_with("import-errors-title", [("count", findings.len())])
+}
+
+fn print(findings: &[Finding], text: &str) {
+    let source: Vec<&str> = text.lines().collect();
+    for finding in findings {
+        let severity = match finding.code.severity() {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        };
+        let args = finding
+            .args
+            .iter()
+            .map(|(name, value)| (*name, value.as_str()));
+        let message = LANGUAGE.text_with(&finding.message_key(), args);
+        let line = finding.line.unwrap_or_default();
+        let place = if finding.path.is_empty() {
+            format!("line {line}")
+        } else {
+            format!("line {line}, {}", finding.path)
+        };
+        eprintln!("{place}: {severity} {}: {message}", finding.code.as_str());
+        if let Some(source) = line.checked_sub(1).and_then(|index| source.get(index)) {
+            eprintln!("    {}", quote(source.trim()));
+        }
+    }
+}

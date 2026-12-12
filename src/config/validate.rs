@@ -1,0 +1,839 @@
+//! The one validator. It reports every error it finds and never reads the file system.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+use globset::Glob;
+use toml::de::{DeTable, DeValue};
+use toml::{Spanned, de};
+
+use super::{
+    Action, Checked, Code, Config, Consumer, Destination, Entry, Finding, Input, Lines,
+    OnNameTaken, Queue, SCHEMA, Severity, SnapshotSettings, StoreSettings, is_inside,
+};
+
+const LONGEST_ID: usize = 48;
+const LONGEST_LABEL: usize = 80;
+const LONGEST_DESCRIPTION: usize = 200;
+const LONGEST_PATTERN: usize = 200;
+
+/// A file of 1 MiB can hold millions of overlapping folder pairs; past this
+/// many errors, the rest is not reported. The titles of the lists, in `config.ftl`,
+/// name this number.
+const MOST_ERRORS: usize = 1000;
+
+/// A configuration text as parsed, before any rule is applied.
+type RawConfig<'t> = DeTable<'t>;
+
+pub fn syntax_findings(text: &str, errors: &[de::Error]) -> Vec<Finding> {
+    let lines = LineIndex::new(text);
+    let mut findings: Vec<Finding> = errors
+        .iter()
+        .take(MOST_ERRORS)
+        .map(|error| {
+            let offset = error.span().map_or(0, |span| span.start);
+            let (line, column) = lines.position(text, offset);
+            let detail = format!("{} (column {column})", error.message());
+            Finding::new(Code::TomlSyntax, "", Some(line), &[("detail", &detail)])
+        })
+        .collect();
+    sort(&mut findings);
+    findings
+}
+
+pub fn sort(findings: &mut [Finding]) {
+    findings.sort_by(|a, b| (a.line, &a.path).cmp(&(b.line, &b.path)));
+}
+
+pub fn validate(
+    raw: &RawConfig,
+    text: &str,
+    data_folders: &[PathBuf],
+) -> Result<Checked, Vec<Finding>> {
+    let mut check = Check {
+        index: LineIndex::new(text),
+        data_folders,
+        lines: Lines::new(),
+        copies: Vec::new(),
+        findings: Vec::new(),
+        errors: 0,
+    };
+    let config = check.config(raw);
+    check.references(&config);
+    check.folders(&config);
+
+    sort(&mut check.findings);
+    if check.errors > 0 {
+        check
+            .findings
+            .retain(|finding| finding.code.severity() == Severity::Error);
+        return Err(check.findings);
+    }
+    Ok(Checked {
+        config,
+        warnings: check.findings,
+        lines: check.lines,
+    })
+}
+
+/// Start of each line, to turn a byte offset into a line number.
+struct LineIndex(Vec<usize>);
+
+impl LineIndex {
+    fn new(text: &str) -> Self {
+        let breaks = text.bytes().enumerate().filter(|(_, byte)| *byte == b'\n');
+        Self(
+            std::iter::once(0)
+                .chain(breaks.map(|(at, _)| at + 1))
+                .collect(),
+        )
+    }
+
+    /// 1-based line.
+    fn line(&self, offset: usize) -> usize {
+        self.0.partition_point(|start| *start <= offset)
+    }
+
+    /// 1-based line and column, the latter in characters.
+    fn position(&self, text: &str, offset: usize) -> (usize, usize) {
+        let line = self.line(offset);
+        let before = text.get(self.0[line - 1]..offset).unwrap_or_default();
+        (line, before.chars().count() + 1)
+    }
+}
+
+/// One table of the file with its place in the configuration.
+struct Table<'t, 'i> {
+    values: &'t DeTable<'i>,
+    /// `input[0]`, or nothing for the top level.
+    path: String,
+    line: usize,
+}
+
+impl Table<'_, '_> {
+    fn key_path(&self, key: &str) -> String {
+        if self.path.is_empty() {
+            key.to_owned()
+        } else {
+            format!("{}.{key}", self.path)
+        }
+    }
+}
+
+/// Reads the raw tables into a `Config` and collects the findings.
+///
+/// An unusable value is reported once and read as an empty text, which the rules
+/// between objects skip; the resulting `Config` is dropped because of the error.
+struct Check<'d> {
+    index: LineIndex,
+    data_folders: &'d [PathBuf],
+    lines: Lines,
+    /// Path and destination id of every copy action.
+    copies: Vec<(String, String)>,
+    findings: Vec<Finding>,
+    errors: usize,
+}
+
+impl Check<'_> {
+    fn report(&mut self, code: Code, path: &str, line: usize, args: &[(&'static str, &str)]) {
+        if code.severity() == Severity::Error {
+            self.errors += 1;
+            if self.errors > MOST_ERRORS {
+                return;
+            }
+        }
+        self.findings
+            .push(Finding::new(code, path, Some(line), args));
+    }
+
+    /// Reports on a key that was read, at its line.
+    fn report_key(&mut self, code: Code, path: &str, args: &[(&'static str, &str)]) {
+        let line = self.lines.get(path).copied().unwrap_or(1);
+        self.report(code, path, line, args);
+    }
+
+    // ---- objects ----
+
+    fn config(&mut self, raw: &RawConfig) -> Config {
+        let top = Table {
+            values: raw,
+            path: String::new(),
+            line: 1,
+        };
+        self.known_keys(
+            &top,
+            &[
+                "schema",
+                "store",
+                "snapshot",
+                "destination",
+                "queue",
+                "input",
+                "entry",
+            ],
+        );
+        self.schema(&top);
+        Config {
+            store: self.store(&top),
+            snapshot: self.snapshot(&top),
+            destinations: self.objects(&top, "destination", Self::destination),
+            queues: self.objects(&top, "queue", Self::queue),
+            inputs: self.objects(&top, "input", Self::input),
+            entries: self.objects(&top, "entry", Self::entry),
+        }
+    }
+
+    fn schema(&mut self, top: &Table) {
+        let Some(value) = self.value(top, "schema") else {
+            self.report(Code::SchemaMissing, "schema", 1, &[]);
+            return;
+        };
+        let DeValue::Integer(integer) = value.get_ref() else {
+            self.wrong_type("schema", "schema", "integer");
+            return;
+        };
+        if parse_integer(integer) != Some(SCHEMA) {
+            let args = [
+                ("found", integer.as_str()),
+                ("supported", &SCHEMA.to_string()),
+            ];
+            self.report_key(Code::SchemaUnsupported, "schema", &args);
+        }
+    }
+
+    fn store(&mut self, top: &Table) -> StoreSettings {
+        let empty = DeTable::new();
+        let table = self.section(top, "store", &empty);
+        self.known_keys(&table, &["min_free_mb"]);
+        StoreSettings {
+            min_free_mb: self.integer(&table, "min_free_mb", 1024, 100, 1_048_576),
+        }
+    }
+
+    fn snapshot(&mut self, top: &Table) -> SnapshotSettings {
+        let empty = DeTable::new();
+        let table = self.section(top, "snapshot", &empty);
+        self.known_keys(&table, &["enabled", "at"]);
+        let enabled = self.boolean(&table, "enabled", true);
+        let at = match self.string(&table, "at") {
+            None => "02:30".to_owned(),
+            Some(at) => {
+                if !is_time_of_day(&at) {
+                    self.report_key(Code::TimeInvalid, &table.key_path("at"), &[("key", "at")]);
+                }
+                at
+            }
+        };
+        SnapshotSettings { enabled, at }
+    }
+
+    fn destination(&mut self, table: &Table) -> Destination {
+        self.known_keys(
+            table,
+            &[
+                "id",
+                "label",
+                "path",
+                "consumer",
+                "allow_delete",
+                "on_name_taken",
+                "marker",
+                "marker_in_parent",
+                "staging",
+                "watches_subfolders",
+                "file_mode",
+                "file_group",
+                "copy_timeout",
+            ],
+        );
+        let destination = Destination {
+            id: self.id(table),
+            label: self.line_of_text(table, "label", LONGEST_LABEL),
+            path: self.required(table, "path", Self::folder),
+            consumer: self.choice(table, "consumer", &Consumer::ALL, Consumer::Unknown),
+            allow_delete: self.boolean(table, "allow_delete", false),
+            on_name_taken: self.choice(
+                table,
+                "on_name_taken",
+                &OnNameTaken::ALL,
+                OnNameTaken::Suffix,
+            ),
+            marker: self.marker(table),
+            marker_in_parent: self.boolean(table, "marker_in_parent", false),
+            staging: self.folder(table, "staging"),
+            watches_subfolders: self.boolean(table, "watches_subfolders", false),
+            file_mode: self.file_mode(table),
+            file_group: self
+                .value(table, "file_group")
+                .is_some()
+                .then(|| self.integer(table, "file_group", 0, 0, 4_294_967_294)),
+            copy_timeout: self.integer(table, "copy_timeout", 300, 10, 3600),
+        };
+        if destination.allow_delete && destination.consumer != Consumer::Takes {
+            let path = table.key_path("allow_delete");
+            self.report_key(Code::AllowDeleteNotTakes, &path, &[]);
+        }
+        destination
+    }
+
+    fn queue(&mut self, table: &Table) -> Queue {
+        self.known_keys(table, &["id", "label"]);
+        Queue {
+            id: self.id(table),
+            label: self.required(table, "label", |check, table, key| {
+                check.line_of_text(table, key, LONGEST_LABEL)
+            }),
+        }
+    }
+
+    fn input(&mut self, table: &Table) -> Input {
+        self.known_keys(
+            table,
+            &[
+                "id",
+                "label",
+                "path",
+                "queue",
+                "scan_interval",
+                "quiet_period",
+                "check_complete",
+                "reappear_days",
+                "ignore",
+            ],
+        );
+        Input {
+            id: self.id(table),
+            label: self.line_of_text(table, "label", LONGEST_LABEL),
+            path: self.required(table, "path", Self::folder),
+            queue: self.required(table, "queue", Self::filled_string),
+            scan_interval: self.integer(table, "scan_interval", 10, 2, 3600),
+            quiet_period: self.integer(table, "quiet_period", 60, 5, 86_400),
+            check_complete: self.boolean(table, "check_complete", true),
+            reappear_days: self.integer(table, "reappear_days", 7, 0, 90),
+            ignore: self.ignore(table),
+        }
+    }
+
+    fn entry(&mut self, table: &Table) -> Entry {
+        self.known_keys(table, &["id", "queue", "label", "description", "route"]);
+        Entry {
+            id: self.id(table),
+            queue: self.required(table, "queue", Self::filled_string),
+            label: self.required(table, "label", |check, table, key| {
+                check.line_of_text(table, key, LONGEST_LABEL)
+            }),
+            description: self.required(table, "description", |check, table, key| {
+                check.line_of_text(table, key, LONGEST_DESCRIPTION)
+            }),
+            route: self.required(table, "route", Self::route),
+        }
+    }
+
+    // ---- values ----
+
+    /// The value of a key, after noting its line.
+    fn value<'t, 'i>(
+        &mut self,
+        table: &Table<'t, 'i>,
+        key: &str,
+    ) -> Option<&'t Spanned<DeValue<'i>>> {
+        let (name, value) = table.values.get_key_value(key)?;
+        let line = self.index.line(name.span().start);
+        self.lines.insert(table.key_path(key), line);
+        Some(value)
+    }
+
+    fn known_keys(&mut self, table: &Table, known: &[&str]) {
+        for name in table.values.keys() {
+            let key = name.get_ref().as_ref();
+            if !known.contains(&key) {
+                let line = self.index.line(name.span().start);
+                let path = table.key_path(key);
+                self.report(Code::KeyUnknown, &path, line, &[("key", key)]);
+            }
+        }
+    }
+
+    fn wrong_type(&mut self, path: &str, key: &str, expected: &str) {
+        self.report_key(
+            Code::ValueType,
+            path,
+            &[("key", key), ("expected", expected)],
+        );
+    }
+
+    /// A `[name]` table; an absent one has every default.
+    fn section<'t, 'i>(
+        &mut self,
+        top: &Table<'t, 'i>,
+        name: &str,
+        empty: &'t DeTable<'i>,
+    ) -> Table<'t, 'i> {
+        let values = match self.value(top, name).map(Spanned::get_ref) {
+            None => empty,
+            Some(DeValue::Table(values)) => values,
+            Some(_) => {
+                self.wrong_type(name, name, "table");
+                empty
+            }
+        };
+        Table {
+            values,
+            path: name.to_owned(),
+            line: self.lines.get(name).copied().unwrap_or(1),
+        }
+    }
+
+    /// The `[[name]]` tables, in their order.
+    fn objects<T>(
+        &mut self,
+        top: &Table,
+        name: &str,
+        read: impl Fn(&mut Self, &Table) -> T,
+    ) -> Vec<T> {
+        let items = match self.value(top, name).map(Spanned::get_ref) {
+            None => return Vec::new(),
+            Some(DeValue::Array(items)) => items,
+            Some(_) => {
+                self.wrong_type(name, name, "tables");
+                return Vec::new();
+            }
+        };
+        let mut objects = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            let path = format!("{name}[{index}]");
+            let line = self.index.line(item.span().start);
+            if let DeValue::Table(values) = item.get_ref() {
+                objects.push(read(self, &Table { values, path, line }));
+            } else {
+                self.lines.insert(path.clone(), line);
+                self.wrong_type(&path, name, "table");
+                // An empty object keeps the place of this one, so that the paths
+                // of the next ones stay right; its own findings mean nothing.
+                let (findings, errors) = (self.findings.len(), self.errors);
+                let values = &DeTable::new();
+                objects.push(read(self, &Table { values, path, line }));
+                self.findings.truncate(findings);
+                self.errors = errors;
+            }
+        }
+        objects
+    }
+
+    /// Reports an absent key, and reads it as empty.
+    fn required<T: Default>(
+        &mut self,
+        table: &Table,
+        key: &str,
+        read: impl Fn(&mut Self, &Table, &str) -> Option<T>,
+    ) -> T {
+        if !table.values.contains_key(key) {
+            let path = table.key_path(key);
+            self.report(Code::KeyMissing, &path, table.line, &[("key", key)]);
+        }
+        read(self, table, key).unwrap_or_default()
+    }
+
+    fn string(&mut self, table: &Table, key: &str) -> Option<String> {
+        let value = self.value(table, key)?;
+        if let DeValue::String(text) = value.get_ref() {
+            return Some(text.clone().into_owned());
+        }
+        self.wrong_type(&table.key_path(key), key, "string");
+        None
+    }
+
+    fn boolean(&mut self, table: &Table, key: &str, default: bool) -> bool {
+        match self.value(table, key).map(Spanned::get_ref) {
+            None => default,
+            Some(DeValue::Boolean(value)) => *value,
+            Some(_) => {
+                self.wrong_type(&table.key_path(key), key, "boolean");
+                default
+            }
+        }
+    }
+
+    fn integer(&mut self, table: &Table, key: &str, default: i64, min: i64, max: i64) -> i64 {
+        let Some(value) = self.value(table, key) else {
+            return default;
+        };
+        let path = table.key_path(key);
+        let DeValue::Integer(integer) = value.get_ref() else {
+            self.wrong_type(&path, key, "integer");
+            return default;
+        };
+        match parse_integer(integer) {
+            Some(number) if (min..=max).contains(&number) => number,
+            _ => {
+                let (min, max) = (min.to_string(), max.to_string());
+                let args = [("key", key), ("min", min.as_str()), ("max", max.as_str())];
+                self.report_key(Code::NumberRange, &path, &args);
+                default
+            }
+        }
+    }
+
+    fn choice<T: Copy>(&mut self, table: &Table, key: &str, names: &[(&str, T)], default: T) -> T {
+        let Some(text) = self.string(table, key) else {
+            return default;
+        };
+        if let Some((_, value)) = names.iter().find(|(name, _)| *name == text) {
+            return *value;
+        }
+        let allowed: Vec<&str> = names.iter().map(|(name, _)| *name).collect();
+        let args = [("key", key), ("allowed", &allowed.join(", "))];
+        self.report_key(Code::ValueAllowed, &table.key_path(key), &args);
+        default
+    }
+
+    fn id(&mut self, table: &Table) -> String {
+        self.required(table, "id", |check, table, key| {
+            let id = check.string(table, key)?;
+            if !is_id(&id) {
+                check.report_key(Code::IdInvalid, &table.key_path(key), &[("id", &id)]);
+            }
+            Some(id)
+        })
+    }
+
+    fn filled_string(&mut self, table: &Table, key: &str) -> Option<String> {
+        let text = self.string(table, key)?;
+        if text.is_empty() {
+            self.report_key(Code::TextEmpty, &table.key_path(key), &[("key", key)]);
+            return None;
+        }
+        Some(text)
+    }
+
+    /// A label or a description, without the white space around it.
+    fn line_of_text(&mut self, table: &Table, key: &str, longest: usize) -> Option<String> {
+        let text = self.string(table, key)?.trim().to_owned();
+        let path = table.key_path(key);
+        if text.is_empty() {
+            self.report_key(Code::TextEmpty, &path, &[("key", key)]);
+        }
+        if text.chars().count() > longest {
+            let args = [("key", key), ("max", &longest.to_string())];
+            self.report_key(Code::TextTooLong, &path, &args);
+        }
+        if text.chars().any(breaks_line) {
+            self.report_key(Code::TextMultiline, &path, &[("key", key)]);
+        }
+        Some(text)
+    }
+
+    /// An absolute path, outside the data folder.
+    fn folder(&mut self, table: &Table, key: &str) -> Option<String> {
+        let folder = self.filled_string(table, key)?;
+        let path = table.key_path(key);
+        let code = if !folder.starts_with('/') {
+            Code::PathNotAbsolute
+        } else if folder[1..].split('/').any(is_special_component) {
+            Code::PathNotNormal
+        } else if self
+            .data_folders
+            .iter()
+            .filter_map(|data| data.to_str())
+            .any(|data| is_inside(&folder, data))
+        {
+            Code::PathInsideData
+        } else {
+            return Some(folder);
+        };
+        self.report_key(code, &path, &[("path", &folder)]);
+        None
+    }
+
+    fn marker(&mut self, table: &Table) -> Option<String> {
+        let marker = self.string(table, "marker")?;
+        // An absolute, empty or unfinished path has an empty component.
+        if marker.split('/').any(is_special_component) {
+            let args = [("marker", marker.as_str())];
+            self.report_key(Code::MarkerInvalid, &table.key_path("marker"), &args);
+        }
+        Some(marker)
+    }
+
+    fn file_mode(&mut self, table: &Table) -> Option<String> {
+        let mode = self.string(table, "file_mode")?;
+        let valid = matches!(mode.len(), 3 | 4)
+            && mode.bytes().all(|digit| digit.is_ascii_digit())
+            && u32::from_str_radix(&mode, 8).is_ok_and(|bits| bits & 0o600 == 0o600);
+        if !valid {
+            let args = [("value", mode.as_str())];
+            self.report_key(Code::FileModeInvalid, &table.key_path("file_mode"), &args);
+        }
+        Some(mode)
+    }
+
+    fn ignore(&mut self, table: &Table) -> Vec<String> {
+        let path = table.key_path("ignore");
+        let items = match self.value(table, "ignore").map(Spanned::get_ref) {
+            None => return Vec::new(),
+            Some(DeValue::Array(items)) => items,
+            Some(_) => {
+                self.wrong_type(&path, "ignore", "strings");
+                return Vec::new();
+            }
+        };
+        let mut patterns = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            let path = format!("{path}[{index}]");
+            let line = self.index.line(item.span().start);
+            let DeValue::String(pattern) = item.get_ref() else {
+                let args = [("key", "ignore"), ("expected", "strings")];
+                self.report(Code::ValueType, &path, line, &args);
+                continue;
+            };
+            if pattern.is_empty() {
+                self.report(Code::TextEmpty, &path, line, &[("key", "ignore")]);
+            } else if pattern.chars().count() > LONGEST_PATTERN {
+                let args = [("key", "ignore"), ("max", &LONGEST_PATTERN.to_string())];
+                self.report(Code::TextTooLong, &path, line, &args);
+            } else if let Err(error) = Glob::new(pattern) {
+                let detail = error.kind().to_string();
+                let args = [("pattern", pattern.as_ref()), ("detail", &detail)];
+                self.report(Code::GlobInvalid, &path, line, &args);
+            }
+            patterns.push(pattern.clone().into_owned());
+        }
+        patterns
+    }
+
+    fn route(&mut self, table: &Table, key: &str) -> Option<Vec<Action>> {
+        let path = table.key_path(key);
+        let DeValue::Array(items) = self.value(table, key)?.get_ref() else {
+            self.wrong_type(&path, key, "tables");
+            return None;
+        };
+        let mut actions = Vec::new();
+        let mut copies = 0;
+        let mut releases = 0;
+        let mut copied = HashSet::new();
+        for (index, item) in items.iter().enumerate() {
+            let step = format!("{path}[{index}]");
+            let line = self.index.line(item.span().start);
+            let DeValue::Table(values) = item.get_ref() else {
+                self.report(Code::RouteAction, &step, line, &[]);
+                continue;
+            };
+            let action = Table {
+                values,
+                path: step,
+                line,
+            };
+            self.known_keys(&action, &["copy", "release"]);
+            let has_copy = values.contains_key("copy");
+            let has_release = values.contains_key("release");
+            if has_copy == has_release {
+                self.report(Code::RouteAction, &action.path, line, &[]);
+            }
+            if has_copy {
+                copies += 1;
+                let id = self.filled_string(&action, "copy").unwrap_or_default();
+                let path = action.key_path("copy");
+                if !id.is_empty() && !copied.insert(id.clone()) {
+                    self.report_key(Code::RouteCopyRepeated, &path, &[("id", &id)]);
+                }
+                self.copies.push((path, id.clone()));
+                actions.push(Action::Copy(id));
+            }
+            if has_release {
+                releases += 1;
+                let path = action.key_path("release");
+                if !self.boolean(&action, "release", true) {
+                    self.report_key(Code::ReleaseValue, &path, &[]);
+                }
+                if releases > 1 || index + 1 != items.len() {
+                    self.report_key(Code::RouteReleasePosition, &path, &[]);
+                }
+                actions.push(Action::Release);
+            }
+        }
+        if copies == 0 {
+            self.report_key(Code::RouteNoCopy, &path, &[]);
+        }
+        if releases == 0 {
+            self.report_key(Code::RouteReleaseMissing, &path, &[]);
+        }
+        Some(actions)
+    }
+
+    // ---- rules between objects ----
+
+    fn references(&mut self, config: &Config) {
+        self.unique_ids("destination", config.destinations.iter().map(|d| &d.id));
+        self.unique_ids("queue", config.queues.iter().map(|queue| &queue.id));
+        self.unique_ids("input", config.inputs.iter().map(|input| &input.id));
+        self.unique_ids("entry", config.entries.iter().map(|entry| &entry.id));
+
+        let queues: HashSet<&str> = config.queues.iter().map(|q| q.id.as_str()).collect();
+        let destinations: HashSet<&str> =
+            config.destinations.iter().map(|d| d.id.as_str()).collect();
+
+        for (index, input) in config.inputs.iter().enumerate() {
+            self.queue_exists(&format!("input[{index}].queue"), &input.queue, &queues);
+        }
+        let mut labels = HashSet::new();
+        for (index, entry) in config.entries.iter().enumerate() {
+            self.queue_exists(&format!("entry[{index}].queue"), &entry.queue, &queues);
+            if !entry.label.is_empty()
+                && !entry.queue.is_empty()
+                && !labels.insert((&entry.queue, &entry.label))
+            {
+                let args = [
+                    ("queue", entry.queue.as_str()),
+                    ("label", entry.label.as_str()),
+                ];
+                self.report_key(
+                    Code::LabelDuplicate,
+                    &format!("entry[{index}].label"),
+                    &args,
+                );
+            }
+        }
+        for (path, id) in std::mem::take(&mut self.copies) {
+            if !id.is_empty() && !destinations.contains(id.as_str()) {
+                self.report_key(Code::RefDestination, &path, &[("id", &id)]);
+            }
+        }
+    }
+
+    fn unique_ids<'c>(&mut self, kind: &str, ids: impl Iterator<Item = &'c String>) {
+        let mut seen = HashSet::new();
+        for (index, id) in ids.enumerate() {
+            if !id.is_empty() && !seen.insert(id) {
+                let path = format!("{kind}[{index}].id");
+                self.report_key(Code::IdDuplicate, &path, &[("kind", kind), ("id", id)]);
+            }
+        }
+    }
+
+    fn queue_exists(&mut self, path: &str, id: &str, queues: &HashSet<&str>) {
+        if !id.is_empty() && !queues.contains(id) {
+            self.report_key(Code::RefQueue, path, &[("id", id)]);
+        }
+    }
+
+    fn folders(&mut self, config: &Config) {
+        let inputs: Vec<(&str, &str)> = config
+            .inputs
+            .iter()
+            .map(|input| (input.id.as_str(), input.path.as_str()))
+            .collect();
+        let destinations: Vec<(&str, &str)> = config
+            .destinations
+            .iter()
+            .map(|destination| (destination.id.as_str(), destination.path.as_str()))
+            .collect();
+        self.unique_folders("destination", &destinations);
+        self.unique_folders("input", &inputs);
+        self.separate_inputs(&inputs);
+
+        for (index, destination) in config.destinations.iter().enumerate() {
+            let path = format!("destination[{index}].path");
+            self.no_loop(&path, &destination.path, &inputs);
+            let Some(staging) = &destination.staging else {
+                continue;
+            };
+            let path = format!("destination[{index}].staging");
+            self.no_loop(&path, staging, &inputs);
+            if !destination.path.is_empty() && is_inside(staging, &destination.path) {
+                if destination.watches_subfolders {
+                    let args = [("path", staging.as_str())];
+                    self.report_key(Code::StagingInsideWatchedDestination, &path, &args);
+                } else {
+                    self.report_key(Code::StagingInsideDestination, &path, &[]);
+                }
+            }
+        }
+    }
+
+    fn unique_folders(&mut self, kind: &str, objects: &[(&str, &str)]) {
+        let mut first: HashMap<&str, &str> = HashMap::new();
+        for (index, (id, path)) in objects.iter().enumerate() {
+            if path.is_empty() {
+                continue;
+            }
+            if let Some(other) = first.get(path) {
+                let args = [("path", *path), ("kind", kind), ("other", *other)];
+                self.report_key(Code::PathDuplicate, &format!("{kind}[{index}].path"), &args);
+            } else {
+                first.insert(path, id);
+            }
+        }
+    }
+
+    /// Reports the inner input of each pair, or the later one when both are equal.
+    fn separate_inputs(&mut self, inputs: &[(&str, &str)]) {
+        for (index, (_, path)) in inputs.iter().enumerate() {
+            if self.errors > MOST_ERRORS {
+                return;
+            }
+            for (other_index, (other, outer)) in inputs.iter().enumerate() {
+                let overlaps = !path.is_empty()
+                    && !outer.is_empty()
+                    && index != other_index
+                    && is_inside(path, outer)
+                    && (path != outer || index > other_index);
+                if overlaps {
+                    let args = [("path", *path), ("other", *other)];
+                    self.report_key(
+                        Code::PathInputOverlap,
+                        &format!("input[{index}].path"),
+                        &args,
+                    );
+                }
+            }
+        }
+    }
+
+    /// No copy may land where an input finds it, nor hold an input.
+    fn no_loop(&mut self, key_path: &str, path: &str, inputs: &[(&str, &str)]) {
+        if self.errors > MOST_ERRORS {
+            return;
+        }
+        for (input, folder) in inputs {
+            if !path.is_empty()
+                && !folder.is_empty()
+                && (is_inside(path, folder) || is_inside(folder, path))
+            {
+                let args = [("path", path), ("input", *input)];
+                self.report_key(Code::PathLoop, key_path, &args);
+            }
+        }
+    }
+}
+
+fn parse_integer(integer: &de::DeInteger) -> Option<i64> {
+    i64::from_str_radix(integer.as_str(), integer.radix()).ok()
+}
+
+fn is_special_component(component: &str) -> bool {
+    matches!(component, "" | "." | "..")
+}
+
+fn is_id(id: &str) -> bool {
+    id.len() <= LONGEST_ID
+        && id.split('-').all(|word| {
+            !word.is_empty()
+                && word
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        })
+}
+
+fn is_time_of_day(text: &str) -> bool {
+    let two_digits = |part: &str, limit: u8| {
+        part.len() == 2
+            && part.bytes().all(|byte| byte.is_ascii_digit())
+            && part.parse::<u8>().is_ok_and(|number| number < limit)
+    };
+    text.split_once(':')
+        .is_some_and(|(hours, minutes)| two_digits(hours, 24) && two_digits(minutes, 60))
+}
+
+fn breaks_line(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
+}

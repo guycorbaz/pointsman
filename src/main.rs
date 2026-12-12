@@ -1,4 +1,8 @@
+mod auth;
+mod cli;
+mod config;
 mod i18n;
+mod store;
 mod web;
 
 use std::env;
@@ -6,16 +10,22 @@ use std::ffi::OsString;
 use std::future::IntoFuture;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 
+use store::Store;
+
 const PORT_VARIABLE: &str = "POINTSMAN_PORT";
 const DEFAULT_PORT: u16 = 8080;
+const DATA_VARIABLE: &str = "POINTSMAN_DATA";
+const DEFAULT_DATA: &str = "/data";
 const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(3);
 /// How long open connections may delay a stop; `docker stop` kills after 10 s.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
@@ -32,19 +42,45 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), String> {
     let arguments: Vec<OsString> = env::args_os().skip(1).collect();
-    let healthcheck_only = match arguments.as_slice() {
-        [] => false,
-        [command] if command == "healthcheck" => true,
-        _ => return Err("usage: pointsman [healthcheck]".to_owned()),
-    };
-
-    let port = parse_port(env::var_os(PORT_VARIABLE))?;
-    if healthcheck_only {
-        healthcheck(port, HEALTHCHECK_TIMEOUT)
-            .map_err(|error| format!("healthcheck on port {port} failed: {error}"))
-    } else {
-        serve(port).map_err(|error| format!("cannot serve on port {port}: {error}"))
+    let arguments: Vec<&str> = arguments
+        .iter()
+        .map(|argument| argument.to_str().unwrap_or_default())
+        .collect();
+    match arguments.as_slice() {
+        [] => {
+            let port = parse_port(env::var_os(PORT_VARIABLE))?;
+            tracing_subscriber::fmt().with_ansi(false).init();
+            let store = open_store(&data_folder(env::var_os(DATA_VARIABLE)))?;
+            // Read now, so that an unreadable revision stops the start, not each page.
+            store.active().map_err(|error| error.to_string())?;
+            serve(port, Arc::new(store))
+                .map_err(|error| format!("cannot serve on port {port}: {error}"))
+        }
+        ["healthcheck"] => {
+            let port = parse_port(env::var_os(PORT_VARIABLE))?;
+            healthcheck(port, HEALTHCHECK_TIMEOUT)
+                .map_err(|error| format!("healthcheck on port {port} failed: {error}"))
+        }
+        ["config", "import", "-"] => {
+            let store = open_store(&data_folder(env::var_os(DATA_VARIABLE)))?;
+            cli::import(&store, io::stdin().lock())
+        }
+        _ => Err("usage: pointsman [healthcheck | config import -]".to_owned()),
     }
+}
+
+/// An empty variable is kept, and names no folder.
+fn data_folder(value: Option<OsString>) -> PathBuf {
+    value.map_or_else(|| DEFAULT_DATA.into(), PathBuf::from)
+}
+
+fn open_store(folder: &Path) -> Result<Store, String> {
+    Store::open(folder).map_err(|error| match error {
+        store::Error::NoFolder | store::Error::Folder(_) => {
+            format!("{DATA_VARIABLE} must name an existing, writable folder: {error}")
+        }
+        _ => error.to_string(),
+    })
 }
 
 /// An unset variable means the default port; a set but unusable one is an error.
@@ -60,15 +96,16 @@ fn parse_port(value: Option<OsString>) -> Result<u16, String> {
 }
 
 #[tokio::main]
-async fn serve(port: u16) -> io::Result<()> {
+async fn serve(port: u16, store: Arc<Store>) -> io::Result<()> {
     // As PID 1 in the container, the process gets no default signal action.
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
 
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?;
+    tracing::info!(port, version = env!("CARGO_PKG_VERSION"), "listening");
     let (stop, stopped) = oneshot::channel::<()>();
     let mut server = pin!(
-        axum::serve(listener, web::router())
+        axum::serve(listener, web::router(store))
             .with_graceful_shutdown(async {
                 let _ = stopped.await;
             })

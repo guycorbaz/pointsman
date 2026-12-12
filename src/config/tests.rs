@@ -1,0 +1,631 @@
+use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
+
+use super::*;
+use crate::i18n::Language;
+
+const DATA: &str = "/data";
+
+fn parse(text: &str) -> Result<Checked, Vec<Finding>> {
+    parse_toml(text, &[PathBuf::from(DATA)])
+}
+
+/// A configuration without finding. Line numbers matter to the cases below.
+const VALID: &str = r#"schema = 1
+[[destination]]
+id = "archive"
+path = "/nas/archive"
+[[queue]]
+id = "inbox"
+label = "Inbox"
+[[input]]
+id = "scans"
+path = "/nas/scans"
+queue = "inbox"
+[[entry]]
+id = "file-it"
+queue = "inbox"
+label = "File it"
+description = "Copies to the archive"
+route = [
+  { copy = "archive" },
+  { release = true },
+]
+"#;
+
+/// `VALID` with one line replaced, or added when `line` is after the last one.
+fn with_line(line: usize, replacement: &str) -> String {
+    let mut lines: Vec<&str> = VALID.lines().collect();
+    if line > lines.len() {
+        lines.push(replacement);
+    } else {
+        lines[line - 1] = replacement;
+    }
+    lines.join("\n")
+}
+
+fn summary(findings: &[Finding]) -> Vec<(&'static str, usize, &str)> {
+    findings
+        .iter()
+        .map(|finding| {
+            let line = finding.line.unwrap();
+            (finding.code.as_str(), line, finding.path.as_str())
+        })
+        .collect()
+}
+
+/// One rule broken: the line replaced in `VALID`, and the findings it gives.
+struct Case(
+    usize,
+    String,
+    &'static [(&'static str, usize, &'static str)],
+);
+
+fn error_cases() -> Vec<Case> {
+    let case = |line, text: &str, findings| Case(line, text.to_owned(), findings);
+    vec![
+        case(1, "", &[("schema.missing", 1, "schema")]),
+        case(1, "schema = 99", &[("schema.unsupported", 1, "schema")]),
+        case(1, "schema = \"1\"", &[("value.type", 1, "schema")]),
+        case(1, "schema = 1\ntypo = 2", &[("key.unknown", 2, "typo")]),
+        case(
+            11,
+            "queue = \"inbox\"\nscan_intervall = 5",
+            &[("key.unknown", 12, "input[0].scan_intervall")],
+        ),
+        case(4, "", &[("key.missing", 2, "destination[0].path")]),
+        case(7, "", &[("key.missing", 5, "queue[0].label")]),
+        case(16, "", &[("key.missing", 12, "entry[0].description")]),
+        case(1, "schema = 1\nstore = 5", &[("value.type", 2, "store")]),
+        case(
+            1,
+            "schema = 1\nsnapshot = { enabled = \"yes\" }",
+            &[("value.type", 2, "snapshot.enabled")],
+        ),
+        case(
+            4,
+            "path = \"/nas/archive\"\nconsumer = \"eats\"",
+            &[("value.allowed", 5, "destination[0].consumer")],
+        ),
+        case(
+            4,
+            "path = \"/nas/archive\"\non_name_taken = \"overwrite\"",
+            &[("value.allowed", 5, "destination[0].on_name_taken")],
+        ),
+        case(9, "id = \"Scans\"", &[("id.invalid", 9, "input[0].id")]),
+        case(9, "id = \"a--b\"", &[("id.invalid", 9, "input[0].id")]),
+        case(9, "id = \"\"", &[("id.invalid", 9, "input[0].id")]),
+        Case(
+            9,
+            format!("id = \"{}\"", "a".repeat(49)),
+            &[("id.invalid", 9, "input[0].id")],
+        ),
+        case(
+            7,
+            "label = \"Inbox\"\n[[queue]]\nid = \"inbox\"\nlabel = \"Again\"",
+            &[("id.duplicate", 9, "queue[1].id")],
+        ),
+        case(
+            21,
+            "[[entry]]\nid = \"other\"\nqueue = \"inbox\"\nlabel = \" File it \"\ndescription = \"x\"\nroute = [{ copy = \"archive\" }, { release = true }]",
+            &[("label.duplicate", 24, "entry[1].label")],
+        ),
+        case(
+            15,
+            "label = \"  \"",
+            &[("text.empty", 15, "entry[0].label")],
+        ),
+        case(
+            16,
+            "description = \"\"",
+            &[("text.empty", 16, "entry[0].description")],
+        ),
+        Case(
+            15,
+            format!("label = \"{}\"", "é".repeat(81)),
+            &[("text.too_long", 15, "entry[0].label")],
+        ),
+        Case(
+            16,
+            format!("description = \"{}\"", "é".repeat(201)),
+            &[("text.too_long", 16, "entry[0].description")],
+        ),
+        case(
+            16,
+            "description = \"two\\nlines\"",
+            &[("text.multiline", 16, "entry[0].description")],
+        ),
+        case(
+            11,
+            "queue = \"inbox\"\nscan_interval = 1",
+            &[("number.range", 12, "input[0].scan_interval")],
+        ),
+        case(
+            11,
+            "queue = \"inbox\"\nreappear_days = 99999999999999999999",
+            &[("number.range", 12, "input[0].reappear_days")],
+        ),
+        case(
+            1,
+            "schema = 1\nstore.min_free_mb = 99",
+            &[("number.range", 2, "store.min_free_mb")],
+        ),
+        case(
+            1,
+            "schema = 1\nsnapshot.at = \"24:00\"",
+            &[("time.invalid", 2, "snapshot.at")],
+        ),
+        case(
+            4,
+            "path = \"/nas/archive\"\nfile_mode = \"0464\"",
+            &[("file_mode.invalid", 5, "destination[0].file_mode")],
+        ),
+        case(
+            11,
+            "queue = \"missing\"",
+            &[("ref.queue", 11, "input[0].queue")],
+        ),
+        case(
+            14,
+            "queue = \"missing\"",
+            &[("ref.queue", 14, "entry[0].queue")],
+        ),
+        case(
+            18,
+            "  { copy = \"missing\" },",
+            &[("ref.destination", 18, "entry[0].route[0].copy")],
+        ),
+        case(
+            10,
+            "path = \"nas/scans\"",
+            &[("path.not_absolute", 10, "input[0].path")],
+        ),
+        case(
+            4,
+            "path = \"archive\"",
+            &[("path.not_absolute", 4, "destination[0].path")],
+        ),
+        case(
+            10,
+            "path = \"/nas/../scans\"",
+            &[("path.not_normal", 10, "input[0].path")],
+        ),
+        case(
+            10,
+            "path = \"/nas/scans/\"",
+            &[("path.not_normal", 10, "input[0].path")],
+        ),
+        case(
+            10,
+            "path = \"/\"",
+            &[("path.not_normal", 10, "input[0].path")],
+        ),
+        case(
+            10,
+            "path = \"/data\"",
+            &[("path.inside_data", 10, "input[0].path")],
+        ),
+        case(
+            4,
+            "path = \"/data/documents\"",
+            &[("path.inside_data", 4, "destination[0].path")],
+        ),
+        case(
+            4,
+            "path = \"/nas/archive\"\n[[destination]]\nid = \"twin\"\npath = \"/nas/archive\"",
+            &[("path.duplicate", 7, "destination[1].path")],
+        ),
+        // Both rules of AD-24 name two inputs on one folder.
+        case(
+            21,
+            "[[input]]\nid = \"twin\"\npath = \"/nas/scans\"\nqueue = \"inbox\"",
+            &[
+                ("path.duplicate", 23, "input[1].path"),
+                ("path.input_overlap", 23, "input[1].path"),
+            ],
+        ),
+        case(
+            21,
+            "[[input]]\nid = \"inner\"\npath = \"/nas/scans/inner\"\nqueue = \"inbox\"",
+            &[("path.input_overlap", 23, "input[1].path")],
+        ),
+        case(
+            21,
+            "[[input]]\nid = \"outer\"\npath = \"/nas\"\nqueue = \"inbox\"",
+            &[
+                ("path.loop", 4, "destination[0].path"),
+                ("path.input_overlap", 10, "input[0].path"),
+            ],
+        ),
+        case(
+            4,
+            "path = \"/nas/scans\"",
+            &[("path.loop", 4, "destination[0].path")],
+        ),
+        case(
+            4,
+            "path = \"/nas/scans/out\"",
+            &[("path.loop", 4, "destination[0].path")],
+        ),
+        case(
+            4,
+            "path = \"/nas\"",
+            &[("path.loop", 4, "destination[0].path")],
+        ),
+        case(
+            4,
+            "path = \"/nas/archive\"\nstaging = \"/nas/scans/staging\"",
+            &[("path.loop", 5, "destination[0].staging")],
+        ),
+        case(
+            4,
+            "path = \"/nas/archive\"\nstaging = \"/nas/archive/staging\"\nwatches_subfolders = true",
+            &[(
+                "staging.inside_watched_destination",
+                5,
+                "destination[0].staging",
+            )],
+        ),
+        case(
+            4,
+            "path = \"/nas/archive\"\nmarker = \"../marker\"",
+            &[("marker.invalid", 5, "destination[0].marker")],
+        ),
+        case(
+            4,
+            "path = \"/nas/archive\"\nmarker = \"/marker\"",
+            &[("marker.invalid", 5, "destination[0].marker")],
+        ),
+        case(
+            11,
+            "queue = \"inbox\"\nignore = [\"*.tmp\",\n\"[\"]",
+            &[("glob.invalid", 13, "input[0].ignore[1]")],
+        ),
+        case(
+            18,
+            "  { },\n  { copy = \"archive\" },",
+            &[("route.action", 18, "entry[0].route[0]")],
+        ),
+        case(
+            18,
+            "  { copy = \"archive\", release = true },",
+            &[
+                ("route.action", 18, "entry[0].route[0]"),
+                ("route.release_position", 18, "entry[0].route[0].release"),
+                ("route.release_position", 19, "entry[0].route[1].release"),
+            ],
+        ),
+        case(18, "", &[("route.no_copy", 17, "entry[0].route")]),
+        case(
+            18,
+            "  { copy = \"archive\" },\n  { copy = \"archive\" },",
+            &[("route.copy_repeated", 19, "entry[0].route[1].copy")],
+        ),
+        case(19, "", &[("route.release_missing", 17, "entry[0].route")]),
+        case(
+            18,
+            "  { release = true },\n  { copy = \"archive\" },",
+            &[
+                ("route.release_position", 18, "entry[0].route[0].release"),
+                ("route.release_position", 20, "entry[0].route[2].release"),
+            ],
+        ),
+        case(
+            19,
+            "  { release = false },",
+            &[("release.value", 19, "entry[0].route[1].release")],
+        ),
+        // A malformed step or table does not shift the place of the next ones.
+        case(
+            18,
+            "  5,\n  { copy = \"missing\" },",
+            &[
+                ("route.action", 18, "entry[0].route[0]"),
+                ("ref.destination", 19, "entry[0].route[1].copy"),
+            ],
+        ),
+    ]
+}
+
+#[test]
+fn every_broken_rule_is_reported_with_its_line_and_key_path() {
+    assert!(parse(VALID).unwrap().warnings.is_empty());
+    for Case(line, replacement, expected) in error_cases() {
+        let findings = parse(&with_line(line, &replacement)).expect_err(&replacement);
+        assert_eq!(summary(&findings), expected, "{replacement}");
+        for finding in findings {
+            assert_eq!(finding.code.severity(), Severity::Error);
+        }
+    }
+}
+
+#[test]
+fn every_error_of_a_file_is_reported_in_the_order_of_the_lines() {
+    let findings = parse(
+        r#"schema = 1
+[[input]]
+id = "scans"
+path = "/nas/scans"
+queue = "none"
+[[destination]]
+id = "out"
+path = "/nas/scans/out"
+[[destination]]
+id = "out"
+path = "relative"
+allow_delete = true
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(
+        summary(&findings),
+        [
+            ("ref.queue", 5, "input[0].queue"),
+            ("path.loop", 8, "destination[0].path"),
+            ("id.duplicate", 10, "destination[1].id"),
+            ("path.not_absolute", 11, "destination[1].path"),
+        ],
+        "errors only"
+    );
+}
+
+#[test]
+fn a_value_of_the_wrong_type_keeps_the_place_of_the_next_objects() {
+    let findings = parse("schema = 1\nqueue = [\n5,\n{ id = \"A\", label = \"a\" }]").unwrap_err();
+    assert_eq!(
+        summary(&findings),
+        [
+            ("value.type", 3, "queue[0]"),
+            ("id.invalid", 4, "queue[1].id")
+        ]
+    );
+}
+
+#[test]
+fn every_syntax_error_is_located() {
+    let findings = parse("schema = 1\r\n[[queue]]\r\nid = inbox\r\nlabel = \r\n").unwrap_err();
+    let lines: Vec<_> = findings.iter().map(|finding| finding.line).collect();
+    assert_eq!(lines, [Some(3), Some(4)]);
+    assert!(
+        findings
+            .iter()
+            .all(|finding| finding.code == Code::TomlSyntax)
+    );
+    assert!(findings[0].args[0].1.contains("(column 6)"), "{findings:?}");
+}
+
+#[test]
+fn a_text_that_is_not_utf8_is_located() {
+    let finding = decode(b"schema = 1\n# caf\xe9\n").unwrap_err();
+    assert_eq!((finding.code, finding.line), (Code::TomlNotUtf8, Some(2)));
+    assert_eq!(decode("# café".as_bytes()), Ok("# café"));
+}
+
+#[test]
+fn risky_settings_are_warned_about_and_accepted() {
+    for (settings, expected) in [
+        (
+            "staging = \"/nas/archive/staging\"",
+            ("staging.inside_destination", 5, "destination[0].staging"),
+        ),
+        (
+            "staging = \"/nas/archive\"",
+            ("staging.inside_destination", 5, "destination[0].staging"),
+        ),
+        (
+            "allow_delete = true",
+            ("allow_delete.not_takes", 5, "destination[0].allow_delete"),
+        ),
+        (
+            "allow_delete = true\nconsumer = \"keeps\"",
+            ("allow_delete.not_takes", 5, "destination[0].allow_delete"),
+        ),
+    ] {
+        let text = with_line(4, &format!("path = \"/nas/archive\"\n{settings}"));
+        let checked = parse(&text).unwrap();
+        assert_eq!(summary(&checked.warnings), [expected], "{settings}");
+        assert_eq!(checked.warnings[0].code.severity(), Severity::Warning);
+    }
+    let takes = "path = \"/nas/archive\"\nallow_delete = true\nconsumer = \"takes\"";
+    assert!(parse(&with_line(4, takes)).unwrap().warnings.is_empty());
+}
+
+#[test]
+fn limits_are_inclusive_and_similar_names_are_not_nested() {
+    for (line, replacement) in [
+        (4, "path = \"/nas/scans-done\"".to_owned()),
+        (4, "path = \"/database\"".to_owned()),
+        (15, format!("label = \"{}\"", "é".repeat(80))),
+        (16, format!("description = \"{}\"", "é".repeat(200))),
+        (9, format!("id = \"{}\"", "a".repeat(48))),
+        (
+            11,
+            "queue = \"inbox\"\nscan_interval = 2\nquiet_period = 86_400".to_owned(),
+        ),
+        (
+            4,
+            "path = \"/nas/archive\"\nfile_mode = \"600\"\nfile_group = 4294967294".to_owned(),
+        ),
+    ] {
+        let result = parse(&with_line(line, &replacement));
+        assert!(result.is_ok(), "{replacement}: {result:?}");
+    }
+}
+
+#[test]
+fn the_number_of_errors_is_bounded_and_warnings_never_hide_one() {
+    let mut text = String::from("schema = 1\n");
+    for index in 0..1200 {
+        text += &format!(
+            "[[destination]]\nid = \"d{index}\"\npath = \"/nas/{index}\"\nallow_delete = true\n"
+        );
+    }
+    assert_eq!(parse(&text).unwrap().warnings.len(), 1200);
+    assert_eq!(parse(&format!("{text}oops = 1\n")).unwrap_err().len(), 1);
+    let many: String = (0..1200)
+        .map(|index| format!("oops{index} = 1\n"))
+        .collect();
+    assert_eq!(parse(&(text + &many)).unwrap_err().len(), 1000);
+}
+
+#[test]
+fn the_canonical_text_of_the_smallest_configuration_holds_the_defaults() {
+    let config = parse("schema = 1").unwrap().config;
+    assert_eq!(
+        to_canonical_toml(&config),
+        "schema = 1\n\n[store]\nmin_free_mb = 1024\n\n[snapshot]\nenabled = true\nat = \"02:30\"\n"
+    );
+}
+
+#[test]
+fn the_canonical_text_gives_the_same_configuration_again() {
+    let full = r#"schema = 1
+[store]
+min_free_mb = 2048
+[snapshot]
+enabled = false
+at = "23:59"
+[[entry]]
+id = "e"
+queue = "q"
+label = "  Quotes \" and \\ and é 日本  "
+description = 'C:\new'
+route = [{ copy = "d" }, { release = true }]
+[[queue]]
+id = "q"
+label = "Q"
+[[input]]
+id = "i"
+label = "Input"
+path = "/nas/in\u0007\u007f\"put"
+queue = "q"
+scan_interval = 0x20
+quiet_period = 5
+check_complete = false
+reappear_days = 0
+ignore = ["*.tmp", 'a\*', "{x,y}"]
+[[destination]]
+id = "d"
+label = "D"
+path = "/nas/out"
+consumer = "takes"
+allow_delete = true
+on_name_taken = "refuse"
+marker = ".mounted"
+marker_in_parent = true
+staging = "/nas/staging"
+watches_subfolders = true
+file_mode = "0664"
+file_group = 100
+copy_timeout = 3600
+"#;
+    for text in [full, VALID] {
+        let config = parse(text).unwrap().config;
+        let canonical = to_canonical_toml(&config);
+        let again = parse(&canonical).unwrap().config;
+        assert_eq!(again, config, "{canonical}");
+        assert_eq!(to_canonical_toml(&again), canonical);
+        // What a browser sends back for a hidden field.
+        let posted = canonical.replace('\n', "\r\n");
+        assert_eq!(parse(&posted).unwrap().config, config);
+    }
+    assert_eq!(
+        parse(full).unwrap().config.entries[0].label,
+        "Quotes \" and \\ and é 日本"
+    );
+}
+
+#[test]
+fn the_example_imports_without_finding_and_is_in_canonical_form() {
+    let example = include_str!("../../examples/pointsman.toml");
+    let checked = parse(example).unwrap();
+    assert!(checked.warnings.is_empty(), "{:?}", checked.warnings);
+    assert_eq!(to_canonical_toml(&checked.config), example);
+}
+
+#[test]
+fn quoted_text_is_short_and_has_no_control_character() {
+    assert_eq!(quote("a\u{1b}[31m\nb"), "a\u{fffd}[31m\u{fffd}b");
+    assert_eq!(quote(&"é".repeat(200)), "é".repeat(200));
+    assert_eq!(quote(&"é".repeat(201)), format!("{}…", "é".repeat(200)));
+}
+
+// ---- the contract ----
+
+/// Code and English text of each finding of `contract.yaml`.
+fn contract_messages() -> Vec<(String, String)> {
+    let contract = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml",
+    );
+    let contract = fs::read_to_string(contract).unwrap();
+    let (_, validation) = contract.split_once("\nvalidation:\n").unwrap();
+    let (_, messages) = validation.split_once("\n  errors:\n").unwrap();
+    let (messages, _) = messages.split_once("\n  floors_reserved").unwrap();
+    messages
+        .lines()
+        .filter_map(|line| {
+            let (code, rest) = line.trim().split_once(':')?;
+            let (text, _) = rest.trim().strip_prefix('"')?.split_once('"')?;
+            Some((code.to_owned(), text.to_owned()))
+        })
+        // Built with the first objects that documents can hold (story 2.2).
+        .filter(|(code, _)| code != "state.in_use")
+        .collect()
+}
+
+#[test]
+fn the_codes_and_english_messages_are_those_of_the_contract() {
+    let contract = contract_messages();
+    let expected: HashSet<&str> = contract.iter().map(|(code, _)| code.as_str()).collect();
+    let codes: HashSet<&str> = Code::ALL.iter().map(|code| code.as_str()).collect();
+    assert_eq!(codes, expected);
+
+    for (code, text) in &contract {
+        // Each argument stands for itself: `{path}` gives `{path}`.
+        let names: Vec<&str> = text
+            .split('{')
+            .skip(1)
+            .filter_map(|part| part.split('}').next())
+            .collect();
+        let args: Vec<(&'static str, String)> = names
+            .iter()
+            .map(|name| (&*name.to_string().leak(), format!("{{{name}}}")))
+            .collect();
+        let code = Code::ALL
+            .iter()
+            .find(|known| known.as_str() == code)
+            .unwrap();
+        let key = Finding::new(*code, "", None, &[]).message_key();
+        assert_eq!(&Language::English.text_with(&key, args.clone()), text);
+        let french = Language::French.text_with(&key, args);
+        assert!(
+            !french.contains("Unknown localization") && !french.contains("{$"),
+            "{french}"
+        );
+        assert_ne!(&french, text);
+    }
+}
+
+/// The arguments a finding really carries fill its message in both languages.
+#[test]
+fn every_reported_error_has_a_complete_message() {
+    let mut seen = HashSet::new();
+    for Case(line, replacement, _) in error_cases() {
+        for finding in parse(&with_line(line, &replacement)).unwrap_err() {
+            for language in [Language::English, Language::French] {
+                let args = finding.args.iter().map(|(name, arg)| (*name, arg.as_str()));
+                let text = language.text_with(&finding.message_key(), args);
+                assert!(!text.contains("{$"), "{text}");
+            }
+            seen.insert(finding.code.as_str());
+        }
+    }
+    // Covered by their own tests: no line of `VALID` can give them.
+    seen.extend(["toml.syntax", "toml.not_utf8", "revision.stale"]);
+    let missing: Vec<_> = Code::ALL
+        .iter()
+        .filter(|code| code.severity() == Severity::Error && !seen.contains(code.as_str()))
+        .collect();
+    assert!(missing.is_empty(), "no case for {missing:?}");
+}

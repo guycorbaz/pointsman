@@ -4,6 +4,8 @@ services:
     image: gcorbaz/pointsman:${POINTSMAN_VERSION:?set it in .env}
     restart: unless-stopped
     user: "${POINTSMAN_UID:?set it in .env}:${POINTSMAN_GID:?set it in .env}"
+    environment:
+      TZ: ${TZ:-UTC}
     ports:
       - "${POINTSMAN_HOST_PORT:-8080}:8080"
     # `create_host_path: false`: a missing folder stops the start, instead of becoming an

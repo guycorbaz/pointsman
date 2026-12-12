@@ -1,14 +1,61 @@
 //! Runs the built binary: what only a real process can show.
 
+use std::fs;
+use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+const DATA: &str = "POINTSMAN_DATA";
+
+/// Without data folder: a test that needs one gives its own.
 fn pointsman(port: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_pointsman"));
-    command.env("POINTSMAN_PORT", port);
+    command.env("POINTSMAN_PORT", port).env(DATA, "");
     command
+}
+
+struct Outcome {
+    success: bool,
+    stdout: String,
+    stderr: String,
+}
+
+/// Runs `pointsman config import -` on `file`.
+fn import(data: &Path, file: &[u8]) -> Outcome {
+    let mut command = pointsman("8080")
+        .env(DATA, data)
+        .args(["config", "import", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = command.stdin.take().unwrap();
+    // A refused file may be left partly unread.
+    let _ = stdin.write_all(file);
+    drop(stdin);
+    let output = command.wait_with_output().unwrap();
+    Outcome {
+        success: output.status.success(),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+fn page(port: u16, uri: &str) -> String {
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+    write!(
+        stream,
+        "GET {uri} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    answer
 }
 
 #[test]
@@ -27,7 +74,12 @@ fn serves_on_the_port_until_sigterm() {
     let port = free.local_addr().unwrap().port();
     drop(free);
 
-    let mut server = pointsman(&port.to_string()).spawn().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let mut server = pointsman(&port.to_string())
+        .env(DATA, data.path())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
     let healthy = wait_until(|| {
         pointsman(&port.to_string())
             .arg("healthcheck")
@@ -36,6 +88,11 @@ fn serves_on_the_port_until_sigterm() {
             .unwrap()
             .success()
     });
+
+    // The running server shows what the command imports.
+    let empty = healthy.then(|| page(port, "/"));
+    let imported = import(data.path(), b"schema = 1");
+    let configured = healthy.then(|| page(port, "/config"));
 
     // A browser keeps unused connections open; they must not block the stop.
     let idle = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
@@ -49,6 +106,105 @@ fn serves_on_the_port_until_sigterm() {
     assert!(idle.is_ok() && signalled.unwrap().success());
     assert!(stopped, "still running after SIGTERM");
     assert!(server.wait().unwrap().success());
+
+    assert!(empty.unwrap().starts_with("HTTP/1.1 303 "));
+    assert!(imported.success, "{}", imported.stderr);
+    let configured = configured.unwrap();
+    assert!(configured.contains("Active revision 1"), "{configured}");
+    assert!(configured.contains("by cli"), "{configured}");
+
+    let mut log = String::new();
+    server.stdout.unwrap().read_to_string(&mut log).unwrap();
+    assert!(log.contains("listening"), "{log}");
+    assert!(!log.contains(data.path().to_str().unwrap()), "{log}");
+}
+
+#[test]
+fn unusable_data_folder_stops_the_start_and_names_the_variable() {
+    let parent = tempfile::tempdir().unwrap();
+    let missing = parent.path().join("missing");
+    let file = parent.path().join("file");
+    fs::write(&file, "").unwrap();
+    let read_only = parent.path().join("read-only");
+    fs::create_dir(&read_only).unwrap();
+    fs::set_permissions(&read_only, fs::Permissions::from_mode(0o555)).unwrap();
+
+    for folder in [missing.as_path(), &file, &read_only, Path::new("")] {
+        let output = pointsman("8080").env(DATA, folder).output().unwrap();
+        let message = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success(), "{folder:?}");
+        assert!(message.contains(DATA), "{folder:?}: {message}");
+    }
+    assert!(!missing.exists());
+}
+
+#[test]
+fn newer_database_stops_the_start_and_names_the_versions() {
+    let data = tempfile::tempdir().unwrap();
+    assert!(import(data.path(), b"schema = 1").success);
+    rusqlite::Connection::open(data.path().join("pointsman.db"))
+        .unwrap()
+        .pragma_update(None, "user_version", 99)
+        .unwrap();
+    let output = pointsman("8080").env(DATA, data.path()).output().unwrap();
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success());
+    assert!(message.contains("version 99"), "{message}");
+}
+
+#[test]
+fn damaged_database_is_not_blamed_on_the_folder() {
+    let data = tempfile::tempdir().unwrap();
+    std::fs::write(data.path().join("pointsman.db"), [b'x'; 4096]).unwrap();
+    let refused = import(data.path(), b"schema = 1");
+    assert!(!refused.success);
+    assert!(
+        refused.stderr.contains("the database failed"),
+        "{}",
+        refused.stderr
+    );
+    assert!(!refused.stderr.contains(DATA), "{}", refused.stderr);
+}
+
+#[test]
+fn import_command_reports_every_error_and_stores_only_a_valid_file() {
+    let data = tempfile::tempdir().unwrap();
+    let refused = import(data.path(), b"schema = 99\ntypo = 1\n");
+    assert!(!refused.success);
+    for text in [
+        "line 1, schema: error schema.unsupported: Schema 99 is not supported",
+        "    schema = 99",
+        "line 2, typo: error key.unknown: Unknown key typo.",
+        "The file has 2 errors. Nothing was imported.",
+    ] {
+        assert!(refused.stderr.contains(text), "{text}: {}", refused.stderr);
+    }
+
+    let example = include_bytes!("../examples/pointsman.toml");
+    let added = import(data.path(), example);
+    assert!(added.success, "{}", added.stderr);
+    assert_eq!(added.stdout, "Imported. Active revision is now 1.\n");
+    assert!(
+        added.stderr.contains("warning path.missing_now"),
+        "{}",
+        added.stderr
+    );
+
+    let unchanged = import(data.path(), example);
+    assert!(unchanged.success);
+    assert_eq!(
+        unchanged.stdout,
+        "No change from the active configuration.\n"
+    );
+
+    for (file, message) in [
+        (vec![b'#'; 1024 * 1024 + 1], "larger than 1 MiB"),
+        (b"schema = 1 # \xff".to_vec(), "line 1: error toml.not_utf8"),
+    ] {
+        let refused = import(data.path(), &file);
+        assert!(!refused.success);
+        assert!(refused.stderr.contains(message), "{}", refused.stderr);
+    }
 }
 
 fn wait_until(mut condition: impl FnMut() -> bool) -> bool {

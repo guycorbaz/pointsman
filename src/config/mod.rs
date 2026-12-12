@@ -1,0 +1,167 @@
+//! The configuration: its types, its one validator and its one written form.
+
+mod canonical;
+mod finding;
+mod folders;
+mod validate;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use toml::de::DeTable;
+
+pub use canonical::to_canonical_toml;
+pub use finding::{Code, Finding, Severity, quote};
+pub use folders::check_folders;
+
+/// The schema this version reads and writes.
+pub const SCHEMA: i64 = 1;
+
+/// Largest file an import accepts, in bytes.
+pub const IMPORT_LIMIT: usize = 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    pub store: StoreSettings,
+    pub snapshot: SnapshotSettings,
+    pub destinations: Vec<Destination>,
+    pub queues: Vec<Queue>,
+    pub inputs: Vec<Input>,
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreSettings {
+    pub min_free_mb: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotSettings {
+    pub enabled: bool,
+    /// `HH:MM`, local time.
+    pub at: String,
+}
+
+/// What the application behind a destination does with the files it finds there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Consumer {
+    Takes,
+    Keeps,
+    Unknown,
+}
+
+impl Consumer {
+    const ALL: [(&str, Self); 3] = [
+        ("takes", Self::Takes),
+        ("keeps", Self::Keeps),
+        ("unknown", Self::Unknown),
+    ];
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnNameTaken {
+    Suffix,
+    Refuse,
+}
+
+impl OnNameTaken {
+    const ALL: [(&str, Self); 2] = [("suffix", Self::Suffix), ("refuse", Self::Refuse)];
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Destination {
+    pub id: String,
+    pub label: Option<String>,
+    pub path: String,
+    pub consumer: Consumer,
+    pub allow_delete: bool,
+    pub on_name_taken: OnNameTaken,
+    pub marker: Option<String>,
+    pub marker_in_parent: bool,
+    pub staging: Option<String>,
+    pub watches_subfolders: bool,
+    /// Octal digits, as written.
+    pub file_mode: Option<String>,
+    pub file_group: Option<i64>,
+    /// Seconds.
+    pub copy_timeout: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Queue {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Input {
+    pub id: String,
+    pub label: Option<String>,
+    pub path: String,
+    pub queue: String,
+    /// Seconds.
+    pub scan_interval: i64,
+    /// Seconds.
+    pub quiet_period: i64,
+    pub check_complete: bool,
+    pub reappear_days: i64,
+    pub ignore: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub id: String,
+    pub queue: String,
+    pub label: String,
+    pub description: String,
+    pub route: Vec<Action>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Copies the document to the destination of this id.
+    Copy(String),
+    /// Releases the original: the document is routed.
+    Release,
+}
+
+/// Line of each configuration path found in a text.
+pub type Lines = BTreeMap<String, usize>;
+
+/// A configuration without error.
+#[derive(Clone, Debug)]
+pub struct Checked {
+    pub config: Config,
+    pub warnings: Vec<Finding>,
+    pub lines: Lines,
+}
+
+/// Reads the bytes of a submitted file as text.
+pub fn decode(bytes: &[u8]) -> Result<&str, Finding> {
+    std::str::from_utf8(bytes).map_err(|error| {
+        let before = &bytes[..error.valid_up_to()];
+        let line = before.iter().filter(|byte| **byte == b'\n').count() + 1;
+        Finding::new(Code::TomlNotUtf8, "", Some(line), &[])
+    })
+}
+
+/// Reads a configuration text; on failure, returns every error with its line.
+///
+/// `data_folders` names the data folder, where no configured path may lie. This
+/// function never reads the file system: see [`check_folders`].
+pub fn parse_toml(text: &str, data_folders: &[PathBuf]) -> Result<Checked, Vec<Finding>> {
+    let (tree, errors) = DeTable::parse_recoverable(text);
+    if !errors.is_empty() {
+        return Err(validate::syntax_findings(text, &errors));
+    }
+    validate::validate(tree.get_ref(), text, data_folders)
+}
+
+/// Whether `path` is `folder` or lies inside it. Both are absolute and normal.
+fn is_inside(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+#[cfg(test)]
+mod tests;

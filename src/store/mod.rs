@@ -1,0 +1,333 @@
+//! The database: the only module that reads or writes it.
+//!
+//! Every function blocks; the web handlers call them on a blocking thread.
+
+mod ids;
+mod migrations;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+use std::{fs, io};
+
+use arc_swap::ArcSwapOption;
+use jiff::Timestamp;
+use rusqlite::{
+    Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior, params,
+};
+use serde_json::json;
+
+use crate::auth::{Actor, ConfigActor};
+use crate::config::{self, Code, Config, Finding};
+use ids::IdGenerator;
+
+const DATABASE_FILE: &str = "pointsman.db";
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Messages carry no path: they end up in the log.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("the folder does not exist")]
+    NoFolder,
+    #[error("the folder cannot be used: {0}")]
+    Folder(io::ErrorKind),
+    #[error("the database is at version {found}, newer than version {supported} of this Pointsman")]
+    NewerDatabase { found: i64, supported: i64 },
+    #[error("the database failed: {}", database_error_kind(.0))]
+    Database(#[from] rusqlite::Error),
+}
+
+/// The kind of a database error, without the path some messages hold.
+fn database_error_kind(error: &rusqlite::Error) -> String {
+    match error.sqlite_error() {
+        Some(error) => format!("{:?} ({})", error.code, error.extended_code),
+        None => "unexpected content".to_owned(),
+    }
+}
+
+/// What added a revision.
+#[derive(Clone, Copy, Debug)]
+pub enum Source {
+    Import,
+    Cli,
+}
+
+impl Source {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Import => "import",
+            Self::Cli => "cli",
+        }
+    }
+}
+
+/// The active configuration revision, as stored.
+#[derive(Debug)]
+pub struct Revision {
+    pub number: i64,
+    pub toml: String,
+    pub actor_id: String,
+    /// UTC, RFC 3339.
+    pub created_at: String,
+    /// The configuration, or why this version cannot use it.
+    pub config: Result<Config, Vec<Finding>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Activation {
+    Added { number: i64 },
+    Unchanged { number: i64 },
+}
+
+#[derive(Debug)]
+pub enum ActivationError {
+    /// Nothing was stored, for these reasons.
+    Refused(Vec<Finding>),
+    Store(Error),
+}
+
+impl From<rusqlite::Error> for ActivationError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Store(error.into())
+    }
+}
+
+pub struct Store {
+    database: Mutex<Database>,
+    live: ArcSwapOption<Revision>,
+    /// The data folder, as given and without symbolic link.
+    data_folders: Vec<PathBuf>,
+}
+
+struct Database {
+    connection: Connection,
+    ids: IdGenerator,
+}
+
+impl Store {
+    /// Opens the database of an existing, writable folder and brings it up to date.
+    pub fn open(folder: &Path) -> Result<Self, Error> {
+        let unusable = |error: io::Error| match error.kind() {
+            io::ErrorKind::NotFound => Error::NoFolder,
+            kind => Error::Folder(kind),
+        };
+        let real = fs::canonicalize(folder).map_err(unusable)?;
+        if !real.is_dir() {
+            return Err(Error::Folder(io::ErrorKind::NotADirectory));
+        }
+        let mut data_folders = vec![real.clone()];
+        let given = std::path::absolute(folder).map_err(unusable)?;
+        // `absolute` drops no `..`, and no configured path holds one.
+        data_folders.push(given.components().collect());
+        data_folders.dedup();
+
+        let connection = open_database(&real.join(DATABASE_FILE)).map_err(not_writable)?;
+
+        Ok(Self {
+            database: Mutex::new(Database {
+                connection,
+                ids: IdGenerator::default(),
+            }),
+            live: ArcSwapOption::empty(),
+            data_folders,
+        })
+    }
+
+    pub fn data_folders(&self) -> &[PathBuf] {
+        &self.data_folders
+    }
+
+    /// The revision with the highest number, reloaded when another process added one.
+    pub fn active(&self) -> Result<Option<Arc<Revision>>, Error> {
+        let database = self.database();
+        let number = highest_number(&database.connection)?;
+        let live = self.live.load_full();
+        if live.as_ref().map(|revision| revision.number) == number {
+            return Ok(live);
+        }
+        let revision = self.read_active(&database.connection)?.map(Arc::new);
+        self.live.store(revision.clone());
+        Ok(revision)
+    }
+
+    /// Adds a configuration as the new active revision, with its journal event.
+    ///
+    /// `base` is the number of the revision the change started from, 0 when there
+    /// was none; `None` skips the check against a newer one.
+    pub fn activate_revision(
+        &self,
+        text: &str,
+        source: Source,
+        base: Option<i64>,
+        actor: &ConfigActor,
+    ) -> Result<Activation, ActivationError> {
+        let config = config::parse_toml(text, &self.data_folders)
+            .map_err(ActivationError::Refused)?
+            .config;
+        let toml = config::to_canonical_toml(&config);
+
+        let mut database = self.database();
+        let Database { connection, ids } = &mut *database;
+        // Immediate: no other process may add a revision after the checks below.
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let active = highest_number(&transaction)?.unwrap_or(0);
+        if let Some(base) = base
+            && base != active
+        {
+            let (base, active) = (base.to_string(), active.to_string());
+            let args = [("base", base.as_str()), ("active", active.as_str())];
+            let stale = Finding::new(Code::RevisionStale, "", None, &args);
+            return Err(ActivationError::Refused(vec![stale]));
+        }
+        let unchanged: bool = transaction.query_row(
+            "SELECT EXISTS (SELECT 1 FROM config_revisions WHERE number = ?1 AND toml = ?2)",
+            params![active, toml],
+            |row| row.get(0),
+        )?;
+        if unchanged {
+            return Ok(Activation::Unchanged { number: active });
+        }
+
+        let revision = Revision {
+            number: active + 1,
+            toml,
+            actor_id: actor.actor().id().to_owned(),
+            created_at: now(),
+            config: Ok(config),
+        };
+        let revision_id = add_revision(&transaction, ids, &revision, source, actor.actor())?;
+        transaction.commit()?;
+        tracing::info!(
+            revision_id,
+            number = revision.number,
+            source = source.as_str(),
+            "configuration revision activated"
+        );
+
+        let number = revision.number;
+        self.live.store(Some(Arc::new(revision)));
+        Ok(Activation::Added { number })
+    }
+
+    fn database(&self) -> MutexGuard<'_, Database> {
+        // A panic leaves the connection usable: its transaction was rolled back.
+        self.database.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn read_active(&self, connection: &Connection) -> Result<Option<Revision>, Error> {
+        let revision = connection
+            .query_row(
+                "SELECT number, toml, actor_id, created_at FROM config_revisions
+                 ORDER BY number DESC LIMIT 1",
+                [],
+                |row| {
+                    Ok(Revision {
+                        number: row.get(0)?,
+                        toml: row.get(1)?,
+                        actor_id: row.get(2)?,
+                        created_at: row.get(3)?,
+                        config: Err(Vec::new()),
+                    })
+                },
+            )
+            .optional()?;
+        Ok(revision.map(|mut revision| {
+            revision.config = config::parse_toml(&revision.toml, &self.data_folders)
+                .map(|checked| checked.config)
+                .inspect_err(|findings| {
+                    tracing::warn!(
+                        number = revision.number,
+                        errors = findings.len(),
+                        "the active configuration revision is invalid"
+                    );
+                });
+            revision
+        }))
+    }
+}
+
+fn open_database(path: &Path) -> Result<Connection, Error> {
+    let mut connection = Connection::open(path)?;
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    connection.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA foreign_keys = ON;
+         PRAGMA synchronous = FULL;",
+    )?;
+    migrations::run(&mut connection)?;
+    Ok(connection)
+}
+
+/// Tells a folder or file without write access from a damaged or busy database.
+fn not_writable(error: Error) -> Error {
+    match &error {
+        Error::Database(cause)
+            if matches!(
+                cause.sqlite_error_code(),
+                Some(ErrorCode::CannotOpen | ErrorCode::ReadOnly)
+            ) =>
+        {
+            Error::Folder(io::ErrorKind::PermissionDenied)
+        }
+        _ => error,
+    }
+}
+
+fn highest_number(connection: &Connection) -> rusqlite::Result<Option<i64>> {
+    connection.query_row("SELECT MAX(number) FROM config_revisions", [], |row| {
+        row.get(0)
+    })
+}
+
+/// Writes the revision and its event; returns the id of the revision.
+fn add_revision(
+    transaction: &Transaction,
+    ids: &mut IdGenerator,
+    revision: &Revision,
+    source: Source,
+    actor: &Actor,
+) -> rusqlite::Result<String> {
+    let id = ids.next(transaction)?;
+    transaction.execute(
+        "INSERT INTO config_revisions
+             (id, number, schema, toml, source, actor_kind, actor_id, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            id,
+            revision.number,
+            config::SCHEMA,
+            revision.toml,
+            source.as_str(),
+            actor.kind().as_str(),
+            actor.id(),
+            revision.created_at,
+        ],
+    )?;
+    let data = json!({
+        "number": revision.number,
+        "source": source.as_str(),
+        "schema": config::SCHEMA,
+    });
+    transaction.execute(
+        "INSERT INTO journal_events (id, at, kind, actor_kind, actor_id, revision_id, data)
+         VALUES (?1, ?2, 'revision.activated', ?3, ?4, ?5, ?6)",
+        params![
+            ids.next(transaction)?,
+            revision.created_at,
+            actor.kind().as_str(),
+            actor.id(),
+            id,
+            data.to_string(),
+        ],
+    )?;
+    Ok(id)
+}
+
+/// The current time as stored: UTC, with exactly three decimals, so that text
+/// order is time order.
+fn now() -> String {
+    format!("{:.3}", Timestamp::now())
+}
+
+#[cfg(test)]
+pub mod tests;

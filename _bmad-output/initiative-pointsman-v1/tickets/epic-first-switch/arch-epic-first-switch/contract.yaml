@@ -358,7 +358,7 @@ web:
   health:
     status_code: "200 while the process, the database and the executor task are alive; 503 when the executor task has ended or the database cannot be read"
     content_type: application/json
-    body: { status: "ok|degraded", executor: "idle|running|stalled", oldest_running_routing_s: "int or null", config: "valid|invalid|none", intake: "running|paused_low_space|paused_config", snapshot_last_ok_at: "RFC 3339 or null", free_mb: int }
+    body: { status: "ok|degraded", version: "crate version (E01-REQ-16; the release smoke test reads it)", executor: "idle|running|stalled", oldest_running_routing_s: "int or null", config: "valid|invalid|none", intake: "running|paused_low_space|paused_config", snapshot_last_ok_at: "RFC 3339 or null", free_mb: int }
     rules:
       - "content-free: no file name, path, label or id"
       - "stalled: a routing runs and either the executor heartbeat is older than 60 s, or the routing is older than its alarm time (AD-41, E02-REQ-111)"
