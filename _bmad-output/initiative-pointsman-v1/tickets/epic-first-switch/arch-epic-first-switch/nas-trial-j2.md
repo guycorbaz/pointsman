@@ -218,3 +218,17 @@ Fill in and hand over; Winston reads the results and confirms or changes AD-27 b
 | E — subfolder ignored by Paperless | answered by configuration / yes / no |
 | F — file brought back by Synology Drive | yes, after … min / no / not applicable |
 | Remarks (unexpected messages, encrypted share, other) | … |
+
+## Results so far (2026-12-12)
+
+Tests B and D were run from a workstation through the SMB mount of the consume folder, not from a container: the result holds for Paperless, not for the container's system calls. Test A, and test F, remain for the administrator on the NAS.
+
+| Test | Result |
+|---|---|
+| D — `.part` ignored by Paperless | Yes: two `.pointsman-*.part` files stayed untouched for 180 s (six polling cycles). |
+| B — copy renamed into the consume folder taken by Paperless | Yes: a no-replace rename (`mv -n`) published it; Paperless took it within 15 to 30 s. |
+| E — subfolders ignored | Answered by configuration (`PAPERLESS_CONSUMER_RECURSIVE=false`). |
+| C — hard link | Not run; with polling, Paperless sees any file present. |
+| A — rename without replace and hard link from a container | Pending (administrator, NAS). |
+| F — Synology Drive brings a deleted file back | Pending (administrator, NAS). |
+
