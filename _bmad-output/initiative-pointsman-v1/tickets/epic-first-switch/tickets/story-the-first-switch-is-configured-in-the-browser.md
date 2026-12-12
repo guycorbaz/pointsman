@@ -30,7 +30,7 @@ From an empty database, the administrator sets destinations, queues, inputs, ent
 **Empty start and first run**
 
 - **E02-REQ-01 — Empty start:** WHEN the database holds no configuration revision, the web UI shall show only the configurator, open on an empty configuration.
-- **E02-REQ-05, 08 to 12, 61, 62, 119, 133 — Same rules as import:** IF a form saves a configuration that breaks one of these rules, THEN Pointsman shall refuse it.
+- **First-run checklist:** WHILE the database holds no revision, the configurator shall show a checklist: destination, queue, input, and entry with its route.
 - **Ready:** WHEN every checklist item has an object, the configurator shall say that Pointsman is ready and link to the queue.
 
 **Forms and revisions**
