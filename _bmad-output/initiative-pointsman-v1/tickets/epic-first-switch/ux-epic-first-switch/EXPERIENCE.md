@@ -736,7 +736,7 @@ Failure branch: Anna taps "Santé" instead. The panel asks "The copies already d
 
 ## Requirement map
 
-Requirement ids are John's [epic PRD](../prd-epic-first-switch/prd-epic-first-switch.md#requirements) (draft 1.4.0, last read 2026-12-12 at 10:54). Story names are his slice map.
+Requirement ids are John's [epic PRD](../prd-epic-first-switch/prd-epic-first-switch.md#requirements) (draft 1.4.0, last read 2026-12-12 at 10:56). Story names are his slice map.
 
 | Requirements | Handle | Where in this spine | Story |
 | --- | --- | --- | --- |
@@ -804,7 +804,7 @@ Requirement ids are John's [epic PRD](../prd-epic-first-switch/prd-epic-first-sw
 | E02-REQ-120 | Language before E06 | [Foundation](#foundation) | S1 |
 | E02-REQ-121 | Unreadable stored file | `queue-file-unreadable` ([State Patterns](#state-patterns)) | S2 |
 
-**Requirements added on 2026-12-12** (John's E02-REQ-123 to E02-REQ-135, epic PRD 1.4.0, read 2026-12-12 at 10:54, from the administrator's decisions of that day). E02-REQ-90 is amended to compare by destination (E02-OQ-23 c); its row above still holds, with the wording in [Partly delivered](#partly-delivered). Stories follow John's slice map; build order S4, S2, S5, S6, S3, S1.
+**Requirements added on 2026-12-12** (John's E02-REQ-123 to E02-REQ-135, epic PRD 1.4.0, read 2026-12-12 at 10:56, from the administrator's decisions of that day). E02-REQ-90 is amended to compare by destination (E02-OQ-23 c); its row above still holds, with the wording in [Partly delivered](#partly-delivered). Stories follow John's slice map; build order S4, S2, S5, S6, S3, S1.
 
 | Requirements | Handle | Where in this spine | Story |
 | --- | --- | --- | --- |

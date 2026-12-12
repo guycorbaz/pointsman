@@ -43,7 +43,7 @@ sources:
 
 ## Context and inherited system
 
-- Epic ticket: [E02: First switch](../epic-first-switch.md). Requirements: John's [epic PRD](../prd-epic-first-switch/prd-epic-first-switch.md), draft 1.4.0, E02-REQ-01 to E02-REQ-135 (01–76 frozen; 77–122 added after the reviews, 2026-12-11; 123–135 added from the administrator's decisions, 2026-12-12, last read at 10:54 and mapped in [EXPERIENCE.md#requirement-map](EXPERIENCE.md#requirement-map)). Architecture: the [spine](../../../arch-spine-pointsman/arch-spine-pointsman.md) (AD-2, AD-3, AD-4, AD-5, AD-11, AD-14, AD-15, AD-20) and Winston's draft [contract](../arch-epic-first-switch/contract.yaml) (keys, validation codes, routes). Winston's prose [technical design](../arch-epic-first-switch/arch-epic-first-switch.md) (AD-21 to AD-33) appeared during this run and was read before closing.
+- Epic ticket: [E02: First switch](../epic-first-switch.md). Requirements: John's [epic PRD](../prd-epic-first-switch/prd-epic-first-switch.md), draft 1.4.0, E02-REQ-01 to E02-REQ-135 (01–76 frozen; 77–122 added after the reviews, 2026-12-11; 123–135 added from the administrator's decisions, 2026-12-12, last read at 10:56 and mapped in [EXPERIENCE.md#requirement-map](EXPERIENCE.md#requirement-map)). Architecture: the [spine](../../../arch-spine-pointsman/arch-spine-pointsman.md) (AD-2, AD-3, AD-4, AD-5, AD-11, AD-14, AD-15, AD-20) and Winston's draft [contract](../arch-epic-first-switch/contract.yaml) (keys, validation codes, routes). Winston's prose [technical design](../arch-epic-first-switch/arch-epic-first-switch.md) (AD-21 to AD-33) appeared during this run and was read before closing.
 - No initiative `ux-system` and no corporate design system exist. This epic therefore writes a small standalone [DESIGN.md](DESIGN.md): system fonts, one accent, status colours, touch-sized controls. It is a seed for a later `ux-system`, not a brand.
 - The behavioural contract is [EXPERIENCE.md](EXPERIENCE.md). This file is its summary and router.
 - Hard constraints honoured: server-rendered askama + htmx, no SPA, no Node (AD-2); no external resource, CSP `default-src 'self'` (AD-3), which also rules out inline styles, inline scripts and `hx-on` handlers in templates; every string through Fluent in English and French (AD-4); PC or iPad Safari on the LAN, never a phone; the PDF preview must be readable; median triage ≤ 30 s.
@@ -77,7 +77,6 @@ The administrator accepted every joint recommendation ([epic Notes](../epic-firs
 - **New mockup state:** "Already there" (copy line `routing-copy-already-there`, E02-REQ-91) in [review-states.html](mockups/review-states.html), with the snapshot-failed notice shown on a queue page as on every page (E02-REQ-101).
 - **Story order:** S4, S2, S5, S6, S3, S1 (E02-OQ-27, E02-OQ-28). The requirement map follows John's slice map 1.4.0: the shared validator rows now read "S4, S1".
 - **New requirements E02-REQ-123 to E02-REQ-135** (John, 2026-12-12) are mapped; E02-REQ-132 (advanced destination settings) moves "also looks into subfolders" and the collision choice into the Advanced disclosure, beside file mode, group and time limit per copy.
-- **For John:** his PRD's alignment table still shows this UX's earlier position on another entry ("One confirmation 'Route anyway'", Q-15); this UX now follows E02-REQ-126.
 
 ## Screens and IA
 
