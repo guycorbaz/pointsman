@@ -297,10 +297,10 @@ Retention floors (RM-M2), kept by the same decision, bind the retention settings
 
 **Duplicate guard and holds (initiative decisions 2026-12-11; INV-3; WF-D1, WF-I5, WF-I7, RM-B1)**
 
-- **E02-REQ-93 — Duplicate held (INV-3):** IF a new document's fingerprint equals the fingerprint of a document Pointsman took before, THEN Pointsman shall hold the new document.
+- **E02-REQ-93 (OKR-2) — Duplicate held (INV-3):** IF a new document's fingerprint equals the fingerprint of a document Pointsman took before, THEN Pointsman shall hold the new document.
 - **E02-REQ-94 — Hold explained:** WHILE a document is held, the web UI shall show the reason and, for a duplicate, the earlier document or routing.
 - **E02-REQ-95 — Confirm before routing:** IF a person chooses an entry for a held document, THEN Pointsman shall route the document only after the person confirms.
-- **E02-REQ-96 — Confirmation journaled:** WHEN a person confirms a held document, Pointsman shall record the confirmation and its actor in the journal.
+- **E02-REQ-96 (OKR-2) — Confirmation journaled:** WHEN a person confirms a held document, Pointsman shall record the confirmation and its actor in the journal.
 - **E02-REQ-97 — Person only:** Pointsman shall accept the confirmation of a held document only from a person.
 - **E02-REQ-98 — Reappearing file (WF-I7):** IF a file reappears with the path, size, time and fingerprint of a source deleted within the reappearance window, THEN Pointsman shall delete it again.
 - **E02-REQ-99 — Possibly incomplete (WF-I5):** IF a stable PDF or JPEG file fails the end-of-file check of its type, THEN Pointsman shall leave it in the input as possibly incomplete.
@@ -310,7 +310,7 @@ Retention floors (RM-M2), kept by the same decision, bind the retention settings
 - **E02-REQ-100 — Nightly snapshot:** Pointsman shall write each night a consistent snapshot of its database and of the document files it holds into one snapshot folder.
 - **E02-REQ-101 — Snapshot failure shown:** IF a nightly snapshot fails, THEN the web UI shall show the failure on every page until a later snapshot succeeds.
 - **E02-REQ-102 — Restore procedure:** The documentation shall give a written procedure that restores Pointsman from a snapshot.
-- **E02-REQ-103 — Held after restore:** WHEN Pointsman starts from a restored snapshot, Pointsman shall hold every document not yet routed until a person confirms it.
+- **E02-REQ-103 (OKR-2) — Held after restore:** WHEN Pointsman starts from a restored snapshot, Pointsman shall hold every document not yet routed until a person confirms it.
 
 **Queue and triage (CAP-5, CAP-6)**
 
@@ -356,7 +356,7 @@ Retention floors (RM-M2), kept by the same decision, bind the retention settings
 
 **Partly delivered documents (INV-1 restated; WF-B1, WF-B2, WF-I2, RM-I3)**
 
-- **E02-REQ-88 — Partly delivered:** IF a routing ends failed or incomplete with copies left downstream, THEN Pointsman shall keep the document queued as partly delivered, with each delivered copy.
+- **E02-REQ-88 (OKR-2) — Partly delivered:** IF a routing ends failed or incomplete with copies left downstream, THEN Pointsman shall keep the document queued as partly delivered, with each delivered copy.
 - **E02-REQ-89 — Delivered copies shown:** WHILE a document is partly delivered, the web UI shall show each destination that holds a copy of it.
 - **E02-REQ-90 — Missing copies only, *amended* (E02-OQ-23c):** WHEN an entry's route covers every destination holding a delivered copy, Pointsman shall copy a partly delivered document only to the other destinations.
 - **E02-REQ-126 — Another entry (E02-OQ-23a):** IF the chosen route leaves out a delivered copy's destination, THEN the web UI shall ask once to leave or remove each, "leave" preselected.
@@ -390,10 +390,11 @@ Everything is read from the journal inside Pointsman (INV-13); no external telem
 | Refused, failed, incomplete routings | `routing.refused`, `routing.failed`, `routing.incomplete` | Refused routes never count as success (OKR-2 counter-metric) | Administrator; incidents from E03 | E02-REQ-58 |
 | Triage time per document | Open to routing start, kept without the person's identity (Winston proposes a per-day count of durations, spine AD-39) | Median ≤ 30 s (OKR-1 counter-metric), without monitoring a person | Administrator, monthly after E06 | E02-REQ-67, 114 |
 | Configuration changes | revision with actor and time | Each routing names the revision that ran it | Administrator, on demand | E02-REQ-03, 58 |
-| Duplicates held and confirmed | hold and confirmation events, with the confirming actor | No silent double routing (INV-3, OKR-2) | Administrator, on demand | E02-REQ-93, 96 |
+| Duplicates held and confirmed | hold and confirmation events, with the confirming actor | No silent double routing (INV-3, OKR-2) | Administrator, on demand | E02-REQ-93, 96 (OKR-2) |
 | Files brought back by a sync client | deletion of a reappearing file, journaled | Risk R1 seen, not routed twice (OKR-2) | Administrator, on demand | E02-REQ-98 |
-| Copies left downstream | partly delivered documents and their delivered copies | Copies left are tracked, never forgotten (INV-1, OKR-2) | Administrator; incidents from E03 | E02-REQ-88, 52 |
+| Copies left downstream | partly delivered documents and their delivered copies | Copies left are tracked, never forgotten (INV-1, OKR-2) | Administrator; incidents from E03 | E02-REQ-88 (OKR-2), 52 |
 | Snapshot written or failed | snapshot outcome, journaled | Backups exist from the first real routing (RM-B1) | Administrator, after each failure | E02-REQ-100, 101 |
+| Documents held after a restore | hold events with reason `restored`, and their confirmations | Nothing routed since the snapshot reaches a destination twice (OKR-2) | Administrator, after each restore | E02-REQ-103, 96 (OKR-2) |
 
 Routings before E06 are real copies, journaled like any other under the implicit actor; they do not count toward OKR readings, which start after E06 (initiative Notes, 2026-12-11).
 
@@ -478,22 +479,22 @@ Six stories, each verifiable end to end on the NAS. S5 and S6 are new: the minim
 | E02-REQ-03 | S1 | E02-REQ-44 | S3 | E02-REQ-85 | S3 |
 | E02-REQ-04 | S1 | E02-REQ-45 | S3 | E02-REQ-86 | S3 |
 | E02-REQ-05 | S4, S1 | E02-REQ-46 | S3 | E02-REQ-87 | S3 |
-| E02-REQ-06 | S4, S1 | E02-REQ-47 | S3 | E02-REQ-88 | S3 |
+| E02-REQ-06 | S4, S1 | E02-REQ-47 | S3 | E02-REQ-88 (OKR-2) | S3 |
 | E02-REQ-07 | S4, S1 | E02-REQ-48 | S3 | E02-REQ-89 | S3 |
 | E02-REQ-08 | S4, S1 | E02-REQ-49 | S3 | E02-REQ-90 | S3 |
 | E02-REQ-09 | S4, S1 | E02-REQ-50 | S3 | E02-REQ-91 | S3 |
 | E02-REQ-10 | S4, S1 | E02-REQ-51 | S3 | E02-REQ-92 | S3 |
-| E02-REQ-11 | S4, S1 | E02-REQ-52 | S3 | E02-REQ-93 | S5 |
+| E02-REQ-11 | S4, S1 | E02-REQ-52 | S3 | E02-REQ-93 (OKR-2) | S5 |
 | E02-REQ-12 | S4, S1 | E02-REQ-53 | S3 | E02-REQ-94 | S5 |
 | E02-REQ-13 | S4 | E02-REQ-54 | S3 | E02-REQ-95 | S5 |
-| E02-REQ-14 | S4 | E02-REQ-55 | S3 | E02-REQ-96 | S5 |
+| E02-REQ-14 | S4 | E02-REQ-55 | S3 | E02-REQ-96 (OKR-2) | S5 |
 | E02-REQ-15 | S4 | E02-REQ-56 | S3 | E02-REQ-97 | S5 |
 | E02-REQ-16 | S4 | E02-REQ-57 | S3 | E02-REQ-98 | S5 |
 | E02-REQ-17 | S4, S1 | E02-REQ-58 | S3 | E02-REQ-99 | S2 |
 | E02-REQ-18 | S4 | E02-REQ-59 | S1 | E02-REQ-100 | S6 |
 | E02-REQ-19 | S4, S1 | E02-REQ-60 | S4, S1 | E02-REQ-101 | S6 |
 | E02-REQ-20 | S4, S1 | E02-REQ-61 | S4, S1 | E02-REQ-102 | S6 |
-| E02-REQ-21 | S1 | E02-REQ-62 | S4, S1 | E02-REQ-103 | S6 |
+| E02-REQ-21 | S1 | E02-REQ-62 | S4, S1 | E02-REQ-103 (OKR-2) | S6 |
 | E02-REQ-22 | S2 | E02-REQ-63 | S1 | E02-REQ-104 | S2 |
 | E02-REQ-23 | S2 | E02-REQ-64 | S2 | E02-REQ-105 | S2 |
 | E02-REQ-24 | S2 | E02-REQ-65 (OKR-1) | S2 | E02-REQ-106 | S2 |
@@ -533,7 +534,7 @@ Six stories, each verifiable end to end on the NAS. S5 and S6 are new: the minim
 | INV-11 Configuration only | S1 | E02-REQ-63, 77, 123 |
 | INV-13 Data stays inside | S2 | E02-REQ-64 |
 
-Zero uncovered items: 135 requirements, 4 OKR-1 measurement requirements among them, 10 binding invariants.
+Zero uncovered items: 135 requirements, 4 OKR-1 and 4 OKR-2 measurement requirements among them (OKR-2: E02-REQ-88, 93, 96, 103), 10 binding invariants.
 
 ## Open questions
 
