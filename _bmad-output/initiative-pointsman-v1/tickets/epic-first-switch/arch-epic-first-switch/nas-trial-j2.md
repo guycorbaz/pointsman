@@ -229,6 +229,8 @@ Tests B and D were run from a workstation through the SMB mount of the consume f
 | B — copy renamed into the consume folder taken by Paperless | Yes: a no-replace rename (`mv -n`) published it; Paperless took it within 15 to 30 s. |
 | E — subfolders ignored | Answered by configuration (`PAPERLESS_CONSUMER_RECURSIVE=false`). |
 | C — hard link | Not run; with polling, Paperless sees any file present. |
-| A — rename without replace and hard link from a container | Pending (administrator, NAS). |
+| A — rename without replace, through the SMB mount | Yes: `renameat2(RENAME_NOREPLACE)` to a free name succeeded; onto an existing name it failed with error 17 (File exists), as intended. |
+| A — the same call from a container on the NAS | Not run. The container reaches the volume through a bind mount, not SMB; ext4 and Btrfs both support the call and Docker's default seccomp profile allows it, so the risk is low. |
+| A — hard link | Not needed: the administrator states hard links are not used, and they are impossible through SMB mounts. |
 | F — Synology Drive brings a deleted file back | Pending (administrator, NAS). |
 
