@@ -1,0 +1,25 @@
+[package]
+name = "pointsman"
+version = "0.1.0"
+edition = "2024"
+description = "Routes the files of an inbox folder through configurable routes"
+repository = "https://github.com/guycorbaz/pointsman"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+askama = "0.16.1"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+fluent-templates = { version = "0.15.1", default-features = false, features = ["macros", "walkdir"] }
+rust-embed = { version = "8.14.0", features = ["debug-embed", "mime-guess"] }
+serde = { version = "1.0.230", features = ["derive"] }
+tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower-http = { version = "0.7.1", features = ["set-header"] }
+
+[dev-dependencies]
+fluent-syntax = "0.12.0"
+http-body-util = "0.1.5"
+tower = { version = "0.5.3", features = ["util"] }
+
+[profile.release]
+strip = true

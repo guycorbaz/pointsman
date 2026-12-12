@@ -1,0 +1,176 @@
+mod i18n;
+mod web;
+
+use std::env;
+use std::ffi::OsString;
+use std::future::IntoFuture;
+use std::io::{self, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::pin::pin;
+use std::process::ExitCode;
+use std::time::{Duration, Instant};
+
+use tokio::net::TcpListener;
+use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::oneshot;
+
+const PORT_VARIABLE: &str = "POINTSMAN_PORT";
+const DEFAULT_PORT: u16 = 8080;
+const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long open connections may delay a stop; `docker stop` kills after 10 s.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("pointsman: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), String> {
+    let arguments: Vec<OsString> = env::args_os().skip(1).collect();
+    let healthcheck_only = match arguments.as_slice() {
+        [] => false,
+        [command] if command == "healthcheck" => true,
+        _ => return Err("usage: pointsman [healthcheck]".to_owned()),
+    };
+
+    let port = parse_port(env::var_os(PORT_VARIABLE))?;
+    if healthcheck_only {
+        healthcheck(port, HEALTHCHECK_TIMEOUT)
+            .map_err(|error| format!("healthcheck on port {port} failed: {error}"))
+    } else {
+        serve(port).map_err(|error| format!("cannot serve on port {port}: {error}"))
+    }
+}
+
+/// An unset variable means the default port; a set but unusable one is an error.
+fn parse_port(value: Option<OsString>) -> Result<u16, String> {
+    let Some(value) = value else {
+        return Ok(DEFAULT_PORT);
+    };
+    value
+        .to_str()
+        .and_then(|text| text.parse().ok())
+        .filter(|port| *port != 0)
+        .ok_or_else(|| format!("{PORT_VARIABLE} must be a port from 1 to 65535, not {value:?}"))
+}
+
+#[tokio::main]
+async fn serve(port: u16) -> io::Result<()> {
+    // As PID 1 in the container, the process gets no default signal action.
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+
+    let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?;
+    let (stop, stopped) = oneshot::channel::<()>();
+    let mut server = pin!(
+        axum::serve(listener, web::router())
+            .with_graceful_shutdown(async {
+                let _ = stopped.await;
+            })
+            .into_future()
+    );
+
+    tokio::select! {
+        result = &mut server => return result,
+        _ = terminate.recv() => {}
+        _ = interrupt.recv() => {}
+    }
+    drop(stop);
+    tokio::time::timeout(SHUTDOWN_GRACE, server)
+        .await
+        .unwrap_or(Ok(()))
+}
+
+/// Succeeds only when the local `/health` answers 200 before the timeout.
+fn healthcheck(port: u16, timeout: Duration) -> io::Result<()> {
+    const EXPECTED: &[u8] = b"HTTP/1.1 200 ";
+
+    let deadline = Instant::now() + timeout;
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let mut stream = TcpStream::connect_timeout(&address, timeout)?;
+    stream.set_write_timeout(Some(timeout))?;
+    stream.write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+
+    let mut start = [0; EXPECTED.len()];
+    let mut filled = 0;
+    while filled < start.len() {
+        // The timeout covers the whole answer, not each read.
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        stream.set_read_timeout(Some(remaining))?;
+        match stream.read(&mut start[filled..])? {
+            0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+            count => filled += count,
+        }
+    }
+    if start == EXPECTED {
+        Ok(())
+    } else {
+        Err(io::Error::other("the answer is not HTTP 200"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+    use std::thread;
+
+    use super::*;
+
+    #[test]
+    fn port_defaults_to_8080_and_follows_the_variable() {
+        assert_eq!(parse_port(None), Ok(8080));
+        assert_eq!(parse_port(Some("9000".into())), Ok(9000));
+    }
+
+    #[test]
+    fn unusable_port_is_refused_and_names_the_variable() {
+        for value in ["0", "abc", "", "70000"] {
+            let message = parse_port(Some(value.into())).unwrap_err();
+            assert!(message.contains("POINTSMAN_PORT"), "{value:?}: {message}");
+        }
+    }
+
+    /// Runs the healthcheck against a server that sends `answer` and stays open.
+    fn healthcheck_against(answer: &'static [u8]) -> io::Result<()> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.write_all(answer).unwrap();
+            let _ = wait.recv();
+        });
+        let result = healthcheck(port, Duration::from_millis(500));
+        drop(done);
+        server.join().unwrap();
+        result
+    }
+
+    #[test]
+    fn healthcheck_accepts_only_status_200() {
+        assert!(healthcheck_against(b"HTTP/1.1 200 OK\r\n\r\n").is_ok());
+        assert!(healthcheck_against(b"HTTP/1.1 503 Service Unavailable\r\n\r\n").is_err());
+    }
+
+    #[test]
+    fn healthcheck_fails_on_timeout() {
+        assert!(healthcheck_against(b"").is_err());
+        assert!(healthcheck_against(b"HTTP/1.1").is_err());
+    }
+
+    #[test]
+    fn healthcheck_fails_when_the_connection_is_refused() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        assert!(healthcheck(port, Duration::from_millis(500)).is_err());
+    }
+}
