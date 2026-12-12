@@ -137,6 +137,9 @@ Epics of v1, in build order (detail and "saved for this epic" notes in the PRD's
 - Decision (2026-12-11): the median triage time is computed without the person's identity; each routing still records its actor.
 - Decision (2026-12-11): v1 includes a journal export, a journal retention default at least as long as the retention of originals, and security events in E06 (user created, role changed, logins, opening a retained original).
 - Decision (2026-12-11): the v2 agent boundary is fixed now: a proposal is its own noun, an agent never executes, and confirming a held document, undo, resolving an incident and configuring are person-only actions.
+- Decision (2026-12-12): the email digest carries no age of waiting documents; INV-14 stays as written and the age shows in the interface only (OQ-18).
+- Decision (2026-12-12): E06 is split: E06 keeps users, roles, per-queue rights, security events and the journal export; a new epic E10 takes the alert emails, the digest and OKR-4 (OQ-14, OQ-15). The epic map and `tickets.toml` follow at the next replan.
+- Decision (2026-12-12): purge-now of one document (OQ-12), a retention owner per destination (OQ-13) and the `archive` flag (OQ-16) are deferred after v1 and stay open questions.
 - Decision (2026-12-11): epics build in one linear chain, E01 to E07; departs from the PRD Needs column because E03 to E06 share the queue model, the configuration schema and the UI. Each epic that adds settings extends the web configurator and its validation in the same change, from E02 on.
 - Decision (2026-12-11): the PRD Epic map is authoritative on which epic moves which OKR; the OKR table's Owning Children follow it, and the PRD OKR table must catch up.
 - Open question: OQ-8 — OKR-3 has no baseline ("unknown"); who records the current rate of corrected routings, and when? Owner: administrator; before the first monthly reading.
