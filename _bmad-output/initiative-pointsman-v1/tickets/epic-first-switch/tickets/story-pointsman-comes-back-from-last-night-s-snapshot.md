@@ -13,7 +13,7 @@ context:
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/review-states.html
 after: [2]
-refined: false
+refined: true
 hitl: true
 risk: medium
 ---
@@ -88,3 +88,4 @@ Verify: On the NAS, let a nightly snapshot run, then follow the written procedur
 - Person step: the administrator adds the snapshot folder to the NAS backup.
 - Real documents wait in Pointsman from S2; this story ships before S3 so that a snapshot exists before the first real routing (decision of 2026-12-12).
 - Risk medium: a snapshot that looks complete but is not would fail only at restore time; the rehearsal on the NAS is the check beyond the criteria.
+- Decision (2026-12-12): the administrator approves this story, with risk medium.
