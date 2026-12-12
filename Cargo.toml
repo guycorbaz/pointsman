@@ -1,6 +1,6 @@
 [package]
 name = "pointsman"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Routes the files of an inbox folder through configurable routes"
 repository = "https://github.com/guycorbaz/pointsman"
