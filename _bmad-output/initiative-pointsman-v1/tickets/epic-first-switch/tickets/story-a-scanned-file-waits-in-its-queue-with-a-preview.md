@@ -14,7 +14,7 @@ context:
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/queue-view.html
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/review-states.html
 after: [4]
-refined: false
+refined: true
 hitl: true
 risk: medium
 ---
@@ -134,3 +134,4 @@ Verify: On the NAS, scan a PDF into the input: after the quiet period it waits i
 - Person step: the administrator deploys the build on the NAS, scans one real or test document into the input, and checks it waits in its queue with a preview.
 - Real documents start entering Pointsman here; until S3 they wait in their queue and are not routed. The nightly snapshot arrives with S6, before the first routing.
 - Risk medium: a fault in intake could delete a source before its store copy is safe; the read-back and fault tests guard it.
+- Decision (2026-12-12): the administrator approves this story, with risk medium.
