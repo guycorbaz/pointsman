@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pointsman E02 mockup: queue view</title>
+<style>
+/* Mockup of EXPERIENCE.md#queue-view and #routing-result-and-refusal, tokens from DESIGN.md.
+   Standalone file: inline CSS/JS here only. The real templates use assets/css and assets/js (CSP default-src 'self').
+   The spine (EXPERIENCE.md) wins on conflict. */
+:root{
+  --surface:#F6F6F3;--surface-raised:#FFFFFF;--surface-sunken:#E6E8EB;--ink:#1C1F23;--ink-muted:#55606E;
+  --border:#D5D9DE;--border-strong:#9AA3AE;--primary:#1F5FAD;--primary-ink:#FFFFFF;--primary-surface:#E7EFF9;
+  --success:#1D7A44;--success-surface:#E6F4EB;--danger:#B42318;--danger-surface:#FCEBEA;--warning:#7A5200;--warning-surface:#FFF3D6;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 var(--font);color:var(--ink);background:#c9ccd1}
+.tools{position:sticky;top:0;z-index:10;background:#2b2f36;color:#fff;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:13px}
+.tools b{font-weight:600;margin-right:4px}
+.tools button{font:inherit;font-size:12px;background:#3d434d;color:#fff;border:1px solid #59606b;border-radius:4px;padding:4px 8px;cursor:pointer}
+.tools button[aria-pressed=true]{background:var(--primary);border-color:var(--primary)}
+.stage{display:flex;justify-content:center;padding:16px}
+.device{background:var(--surface);width:1280px;height:800px;overflow:auto;box-shadow:0 2px 12px rgba(0,0,0,.25);display:flex;flex-direction:column;transition:width .2s,height .2s}
+.device.ipadl{width:1180px;height:820px}
+.device.ipadp{width:820px;height:1180px}
+nav{background:var(--ink);color:#fff;height:52px;display:flex;align-items:center;gap:20px;padding:0 16px;flex:none}
+nav .brand{font-weight:700}
+nav .ver{color:#aab2bd;font-size:13px;font-weight:400;margin-left:6px}
+nav a{color:#fff;text-decoration:none;display:flex;align-items:center;gap:6px;min-height:44px}
+nav a.cur{border-bottom:3px solid #7FB0EA}
+nav .badge{background:#3d4652;border-radius:9999px;font-size:12px;padding:1px 8px}
+nav .sp{flex:1}
+nav .reserved{color:#6d7682;font-size:12px;border:1px dashed #4a525d;border-radius:4px;padding:2px 6px}
+main{flex:1;display:flex;flex-direction:column;min-height:0}
+.banner{margin:12px 16px 0;border-radius:6px;padding:10px 12px 10px 14px;border-left:4px solid;display:flex;gap:10px;align-items:flex-start}
+.banner svg{flex:none;margin-top:3px}
+.banner.ok{background:var(--success-surface);border-color:var(--success)}
+.banner.bad{background:var(--danger-surface);border-color:var(--danger)}
+.banner.pend{background:var(--primary-surface);border-color:var(--primary)}
+.banner.neutral{background:var(--surface-raised);border-color:var(--border-strong)}
+.banner.warn{background:var(--warning-surface);border-color:var(--warning)}
+.banner details{font-size:13px;margin-top:4px}
+.banner ul{margin:4px 0 0;padding-left:18px}
+.work{flex:1;display:grid;grid-template-columns:1fr 340px;gap:0;min-height:0;margin-top:12px}
+.doccol{display:flex;flex-direction:column;min-height:0;padding:0 16px 16px}
+.dochead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding-bottom:8px}
+.dochead h1{font-size:20px;margin:0;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta{color:var(--ink-muted);font-size:13px}
+.lastref{width:100%;font-size:13px;color:var(--danger)}
+.links{margin-left:auto;display:flex;gap:8px}
+.btn{font:inherit;font-size:14px;min-height:44px;padding:0 14px;border-radius:4px;border:1px solid var(--border-strong);background:var(--surface-raised);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+.btn:focus-visible,.entry:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+.preview{flex:1;background:var(--surface-sunken);border:1px solid var(--border);overflow:auto;display:flex;justify-content:center;padding:16px;min-height:300px}
+.page{background:#fff;width:min(100%,595px);aspect-ratio:595/842;box-shadow:0 1px 4px rgba(0,0,0,.2);padding:40px 44px;font-size:12px;color:#222;flex:none}
+.page h2{font-size:18px;margin:0 0 2px}
+.page .row{display:flex;justify-content:space-between;border-bottom:1px solid #eee;padding:4px 0}
+.nopreview{align-self:center;text-align:center;color:var(--ink-muted)}
+.entrycol{border-left:1px solid var(--border);background:var(--surface-raised);padding:12px;display:flex;flex-direction:column;gap:8px;overflow:auto}
+.entrycol h2{font-size:14px;margin:0 0 2px;color:var(--ink-muted);font-weight:600;text-transform:none}
+.entries{display:flex;flex-direction:column;gap:8px}
+.entry{all:unset;box-sizing:border-box;display:block;min-height:44px;padding:10px 12px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface-raised);cursor:pointer}
+.entry:hover{background:var(--primary-surface);border-color:var(--primary)}
+.entry .l{font-size:17px;font-weight:600;line-height:1.3;display:block}
+.entry .d{font-size:13px;color:var(--ink-muted);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.busy .entry,.busy .skip{opacity:.5;pointer-events:none}
+.entry.chosen{opacity:1!important;border-color:var(--primary)}
+.skip{margin-top:8px}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--ink-muted);padding:24px}
+.empty h1{color:var(--ink);font-size:20px;margin:8px 0}
+.listpanel{position:absolute;inset:0;background:var(--surface-raised);padding:12px;overflow:auto}
+.listpanel table{width:100%;border-collapse:collapse;font-size:14px}
+.listpanel td{padding:10px 4px;border-bottom:1px solid var(--border)}
+.listpanel tr.cur td{background:var(--primary-surface)}
+.tag{font-size:12px;color:var(--danger)}
+.entrycol{position:relative}
+.ipadp .work{grid-template-columns:1fr;grid-template-rows:auto auto}
+.ipadp .preview{height:60vh;max-height:640px;flex:none}
+.ipadp .entrycol{border-left:0;border-top:1px solid var(--border)}
+.ipadp .entries{display:grid;grid-template-columns:1fr 1fr}
+.note{max-width:1280px;margin:0 auto 24px;padding:0 16px;font-size:13px;color:#222}
+</style>
+</head>
+<body>
+<div class="tools" role="toolbar" aria-label="Mockup controls">
+  <span><b>State</b>
+    <button data-state="doc" aria-pressed="true">Document</button>
+    <button data-state="running">Routing</button>
+    <button data-state="done">Done</button>
+    <button data-state="refused">Refused</button>
+    <button data-state="failed">Failed</button>
+    <button data-state="other">Routed elsewhere</button>
+    <button data-state="reopened">Reopened after refusal</button>
+    <button data-state="nopreview">No preview</button>
+    <button data-state="noentries">No entries</button>
+    <button data-state="list">Document list</button>
+    <button data-state="empty">Empty queue</button>
+    <button data-state="offline">Server unreachable</button>
+    <button data-state="invalid">Invalid config</button>
+  </span>
+  <span><b>Device</b>
+    <button data-dev="pc" aria-pressed="true">PC 1280</button>
+    <button data-dev="ipadl">iPad landscape</button>
+    <button data-dev="ipadp">iPad portrait</button>
+  </span>
+  <span><b>Lang</b>
+    <button data-lang="en" aria-pressed="true">EN</button>
+    <button data-lang="fr">FR</button>
+  </span>
+</div>
+
+<div class="stage"><div class="device" id="dev">
+  <nav aria-label="Main">
+    <span class="brand">Pointsman<span class="ver">0.2.0</span></span>
+    <a href="#" class="cur" aria-current="page">À traiter <span class="badge" id="count">7</span></a>
+    <span class="sp"></span>
+    <span class="reserved" title="E03">History</span>
+    <span class="reserved" title="E06">Incidents</span>
+    <a href="configurator.html" data-t="nav-configuration">Configuration</a>
+    <span class="reserved" title="E06">User · FR/EN</span>
+  </nav>
+  <main id="main"></main>
+</div></div>
+<p class="note">Mockup for <code>EXPERIENCE.md#queue-view</code> and <code>#routing-result-and-refusal</code>. States added after the 2026-12-11 reviews (partly delivered, held, overview) are in review-states.html. Grey dashed nav items are slots reserved for later epics and are hidden in E02. The spine wins on conflict.</p>
+
+<template id="t-entries">
+  <button class="entry" data-e="0"><span class="l">Comptabilité famille</span><span class="d">Facture ou ticket du ménage : Kesh famille et Paperless</span></button>
+  <button class="entry" data-e="1"><span class="l">Comptabilité entreprise</span><span class="d">Facture fournisseur de l'entreprise : Kesh entreprise et Paperless</span></button>
+  <button class="entry" data-e="2"><span class="l">Archive seulement</span><span class="d">Courrier à garder sans comptabilité : Paperless</span></button>
+  <button class="entry" data-e="3"><span class="l">Santé</span><span class="d">Facture médicale ou remboursement : Paperless et dossier Santé</span></button>
+</template>
+
+<script>
+const T={
+ en:{open:"Open in new tab",all:"All documents (7)",skip:"Skip to next document",entries:"Entries",
+  running:f=>`Routing <b>${f}</b> to Comptabilité famille…`,
+  done:f=>`<b>${f}</b> sent to Comptabilité famille: 2 copies delivered and verified.`,
+  refused:"<b>Not routed.</b> The destination Kesh famille is missing. Nothing was copied. The document stays in this queue.",
+  failed:"<b>Not routed.</b> The copy to Paperless failed. The document stays in this queue.",
+  other:"This document was routed from another screen.",
+  details:"Details",noprev:"No preview for this file type.",noent:"This queue has no entries yet. Add one in the configuration.",
+  empty:"Nothing waiting in À traiter.",emptyh:"New files appear here about a minute after they stop changing in the input folder.",
+  offline:"<b>Pointsman does not answer.</b> Check the network. Nothing was routed by this action.",
+  invalid:"<b>The active configuration has errors.</b> Pointsman takes no new file and routes nothing until they are fixed. <a href='configurator.html'>Open the configuration</a>",
+  lastref:"Last routing refused at 14:03 (Kesh famille): folder missing.",close:"Close",dl:"Download",
+  meta:"Taken 11 Dec 2026, 13:58 · 412 KB · input A_traiter"},
+ fr:{open:"Ouvrir dans un nouvel onglet",all:"Tous les documents (7)",skip:"Passer au document suivant",entries:"Entrées",
+  running:f=>`Envoi de <b>${f}</b> vers Comptabilité famille…`,
+  done:f=>`<b>${f}</b> envoyé vers Comptabilité famille : 2 copies déposées et vérifiées.`,
+  refused:"<b>Non envoyé.</b> La destination Kesh famille est introuvable. Rien n'a été copié. Le document reste dans cette file.",
+  failed:"<b>Non envoyé.</b> La copie vers Paperless a échoué. Le document reste dans cette file.",
+  other:"Ce document a été envoyé depuis un autre écran.",
+  details:"Détails",noprev:"Pas d'aperçu pour ce type de fichier.",noent:"Cette file n'a pas encore d'entrée. Ajoutez-en une dans la configuration.",
+  empty:"Rien en attente dans À traiter.",emptyh:"Les nouveaux fichiers apparaissent ici environ une minute après leur dernière modification dans le dossier d'entrée.",
+  offline:"<b>Pointsman ne répond pas.</b> Vérifiez le réseau. Cette action n'a rien envoyé.",
+  invalid:"<b>La configuration active contient des erreurs.</b> Pointsman ne prend aucun nouveau fichier et n'envoie rien tant qu'elles ne sont pas corrigées. <a href='configurator.html'>Ouvrir la configuration</a>",
+  lastref:"Dernier envoi refusé à 14:03 (Kesh famille) : dossier introuvable.",close:"Fermer",dl:"Télécharger",
+  meta:"Reçu le 11 déc. 2026, 13:58 · 412 Ko · entrée A_traiter"}
+};
+const I={ok:'<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#1D7A44"/><path d="M5.5 10.5l3 3 6-7" stroke="#fff" stroke-width="2" fill="none"/></svg>',
+ bad:'<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#B42318"/><path d="M10 5v6M10 13.5v1.5" stroke="#fff" stroke-width="2"/></svg>',
+ pend:'<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" stroke="#1F5FAD" stroke-width="2.5" fill="none" stroke-dasharray="30 20"/></svg>',
+ info:'<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#55606E"/><path d="M10 9v6M10 5.5v1.5" stroke="#fff" stroke-width="2"/></svg>',
+ warn:'<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l9 16H1z" fill="#7A5200"/><path d="M10 8v5M10 15v1.5" stroke="#fff" stroke-width="2"/></svg>'};
+let state="doc",lang="en";
+const F1="facture-2026-12-electricite.pdf",F2="scan_2026-12-11_1402.pdf";
+function invoice(n){return `<div class="page" role="img" aria-label="PDF page preview"><h2>${n==2?"Pharmacie du Lac":"Services industriels"}</h2><div style="color:#666">${n==2?"Quittance":"Facture n° 2026-118432"} · 30.11.2026</div><div style="height:28px"></div>
+<div class="row"><span>${n==2?"Médicaments":"Électricité, novembre"}</span><span>${n==2?"48.60":"112.35"}</span></div><div class="row"><span>${n==2?"":"Réseau"}</span><span>${n==2?"":"41.20"}</span></div>
+<div class="row" style="font-weight:700"><span>Total CHF</span><span>${n==2?"48.60":"153.55"}</span></div><div style="height:220px"></div><div style="color:#888">Page 1 / 2</div></div>`}
+function banner(kind,html,det){return `<div class="banner ${kind}" role="status" aria-live="polite">${I[kind=='neutral'?'info':kind]}<div>${html}${det?`<details><summary>${T[lang].details}</summary><ul>${det}</ul></details>`:""}</div></div>`}
+function render(){
+ const t=T[lang],m=document.getElementById('main');document.documentElement.lang=lang;
+ document.querySelector('[data-t=nav-configuration]').textContent="Configuration";
+ if(state=="empty"){m.innerHTML=`<div class="empty"><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><rect x="8" y="14" width="40" height="30" rx="4" fill="none" stroke="#9AA3AE" stroke-width="2.5"/><path d="M8 30h12l3 5h10l3-5h12" fill="none" stroke="#9AA3AE" stroke-width="2.5"/></svg><h1>${t.empty}</h1><p>${t.emptyh}</p></div>`;document.getElementById('count').textContent="0";return}
+ document.getElementById('count').textContent=state=="done"||state=="other"?"6":"7";
+ const nextDoc=(state=="done"||state=="other");const fn=state=="nopreview"?"Lettre_commune.docx":(nextDoc?F2:F1);
+ let b="";
+ if(state=="running")b=banner("pend",t.running(F1));
+ if(state=="done")b=banner("ok",t.done(F1),`<li>✓ Kesh famille — /nas/kesh/import/famille</li><li>✓ Paperless — /nas/paperless/consume</li>`);
+ if(state=="refused")b=banner("bad",t.refused,`<li>✗ Kesh famille — /nas/kesh/import/famille (missing)</li><li>– Paperless — not attempted</li>`);
+ if(state=="failed")b=banner("bad",t.failed,`<li>✓ Kesh famille — copy removed</li><li>✗ Paperless — copy failed</li>`);
+ if(state=="other")b=banner("neutral",t.other);
+ if(state=="offline")b=banner("bad",t.offline);
+ if(state=="invalid")b=banner("warn",t.invalid);
+ const prev=state=="nopreview"?`<div class="nopreview"><svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><path d="M12 4h18l8 8v32H12z" fill="#fff" stroke="#9AA3AE" stroke-width="2"/></svg><p>${t.noprev}</p><a class="btn" href="#">${t.dl}</a></div>`:invoice(nextDoc?2:1);
+ const ents=state=="noentries"?`<p class="meta">${t.noent} <a href="configurator.html">Configuration</a></p>`:`<div class="entries">${document.getElementById('t-entries').innerHTML}</div><button class="btn skip">${t.skip}</button>`;
+ const list=state=="list"?`<div class="listpanel" role="dialog" aria-label="${t.all}"><div style="display:flex;justify-content:space-between;align-items:center"><h2>${t.all}</h2><button class="btn" data-close>${t.close}</button></div><table>
+ <tr class="cur"><td>${F1}<br><span class="tag">${t.lastref}</span></td><td class="meta">13:58</td></tr>
+ <tr><td>${F2}</td><td class="meta">14:02</td></tr><tr><td>IMG_4471.jpg</td><td class="meta">14:10</td></tr><tr><td>releve-banque-nov.pdf</td><td class="meta">14:11</td></tr>
+ <tr><td>contrat-assurance-menage-2027.pdf</td><td class="meta">15:20</td></tr><tr><td>scan_2026-12-11_1531.pdf</td><td class="meta">15:31</td></tr><tr><td>Lettre_commune.docx</td><td class="meta">16:05</td></tr></table></div>`:"";
+ m.innerHTML=`${b}<div class="work ${state=="running"?"busy":""}"><section class="doccol" aria-label="Document"><div class="dochead"><h1 title="${fn}">${fn}</h1><span class="meta">${t.meta}</span>
+ <span class="links"><a class="btn" href="#">${state=="nopreview"?t.dl:t.open}</a><button class="btn" data-state-go="list">${t.all}</button></span>${state=="reopened"?`<span class="lastref">${t.lastref}</span>`:""}</div>
+ <div class="preview">${prev}</div></section><aside class="entrycol" aria-label="${t.entries}"><h2>${t.entries}</h2>${ents}${list}</aside></div>`;
+ if(state=="running")m.querySelector('.entry').classList.add('chosen');
+}
+document.addEventListener('click',e=>{
+ const s=e.target.closest('[data-state]');if(s){state=s.dataset.state;sync();render();return}
+ const g=e.target.closest('[data-state-go]');if(g){state=g.dataset.stateGo;sync();render();return}
+ if(e.target.closest('[data-close]')){state="doc";sync();render();return}
+ const d=e.target.closest('[data-dev]');if(d){const v=document.getElementById('dev');v.className='device '+(d.dataset.dev=='pc'?'':d.dataset.dev);document.querySelectorAll('[data-dev]').forEach(b=>b.setAttribute('aria-pressed',b==d));return}
+ const l=e.target.closest('[data-lang]');if(l){lang=l.dataset.lang;document.querySelectorAll('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',b==l));render();return}
+ const en=e.target.closest('.entry');if(en&&state!="running"){state="running";sync();render();setTimeout(()=>{state="done";sync();render()},900)}
+});
+function sync(){document.querySelectorAll('[data-state]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.state==state))}
+/* Deep link for review: #state=refused&dev=ipadp&lang=fr */
+{const h=new URLSearchParams(location.hash.slice(1));if(h.get('state'))state=h.get('state');if(h.get('lang'))lang=h.get('lang');if(h.get('dev'))document.getElementById('dev').className='device '+h.get('dev');sync();}
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,657 @@
+---
+title: "Pointsman v1 — Architecture Spine"
+template: arch-spine
+version: 1.3.0
+status: final
+created: "2026-12-11"
+updated: "2026-12-12"
+sources:
+  - _bmad-output/initiative-pointsman-v1/initiative-pointsman-v1.md
+  - _bmad-output/initiative-pointsman-v1/prd-pointsman/prd-pointsman.md
+  - _bmad-output/initiative-pointsman-v1/reviews/review-workflow-2026-12-11.md
+  - _bmad-output/initiative-pointsman-v1/reviews/review-records-2026-12-11.md
+  - _bmad-output/initiative-pointsman-v1/tickets/tickets.toml
+  - _bmad-output/initiative-pointsman-v1/tickets/epic-pipeline-and-skeleton/epic-pipeline-and-skeleton.md
+  - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/epic-first-switch.md
+  - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md
+  - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/nas-trial-j2.md
+  - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md
+  - Kesh repository (~/devel/kesh): Cargo.toml, Dockerfile, rust-toolchain.toml
+  - crates.io API and static.rust-lang.org, read 2026-12-11 (versions in Stack)
+---
+
+# Pointsman v1 — Architecture Spine
+
+## Table of Contents
+
+- [Context and inherited invariants](#context-and-inherited-invariants) — what this spine obeys; the decisions of 2026-12-11 after the reviews
+- [Coupling radar](#coupling-radar) — cross-epic signals from the saved notes and the reviews
+- [Design paradigm and boundaries](#design-paradigm-and-boundaries) — one process, modules, dependency direction
+- [Invariants and decisions](#invariants-and-decisions) — AD-1 to AD-20 and AD-34 to AD-39: stack, configuration, intake, store, queues, routing, copies, snapshot, rights, agents, records, alerts
+- [Consistency conventions](#consistency-conventions) — names, IDs, times, errors, logs
+- [Stack](#stack) — pinned versions
+- [Structural seed and operations](#structural-seed-and-operations) — container, volumes, snapshot, scaffold, ERD
+- [Contract index](#contract-index) — where shared contracts live
+- [Capability map](#capability-map) — epic to module and AD
+- [Explicitly deferred decisions](#explicitly-deferred-decisions) — what waits for an epic
+- [Review findings: adopted, adapted, not adopted](#review-findings-adopted-adapted-not-adopted) — WF-* and RM-* traced to ADs
+- [Open questions](#open-questions) — still to decide or ask
+
+## Context and inherited invariants
+
+Spine for the [Pointsman v1 initiative](../initiative-pointsman-v1.md) and its [PRD](../prd-pointsman/prd-pointsman.md). No parent `arch-enterprise`. Greenfield: the repository holds no code yet. The [Kesh](https://github.com/guycorbaz/kesh) project is a reference for the release pipeline (build on tag, smoke test, push), not a convention to ratify.
+
+Stakes: launch. Pointsman runs in a household and must also run in an SME (initiative Notes, 2026-12-11). One developer builds it. Routings before E06 are real copies of real documents, not trials (initiative Notes, 2026-12-11), so every safety rail that protects a document (duplicate guard, snapshot, partial delivery tracking) starts in E02.
+
+**Revision 1.1.0 (2026-12-11)** integrates the administrator's decisions taken after the [workflow review](../reviews/review-workflow-2026-12-11.md) (WF-*) and the [records review](../reviews/review-records-2026-12-11.md) (RM-*), recorded in the initiative Notes, and the review findings the architecture can fix. New ADs AD-34 to AD-39; amended AD-5, AD-7, AD-8, AD-10 to AD-18. The [traceability table](#review-findings-adopted-adapted-not-adopted) maps every finding to its AD or open question.
+
+**Revision 1.2.0 (2026-12-12)** applies the administrator's acceptance of every joint recommendation (initiative and E02 ticket Notes, 2026-12-12): the settings and floors marked pending are kept (AD-5, AD-13, AD-17, AD-34); the publish order, the per-destination reading of "same entry" and the per-copy choice for another entry are decided (AD-11, AD-35); the defaults are decided (`min_free_mb` 1024, `copy_timeout` 300 s, `reappear_days` 7, snapshot at 02:30, journal 365 days); E02 offers no discard exit for a held duplicate and no "take it anyway" for a possibly incomplete file (AD-7, AD-10); E02 builds its stories in the order S4, S2, S5, S6, S3, S1; E06 is split and a new epic **E10 Alerts** owns the alert emails, the digest and OKR-4 (AD-16, Capability map); the digest carries no age (AD-16, OQ-18 settled).
+
+**Revision 1.3.0 (2026-12-12)** applies the [NAS trial J2](../tickets/epic-first-switch/arch-epic-first-switch/nas-trial-j2.md) results and the administrator's decisions (E02 ticket Notes, 2026-12-12): hard links are not used at the destinations, so the executor publishes by `renameat2(RENAME_NOREPLACE)` only (AD-11); a staging folder and its destination sit under the same bind mount (AD-17, AD-34); the input is not fed by Synology Drive, and the reappearance guard stays as a safeguard (AD-7); a file the container deletes does not reach the Synology recycle bin (AD-34). The J2 open question is closed.
+
+OKR bounds every AD is checked against:
+
+| OKR | Passable | Good | What it asks of the architecture |
+| --- | --- | --- | --- |
+| Routed through Pointsman (OKR-1) | 80 % | 95 % | Triage fast enough to beat copying by hand: median ≤ 30 s per document (counter-metric), measured without the person's identity |
+| Found missing (OKR-2) | ≤ 1 / month | 0 over 3 months | No lost copy, no silent half route, no copy left downstream untracked |
+| Correct routing (OKR-3) | ≤ 5 / 100 | ≤ 2 / 100 | Undo and re-route recorded in the journal; a re-route delivers only the missing copies |
+| Failures surface (OKR-4) | < 24 h | < 1 h | Incident to email without a person watching; a hung executor is visible |
+| Set up by someone else (OKR-5) | outside person, helped | outside person, alone | One image, one Compose file, one configuration, no extra service; a written destination contract and restore procedure |
+
+Inherited invariants, by handle: all or nothing (INV-1), verified release (INV-2), no silent double routing (INV-3), when in doubt nothing (INV-4), destination check (INV-5), only the configured subfolder (INV-6), stable files only (INV-7), actor recorded (INV-8), no hidden half route (INV-9), retained originals (INV-10), configuration only (INV-11), no secrets shipped (INV-12), data stays inside (INV-13), content-free alerts (INV-14).
+
+**INV-1 as restated by the administrator (2026-12-11):** all or nothing for what Pointsman may remove; anything left downstream is reported and tracked; a partially delivered document records its delivered copies. This spine reads it with three consequences: a re-route delivers only the missing copies (AD-35); copies go to destinations whose consumer keeps files, or whose behaviour is unknown, last (AD-11); Pointsman never deletes a copy without a person's confirmation unless the administrator allowed deletion for that destination (AD-34). The PRD wording of INV-1 is John's to restate.
+
+**Pointsman is not an archive** (initiative decision, settles OQ-6). Legal retention belongs to the archive downstream. Once a consumer takes a copy, the consumer's copy and trail are the record of reference. The retained original exists to correct a routing; the journal is supporting evidence. "Routed" means every copy delivered to its folder and verified against the fingerprint; it never means a consumer accepted the file.
+
+Shared nouns are used verbatim from the PRD [Shared nouns and seams](../prd-pointsman/prd-pointsman.md#shared-nouns-and-seams): Input, Document, Internal store, Fingerprint, Fingerprint index, Queue, Entry, Route, Destination, Option list, Retained original, Actor, Journal, Incident, and from v2 Proposal. This spine adds six technical names: **Routing** (one execution of a route on one document), **Step** (one action of a routing), **Copy** (one file Pointsman placed in, or found already present at, a destination, tracked until removed or expired, AD-35), **Claim** (a person's lease on a document in a queue), **Outbox** (alerts waiting to be sent), and **Snapshot** (a consistent copy of `/data`, AD-36).
+
+## Coupling radar
+
+Cross-cutting signals swept from the PRD Epic map saved notes, the initiative Notes and the two reviews:
+
+| Signal | Source | Epics that touch it | Settled by |
+| --- | --- | --- | --- |
+| Configuration format set by E02 and edited in the web configurator from E02; every later epic adds settings and validation | E02, E05 notes; initiative decision on linear build | E02–E07 | AD-5, AD-6, AD-20 |
+| Queue model with nested queues, Held state, undo | PRD state diagram; E03, E04 | E02, E03, E04, E05 | AD-10, AD-15 |
+| Held state starts in E02: minimal duplicate guard, and hold after a restore | Initiative decisions 2026-12-11; WF-D1, RM-B1 | E02, E03 | AD-7, AD-10, AD-36 |
+| Journal records the actor; implicit actor until E06; agent never executes (v2) | INV-8; initiative decisions | E02, E03, E06, (E08) | AD-14, AD-38 |
+| Destination consumer behaviour (takes, keeps, unknown) and permission to delete | Initiative decision; WF-C1, RM-D1 | E02, E03, E05, E07 | AD-34 |
+| Copies tracked per document; partial delivery; re-route delivers only missing copies | INV-1 restated; WF-B1, RM-I3 | E02, E03 | AD-11, AD-35 |
+| Incidents from E03 feed emails in E10; "copy not taken after delay" | E03 description; E10 (E06 split, 2026-12-12); initiative decision | E03, E10 | AD-12, AD-16, AD-34 |
+| Retention, fingerprint index and journal rotate separately; floors | PRD scope; RM-M2; initiative decision (90 days) | E03, E05 | AD-13 |
+| Consistent snapshot of `/data` and restore from E02 | Initiative decision; RM-B1 | E02, E07 | AD-36 |
+| Two triagers see different documents; per-queue access rights in v1 | E06 note; initiative decision (OQ-7) | E02, E06 | AD-15, AD-37 |
+| Triage time without identity; logs without names; journal export (E06); security events | Initiative decisions; RM-I6, RM-I7, RM-I8 | E02, E06, E07 | AD-39 |
+| Self-contained page, no external resource | E01-REQ-13; INV-13 | E01–E07 | AD-2, AD-3 |
+| UI in English and French | CAP-10 | E01–E06 | AD-4 |
+| Undo removes copies it can and states which destination consumed the file | E03 note; WF-I2, WF-I3, WF-M2 | E02, E03 | AD-18, AD-34, AD-35 |
+| Option list subfolder created when missing, never the option folder | E04 note; INV-6 | E04 | AD-11 |
+| An entry is removable only when its queues are empty; history stays readable | E05 note | E02, E05 | AD-6, AD-13 |
+| Store, index and configuration in the NAS backups | E07 note | E01, E02, E07 | AD-36, AD-17 |
+| Hung destination mount freezes routing | WF-I4 | E02, E03, E10 | AD-11, AD-16 |
+
+## Design paradigm and boundaries
+
+**Paradigm: a modular monolith.** One Rust binary, one process, one container. Inside the process, long-lived tokio tasks do the background work; SQLite holds every record; the file system holds document bytes. No message broker, no second container, no external database.
+
+Modules (one crate, modules under `src/`):
+
+| Module | Owns | May call |
+| --- | --- | --- |
+| `config` | Configuration types, validation, TOML import and export; the live configuration snapshot | — |
+| `store` | The SQLite database, migrations, configuration revisions, document files in the internal store, copies, every state transition | `config` (types) |
+| `intake` | Polling inputs, stability and completeness checks, moving files into the internal store | `store`, `config` |
+| `routing` | The route executor, destination checks, stage, verify and publish, copy removal, undo | `store`, `config` |
+| `queues` | Queue views, claims, option lists read from the file system | `store`, `config`, `auth` |
+| `alerts` | The outbox, the mailer, the digest (E10) | `store`, `config` |
+| `auth` | Actors, the access check `auth::may` (always allows until E06), users, sessions, roles (E06) | `store` |
+| `i18n` | Fluent bundles and the lookup helper | — |
+| `web` | axum router, handlers, askama templates, embedded assets | every module above except `store` directly |
+| `jobs` | Scheduler for the nightly snapshot (E02), retention purge, journal rotation, digest | `store`, `alerts` |
+
+```mermaid
+flowchart TD
+    web --> queues
+    web --> routing
+    web --> auth
+    web --> config
+    web --> i18n
+    jobs --> alerts
+    jobs --> store
+    intake --> store
+    queues --> store
+    queues --> auth
+    routing --> store
+    routing --> auth
+    alerts --> store
+    auth --> store
+    intake --> config
+    queues --> config
+    routing --> config
+    alerts --> config
+    store --> config
+```
+
+Core entity ownership: `store` is the only module that reads or writes SQLite and the document files. Every other module goes through `store` functions.
+
+Telemetry hooks for the OKRs, all read from the database (no external telemetry, INV-13):
+
+| Measure | Signal |
+| --- | --- |
+| OKR-1 routed documents per month | `routing.done` events |
+| OKR-3 undo and re-route | `routing.undone` events, and a `routing.done` on a document that already had one |
+| OKR-4 failure to email | `incident.opened` time against the outbox `sent_at` of its email |
+| Triage time counter-metric | Per-day counts of triage durations in whole seconds, with no actor and no document (AD-39) |
+
+## Invariants and decisions
+
+### AD-1 — One binary, one container, no extra service
+
+- **Binds:** all
+- **Prevents:** a second container (database, broker, front-end server) that an outside installer must also run, breaking OKR-5.
+- **Rule:** Pointsman ships as one binary in one image. The image runs no other process.
+- **Why:** an SME installs one image and one Compose file (OKR-5); the load is 10 to 30 documents per week.
+
+### AD-2 — Server-rendered HTML with htmx, no JavaScript build
+
+- **Binds:** E01, E02, E04, E05, E06
+- **Prevents:** a single-page application and a Node toolchain arriving mid-initiative; two rendering styles side by side.
+- **Rule:** axum serves HTML rendered by askama templates. htmx, vendored into the binary, swaps page fragments. The repository holds no `package.json`.
+- **Rule:** custom JavaScript stays in small files under `assets/js/`, embedded into the binary, with no bundler.
+- **Why:** one developer; askama checks templates at compile time; the queue, preview, history and configurator screens are forms and lists. Kesh's Svelte front end costs a second build chain Pointsman does not need.
+
+### AD-3 — Nothing leaves the network except the alert email
+
+- **Binds:** all
+- **Prevents:** a page loading a font, script or style from a CDN; an update check; remote logging (INV-13).
+- **Rule:** the binary embeds every asset with rust-embed. Every response carries `Content-Security-Policy: default-src 'self'`.
+- **Rule:** the only outbound connection Pointsman opens is to the configured SMTP server.
+
+### AD-4 — Every UI string through Fluent from E01
+
+- **Binds:** E01–E07
+- **Prevents:** hard-coded English strings that E06 must hunt down to add French.
+- **Rule:** templates and handlers take every user-facing string from Fluent files `locales/en/*.ftl` and `locales/fr/*.ftl`, embedded in the binary.
+- **Rule:** a CI test fails when a key exists in one language and not the other.
+- **Rule:** names and descriptions written in the configuration (entries, queues, destinations) show as written; Pointsman does not translate them.
+- **Why:** Fluent handles French plurals; Kesh already uses it, so the knowledge carries over.
+
+### AD-5 — The configuration lives in SQLite as whole revisions (OQ-3)
+
+- **Binds:** E02–E07
+- **Prevents:** two sources of truth (a file edited by hand while the web UI saves elsewhere); a schema migration each time an epic adds a setting; a routing that cannot say which configuration ran it.
+- **Rule:** the database holds the configuration as a list of revisions. Each revision is one whole configuration, stored as canonical TOML text, with its actor and time.
+- **Rule:** Pointsman never changes a stored revision. Each save from the configurator, and each import, adds a new revision; one revision is active.
+- **Rule:** one function, `store::activate_revision`, adds and activates every revision: import, configurator save, reactivation and schema conversion all call it.
+- **Rule:** `activate_revision` runs the pure validation of `config`, then a state check, then adds the revision, in one transaction. IF either check fails, THEN Pointsman adds nothing and shows each error with its field or line.
+- **Rule:** the state check refuses a revision that removes an input, queue, entry or destination still referenced by a document in `queued`, `held` or `routing`, or a destination that still holds a tracked copy in state `present` of a document not yet `routed` (AD-35, E02-REQ-122).
+- **Rule:** WHEN `activate_revision` commits, Pointsman swaps the live configuration snapshot at once, without a restart. The next intake scan, the next page and the next routing use the new revision. A revision added by another process (the repair CLI) is picked up on the next use: the server compares the highest revision number before each scan, page and routing start, and reloads when it changed (no timer task).
+- **Rule:** a routing already running finishes with the revision it started with. Every routing records the revision that ran it.
+- **Rule:** no configuration setting needs a restart. Settings that cannot change while the process runs (the listening port) are environment variables of the container, not configuration.
+- **Rule:** IF a revision shortens `retention_days`, `fingerprint_days` or the journal retention, THEN the configurator asks for confirmation before saving; the next purge deletes for good.
+- **Rule (RM-M2; decided 2026-12-12):** validation sets floors: every retention is at least 7 days, and the journal retention is at least the retention of originals. The configurator refuses values below them.
+- **Rule:** the administrator can make an earlier revision active again; Pointsman converts it to the current schema and adds it as a new revision.
+- **Rule:** `config` holds one conversion function per schema step (`1 → 2`, `2 → 3`), applied in a chain. A new optional key with a default does not change `schema`; a renamed, removed or restructured key does, and adds a conversion. No conversion code exists until schema 2 exists (RM-M4).
+- **Rule:** WHEN a new Pointsman version changes the configuration schema, Pointsman converts the active revision into a new revision at start, with actor `system`. Older revisions stay readable as text.
+- **Rule:** IF the active revision is invalid at start, THEN Pointsman starts, takes no file, routes nothing, and shows the errors to the administrator.
+- **Rule:** the configuration holds no secret and no user. The SMTP password lives in a separate database table, entered in the web UI (E10), and never appears in a revision or an export. Users live in the database (AD-14).
+- **Why:** the web UI is the normal way to configure (E05, OKR-5). Whole revisions keep the history, allow a rollback, tie each routing to its configuration, and let an epic add a setting without a migration. Comments give way to `description` fields.
+
+### AD-20 — A web configurator from E02; TOML is the exchange format
+
+- **Binds:** E02, E05, E06, E07
+- **Prevents:** a configuration that needs a shell or a hand-written file to change; a configurator built in one block at E05 for settings three epics already fixed; an install that cannot be repaired when the UI does not start.
+- **Rule:** the web UI is the way to configure Pointsman. From E02, a configurator page edits every setting E02 introduces: inputs, destinations with their consumer settings, queues, entries and their routes, and the install-wide store and snapshot settings. Each save adds a revision (AD-5).
+- **Rule:** each later epic adds its own settings to the configurator in the change that introduces them (AD-6).
+- **Rule:** from E02, the same page imports a TOML file as a new revision and exports the active revision as TOML.
+- **Rule:** E05 completes the configurator: dry run of a route on a queued document, revision history and rollback, the rules for removing an entry. The dry run writes nothing in any destination (WF-C7).
+- **Rule:** WHEN the database holds no revision, the web UI shows only the configurator, open on an empty configuration.
+- **Rule:** import and configurator save use the same validation code.
+- **Rule:** the command `pointsman config import -` (through `docker exec`) exists for repair only. The documentation presents it as a last resort.
+- **Rule (E06):** only the administrator role may import, export or save a configuration (AD-37).
+- **Why:** an outside installer configures from the browser (OKR-5). An exported file serves as a readable backup, as the example in the repository (`examples/pointsman.toml`, placeholders only, INV-12) and as the documentation's reference.
+
+### AD-6 — Configuration shape: named objects referenced by id
+
+- **Binds:** E02–E07
+- **Prevents:** entries that repeat destination paths; two epics adding the same setting under different names; typos ignored silently.
+- **Rule:** a configuration declares arrays of tables, each item with a stable `id` (lowercase ASCII, `-` between words): `[[input]]`, `[[destination]]`, `[[queue]]`, `[[entry]]`, `[[option_list]]`. Settings for the whole install sit in `[store]`, `[snapshot]`, `[journal]`, `[smtp]`, `[alerts]`.
+- **Rule:** an input names the queue its documents enter. An entry names the queue it shows in and either a route (an ordered list of actions referring to destinations by `id`) or a queue it opens. A route never holds a condition.
+- **Rule:** a destination declares its consumer's behaviour and the administrator's permission to delete there (AD-34). These are generic settings; no value names a product (INV-11).
+- **Rule:** a configuration starts with `schema = 1`. Every table rejects unknown keys.
+- **Rule:** the journal stores the `id` and the label of an entry at routing time, so the history stays readable after the entry is removed.
+- **Rule:** an epic that adds a setting adds it to the schema, to the validation, to the configurator, to `examples/pointsman.toml` and to `docs/configuration.md` in the same change.
+- **Note:** E02 owns the exact keys: [contract.yaml](../tickets/epic-first-switch/arch-epic-first-switch/contract.yaml) `configuration`; the example is [pointsman.example.toml](../tickets/epic-first-switch/arch-epic-first-switch/pointsman.example.toml), placeholders only (INV-12).
+
+### AD-7 — Intake by polling, a quiet period and a completeness check (OQ-4)
+
+- **Binds:** E02, E03, (E09)
+- **Prevents:** a half-written scan taken (INV-7); a file still changing when a consumer reads its copy; an install limited to one input folder; files left in an input that nobody sees; `/data` filled by an archive campaign.
+- **Rule:** the configuration declares one or more inputs (`[[input]]`). The `intake` task lists each input every `scan_interval` seconds. It never uses inotify.
+- **Rule:** `intake` takes a file only when its size and modification time are unchanged for `quiet_period` seconds across at least two scans.
+- **Rule (WF-I5):** for types it can recognise by their first bytes, `intake` also checks that the file ends as a complete file: a PDF ends with `%%EOF` (followed only by white space), a JPEG with the end-of-image marker. IF the check fails, THEN `intake` leaves the file in the input, counts it as possibly incomplete, and checks it again at each scan. Other types have no such check.
+- **Rule (E02-OQ-25, decided 2026-12-12):** Pointsman offers no "take it anyway" action for a possibly incomplete file; it is fixed at the source.
+- **Rule:** `intake` skips names starting with `.` or `~$`, and names matching the input's configured `ignore` patterns. Pointsman ships no default pattern beyond those two (INV-11).
+- **Rule (WF-I6):** `intake` keeps, per input, the count of files present but not taken, by reason (waiting for the quiet period, possibly incomplete, empty, in a subfolder, ignored, unreadable name, low space). The overview shows the counts; never the names.
+- **Rule (WF-I8):** IF the free space of `/data` is below `[store] min_free_mb` plus the file's size, THEN `intake` takes nothing and the input status shows low space. Routing of queued documents goes on.
+- **Rule:** `intake` copies the file into the internal store, hashing the bytes it writes, fsyncs the copy, then reads it back from disk and compares the hash (RM-M1). It then checks the source size and modification time again. IF the read-back differs or the source changed, THEN `intake` discards the copy and waits for the next quiet period.
+- **Rule:** `intake` deletes the source only after the copy is fsynced, read back, and its document row is committed. The row records the source path, size and modification time.
+- **Rule:** IF a source file matches a document row by path, size, modification time and fingerprint, THEN `intake` deletes the source and creates no document. This covers a crash between the commit and the deletion, and (WF-I7) a file that Synology Drive brings back after the deletion, within the input's `reappear_days`. Each such deletion is journaled. The reference input is not, in principle, fed by Synology Drive (decided 2026-12-12); the guard stays as a safeguard.
+- **Rule (minimal duplicate guard, from E02):** IF the fingerprint of a new document equals the fingerprint of another document not yet `expired`, or (from E03) is in the fingerprint index, THEN `intake` sets the new document to `held` with reason `duplicate` (INV-3).
+- **Rule:** `scan_interval` and `quiet_period` are settings of each input. Defaults: `scan_interval = 10`, `quiet_period = 60` (seconds); `reappear_days = 7` and `[store] min_free_mb = 1024` (decided 2026-12-12, E02-OQ-26). The documentation advises a longer quiet period for inputs fed by a sync client or a slow upload, and a separate input and queue for an archive campaign (WF-I5, WF-I8).
+- **Why:** inputs are local folders on the NAS, bind-mounted into the container. A quiet period does not prove a file is complete (a sheet feeder can pause longer than 60 s), so the completeness check catches the common types; leaving an incomplete file in the input is safer than taking it, because deleting the source of a file a scanner still writes loses its remaining pages.
+
+### AD-8 — SQLite is the single record
+
+- **Binds:** E02–E06
+- **Prevents:** queue state in folders, journal in log files and index in a JSON file drifting apart after a crash.
+- **Rule:** one SQLite database, `/data/pointsman.db`, in WAL mode, holds the configuration revisions, documents, queues membership, routings, steps, copies, the journal, the fingerprint index, incidents, users, sessions, claims, triage-time counts and the outbox.
+- **Rule:** only the `store` module opens the database. One connection writes; writes run on a blocking thread, never on the async runtime.
+- **Rule:** migrations are numbered SQL files in `migrations/`, applied at start, never edited after release.
+- **Rule:** the database is backed up only through the snapshot (AD-36), never by copying the live file.
+- **Why:** transactions give INV-1 and INV-9 their footing; one file is one backup line (E07).
+
+### AD-9 — Document identity and the internal store layout
+
+- **Binds:** E02–E06
+- **Prevents:** two documents with the same content overwriting each other; file names used as keys.
+- **Rule:** each document gets a UUIDv7 at intake. Its bytes live at `/data/documents/<uuid>`. The original file name lives in the database. A file under `/data/documents/` is never modified after its row commits; only the retention purge deletes it.
+- **Rule:** the fingerprint is the SHA-256 of the original bytes, stored as lowercase hex.
+- **Rule:** intake writes to `/data/tmp/` and renames into `/data/documents/`; both are on the same volume.
+- **Rule:** `/data` sits outside every synchronized folder (PRD Internal store).
+
+### AD-10 — Queues are rows, states change in one place
+
+- **Binds:** E02–E05
+- **Prevents:** a queue implemented as a folder; two epics changing a document's state by different paths and forgetting the journal.
+- **Rule:** a document row holds `queue_id` and `state`. States are the PRD's: `queued`, `held`, `routing`, `routed`, `expired`.
+- **Rule:** a `held` document carries a reason: `duplicate` (AD-7, from E02), `restored` (AD-36, from E02). Only a person releases a hold (AD-38); the release is journaled with that person.
+- **Rule (E02-OQ-24, decided 2026-12-12):** E02 offers no discard exit for a held duplicate; it waits until a person confirms. Trash arrives with E03.
+- **Rule:** a `queued` document with at least one copy in state `present` (AD-35) is **partially delivered**. This is derived from the copies, not a sixth state.
+- **Rule:** an entry that opens a queue changes `queue_id`; the state stays `queued`.
+- **Rule:** every state change goes through one `store` function. That function writes the journal event in the same transaction.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: intake
+    [*] --> held: intake, fingerprint already seen (duplicate)
+    queued --> held: restore from a snapshot (restored)
+    held --> queued: a person confirms
+    queued --> queued: entry opens a queue
+    queued --> routing: a person chooses an entry
+    routing --> routed: every copy verified and published
+    routing --> queued: refused, failed, or restart (partially delivered when copies stay)
+    routed --> queued: undo
+    routed --> expired: retention over
+    expired --> [*]
+```
+
+### AD-11 — One executor, write-ahead routing, copy then verify then rename
+
+- **Binds:** E02–E05
+- **Prevents:** two routings racing on the same destination; a copy reported done but never verified (INV-2); a consumer taking a partial file; a copy published but unrecorded after a crash; a hung mount freezing every routing unseen; a stray copy in a destination that keeps files.
+- **Rule:** one `routing` task runs one routing at a time, from a channel.
+- **Rule:** before the first copy, the executor writes the routing and its planned steps with state `running`.
+- **Rule:** before the first copy, the executor checks that every destination folder exists and is writable. A destination may name a marker file, in the folder or in its parent, that must also exist. IF a check fails, THEN the executor refuses the routing with state `refused` and, from E03, opens an incident (INV-5). The check writes no file in any destination (WF-C7).
+- **Rule:** the executor works in two phases. **Stage:** for each copy, in route order, it writes `.pointsman-<step id>.part` in the destination's staging folder (or in the destination), fsyncs it, reads it back from disk, and compares its SHA-256 with the fingerprint; it commits each staged step. **Publish:** only when every copy is staged and verified, it gives each copy its final name.
+- **Rule (E02-OQ-23b, decided 2026-12-12):** the publish order puts destinations whose consumer takes files first, and destinations whose consumer keeps files or is unknown last; within each group, route order (AD-34).
+- **Rule (WF-B2):** before each publish, the executor commits the chosen final name on the step (write-ahead). It then publishes and commits the copy (AD-35).
+- **Rule (WF-I1, decided 2026-12-12):** the executor publishes only with `renameat2(RENAME_NOREPLACE)`, which a watching consumer sees as a file moved in and a polling consumer as a complete file, and which never replaces an existing name (`EEXIST`). There is no hard-link fallback: the administrator does not use hard links at the destinations. WHERE the call is refused (unsupported, blocked, or across mounts), the step fails with `publish_unsupported`, its `.part` file is removed, and the publish-failure rule below applies.
+- **Rule:** IF the final name exists with the same fingerprint, THEN the step is done as `already_present`; the copy is tracked as not Pointsman's own (AD-35). IF it exists with other content, THEN the destination's collision policy applies: add ` (2)`, ` (3)` and so on before the extension, or fail the step with `name_taken` (WF-C5). The executor never overwrites.
+- **Rule (WF-I4):** every file operation of a step runs on a blocking thread under a deadline (the destination's `copy_timeout`). IF the deadline passes, THEN the step fails with `timeout`; a publish that timed out leaves its step `uncertain`, which the next routing of that document, or the next start, probes (AD-12).
+- **Rule:** IF a step fails during the stage phase, THEN nothing is published: the executor removes the `.part` files, sets the routing to `failed` and returns the document to its queue.
+- **Rule:** IF a step fails during the publish phase, THEN the executor removes the copies this routing published only WHERE the destination allows deletion (AD-34), each only if it still matches the fingerprint and is not `already_present`. Every other copy stays, is tracked as `present`, and the document returns to its queue partially delivered (INV-1 restated, AD-35).
+- **Rule:** WHEN every copy is published, the executor sets the routing to `done` and the document to `routed`; from E03 it adds or refreshes the fingerprint in the fingerprint index. "Done" means delivered and verified, not accepted by the consumer.
+- **Rule:** routing states are `running`, `done`, `failed`, `refused`, `incomplete` and `undone`; no epic adds another without amending this AD.
+- **Rule:** the executor creates only the option list's configured subfolder, inside an existing option folder (INV-6).
+- **Rule (WF-I4):** the executor updates a heartbeat. `/health` and the overview's data (not only `/health`) show whether the executor is idle, running or stalled, and the age of the oldest running routing. From E03, a routing running longer than its deadlines allow opens an incident.
+- **Why:** with 30 documents a week, one executor costs nothing and removes every race. Staging every copy before publishing any moves almost every failure (write, space, verify, timeout) before the first publish, so most failures leave nothing downstream; the rename publish wakes consumers that watch for files moved in.
+
+### AD-12 — Restart reports, never resumes (INV-9)
+
+- **Binds:** E02, E03, E10
+- **Prevents:** a half route resumed silently, or forgotten; a copy published just before a crash and never recorded (WF-B2).
+- **Rule:** at start, before the listener and intake start, `store` finds every routing in `running`. For each, it removes the `.part` files of steps not published, probes each step whose final name was recorded but not committed as published, marks the routing `incomplete`, returns the document to its queue, and (from E03) opens an incident.
+- **Rule:** the probe decides from the file system: the `.part` file still present means not published; the final name present with the fingerprint means published; neither present after a recorded publish means published and already gone (taken or moved). A published copy is tracked as `present` or `gone` (AD-35). The fault test `crash_between_publish_and_commit` covers it.
+- **Rule:** the executor does not delete the finished copies an incomplete routing left; they stay tracked, and the document is partially delivered.
+- **Note:** the PRD Epic map (v1.6.0) says E03 reports routes interrupted by a restart "as incomplete, not resumed", in line with INV-9 and this AD; E02 already reports them (E02 AD-29).
+
+### AD-13 — Three records, three retentions
+
+- **Binds:** E02, E03, E05
+- **Prevents:** a journal purge that empties the fingerprint index; a retention purge that breaks the history; a journal shorter than the originals it explains.
+- **Rule:** retained originals (`[store] retention_days`, default 90, initiative decision), the journal (`[journal] retention_days`, default 365) and the fingerprint index (`[store] fingerprint_days`, default 365) each have their own setting and their own purge in `jobs`.
+- **Rule (RM-M2, decided 2026-12-12):** floors (AD-5): each at least 7 days; the journal at least `[store] retention_days`.
+- **Rule:** the index holds one row per fingerprint with the time of its last `done` routing. The index purge removes only rows whose last routing is older than `fingerprint_days`. No other purge touches the index. An undo keeps the index row and marks it undone (WF-M1, RM-I3).
+- **Rule:** the retention purge deletes the file and sets the document to `expired`; the row and its copies stay as long as the journal references them.
+- **Rule:** until E03 adds the purge, E02 keeps every original.
+- **Rule:** the journal default of 365 days is decided (2026-12-12, E02-OQ-26).
+
+### AD-14 — Every mutation carries an Actor
+
+- **Binds:** E02–E06, (E08)
+- **Prevents:** E06 retrofitting the actor into every handler; journal rows without an actor (INV-8).
+- **Rule:** every handler that changes state takes an `Actor` extractor. Every `store` mutation takes an `Actor` argument.
+- **Rule:** until E06, the extractor returns one implicit actor, `local`. E06 replaces the extractor with a session lookup; handlers do not change.
+- **Rule:** an `Actor` is a kind (`person`, `system`, later `agent`) and an id. `system` covers start-up work, purges, the snapshot and schema conversion. The journal stores both.
+- **Rule:** access rights are a check on the `Actor`, never a second actor model (AD-37). Person-only actions take a narrower type (AD-38).
+- **Rule (E06):** WHEN no user exists, the web UI shows only a page that creates the first administrator.
+- **Rule (E06):** passwords are hashed with Argon2id; sessions live in the database; the session cookie is `HttpOnly` and `SameSite=Strict`.
+
+### AD-15 — Claims keep two triagers apart
+
+- **Binds:** E02, E04, E06
+- **Prevents:** two people routing the same document at once.
+- **Rule:** opening a document in a queue view takes a claim for that actor, with a lease of five minutes renewed while the page stays open (an htmx polling attribute, no custom script). Claims are keyed by actor.
+- **Rule:** the queue view offers the oldest unclaimed document first. Choosing an entry checks the claim in the same transaction as the move to `routing`.
+- **Rule (WF-M4):** opening a document whose live claim belongs to another actor shows it read-only, with the holder and the claim's expiry. Before E06, one actor exists, so this view appears only from E06.
+- **Rule:** claims are live state, not records: the journal does not record claims (AD-39).
+- **Why:** E02 has one actor, so claims cost nothing then; E06 gets "two triagers see different documents" without changing the model.
+
+### AD-16 — Alerts through an outbox, content-free by type (INV-14)
+
+- **Binds:** E03, E10 (alert emails, digest and OKR-4 moved from E06 on 2026-12-12)
+- **Prevents:** an alert email that names a document; an email lost when SMTP is down.
+- **Rule:** opening an incident writes an outbox row in the same transaction. The `alerts` task sends pending rows and retries every minute.
+- **Rule:** the mail builder takes only a struct of kinds and counts. That struct has no field that can hold a name, path or content.
+- **Rule:** the mailer sends one email per incident and one digest per configured period; it never sends one per scan cycle.
+- **Rule (WF-I6):** the digest carries, per kind, the count of waiting documents and the count of files present but not taken in inputs. It carries no age (OQ-18, decided 2026-12-12): INV-14 stays as written, and the age of the oldest waiting document shows on the overview only.
+- **Check:** retry every minute keeps incident-to-email under 15 minutes while SMTP answers, inside OKR-4 Good (< 1 h).
+
+### AD-17 — Container contract
+
+- **Binds:** E01, E02, E07
+- **Prevents:** a container that cannot write to the shared folders (the Paperless UID 1034 lesson); state written inside the image; copies written into an empty folder Docker created; container logs growing without bound.
+- **Rule:** the image runs as a non-root user. The Compose file sets `user: "<uid>:<gid>"` to the NAS account that owns the shares, and `group_add` for any group a destination's `file_group` names (WF-C3; decided 2026-12-12 with `file_group`).
+- **Rule:** two mount kinds: `/data` (database, configuration revisions, internal store, snapshot), and a few parent folders (the NAS shared folders in use), mounted under `/nas/`. Inputs and destinations are paths below them, set in the web UI, so adding a destination changes no Compose file. Pointsman mounts no network share itself.
+- **Rule (NAS trial J2):** a destination and its staging folder lie under one bind mount, because a rename between two bind mounts fails with `EXDEV` even on one disk. The install guide mounts one parent folder per NAS volume in use, holding the destinations and their staging folders; the configuration check and the destination check compare mounts, not devices (E02 AD-24, AD-27).
+- **Rule:** the Compose file declares each bind mount with `create_host_path: false`, so a missing shared folder stops the start instead of becoming an empty folder that passes the INV-5 check.
+- **Rule:** the binary listens on one port, set by the environment variable `POINTSMAN_PORT` (default 8080), and serves `/health` for the smoke test and the executor liveness (AD-11). The Docker healthcheck runs `pointsman healthcheck`, so the image needs no `curl`.
+- **Rule (RM-I8):** the Compose file sets log rotation for the container (`logging` with the `json-file` driver, a maximum size and a maximum file count).
+- **Rule:** the image is `linux/amd64` only.
+
+### AD-18 — Undo removes only what Pointsman may remove
+
+- **Binds:** E03
+- **Prevents:** undo deleting a file another tool or person changed, a file Pointsman did not create, or a record a consumer keeps; undo misreading an unmounted share as "consumed".
+- **Rule (WF-I3):** undo runs the destination check (INV-5) first. IF a destination of the routing is unreachable, THEN undo refuses and says which; nothing changes.
+- **Rule (WF-I2):** undo never deletes a copy tracked as `already_present`; it reports "was already there".
+- **Rule:** undo deletes a copy only WHERE the destination allows deletion (AD-34), or a person confirms it, and only when the file still exists at the recorded path with the fingerprint. Otherwise undo reports the copy as gone (for a destination that takes files: taken; otherwise: may already have been taken) or changed, and each copy left opens an incident ("downstream correction needed") until a person resolves it.
+- **Rule (WF-M2):** undo returns the document to the queue it was routed from, from its retained original. IF that queue no longer exists, THEN to its input's queue; IF neither exists, THEN undo refuses with a message.
+- **Rule:** undo is a person-only action (AD-38).
+
+### AD-19 — Rust toolchain and edition pinned
+
+- **Binds:** all
+- **Prevents:** CI and the developer building with different compilers.
+- **Rule:** `rust-toolchain.toml` pins Rust 1.100.1; `Cargo.toml` uses edition 2024. Upgrades are deliberate pull requests.
+
+### AD-34 — Destination contract and consumer behaviour
+
+- **Binds:** E02, E03, E05, E07
+- **Prevents:** undo or rollback destroying a record a consumer keeps (RM-D1); Pointsman inferring consumption from presence (WF-C1); a consumer that cannot remove Pointsman's files (WF-C3); unfinished copies seen by a consumer that watches subfolders (WF-C4); an implicit promise to consumers (WF-D5, RM-D4).
+- **Rule:** each destination declares `consumer`: `takes` (the consumer removes each file it takes), `keeps` (files stay in the folder), or `unknown`. Default `unknown` (initiative decision).
+- **Rule:** each destination declares `allow_delete`, default `false`. WHILE it is `false`, Pointsman deletes a copy there only after a person confirms (AD-35). The administrator sets it `true` where the consumer permits deletion. The configurator warns, without refusing, when it is `true` on a `keeps` or `unknown` destination.
+- **Rule:** reports word a missing copy by behaviour: `takes` — taken; `keeps` or `unknown` — may already have been taken. Pointsman never states as fact that a copy in a `keeps` or `unknown` destination was or was not used.
+- **Rule:** per-destination settings also cover: `on_name_taken` (`suffix` default, or `refuse`), `staging` (a folder under the same bind mount as the destination, AD-17), `marker` and `marker_in_parent`, `watches_subfolders` (a staging folder inside the destination is a warning, and an error when this is `true`), `file_mode` and `file_group` applied to each copy before publish (WF-C3), `copy_timeout` (AD-11, default 300 s). `watches_subfolders`, `file_mode`, `file_group` and `on_name_taken = "refuse"` are kept as advanced settings (E02-OQ-29, decided 2026-12-12). E03 adds `expect_taken_within` for `takes` destinations: a copy still present after that delay opens a content-free incident "copy not taken after delay" (initiative decision).
+- **Rule (WF-C7):** Pointsman never writes a probe or test file into a destination. It learns about a consumer only from real copies.
+- **Rule:** a written destination contract, `docs/destination-contract.md`, states what Pointsman guarantees any consumer: the final name appears in one step, complete and verified; Pointsman never overwrites; it may add ` (2)` before the extension (or refuse, per destination); temporary files are only `.pointsman-*.part`, in the staging folder or the destination; it deletes only its own unchanged copies, and only on a failed publish or an undo, per `allow_delete` or a person's confirmation; "routed" means delivered and verified, not accepted; the pre-copy check is Pointsman-side only. It also states that a file Pointsman deletes (a copy, or an input's source) is gone: on the reference NAS the recycle bin catches deletions over SMB or File Station only, not a container's (NAS trial J2). It also states what the installer must check: the consumer ignores dot files or a staging folder is set; the staging folder sits under the same bind mount as the destination; permissions let the consumer read and remove the copies; the marker sits where the consumer does not touch it (the parent folder for consumed folders, WF-C6).
+- **Why:** an arbitrary consumer is any folder-watching tool, an ERP, a sync client or a person. Only the installer knows its behaviour, so Pointsman asks, defaults to the safe reading, and writes down its own side.
+
+### AD-35 — Copies are tracked; partial delivery; a re-route delivers only missing copies
+
+- **Binds:** E02, E03, E05
+- **Prevents:** a document returned to its queue while copies stay downstream unaccounted for (WF-B1); a re-route that delivers a second copy to a consumer that already took one (RM-I3); a different entry leaving a stray copy nobody knows of.
+- **Rule:** `store` keeps one `copies` row per file Pointsman placed in, or found already present at, a destination for a document: destination, folder, final name, routing, step, and `already_present`. A copy's state is `present`, `removed` (Pointsman deleted it, fingerprint matched), `gone` (not at its path when Pointsman looked), `changed` (other content at its path; never deleted) or `left` (a person chose to leave it downstream).
+- **Rule:** a copy row commits in the same transaction as the step that published it (AD-11).
+- **Rule:** a document is partially delivered WHILE it is `queued` and holds a `present` copy (AD-10). Its delivered copies are those rows.
+- **Rule:** WHEN a routing starts on a partially delivered document, every copy step whose destination already holds a `present` copy of this document is skipped as already delivered; only the missing copies are staged and published. Before skipping, the executor checks the copy still matches at its path; IF not, it updates the copy state and delivers the copy again.
+- **Rule (E02-OQ-23c, decided 2026-12-12):** "same entry" is read per destination: whatever entry is chosen, a destination that already holds a `present` copy is skipped.
+- **Rule (E02-OQ-23a, decided 2026-12-12):** IF the chosen entry's route leaves out a destination that holds a `present` copy, THEN the routing starts only with a person's decision for each such copy, `leave` preselected, and one confirmation: remove it (AD-34) or leave it (`left`, tracked and reported; from E03 an incident "downstream correction needed").
+- **Rule:** a person may remove a copy of a partially delivered document at any time, with confirmation. Pointsman deletes it only if it still matches the fingerprint and is not `already_present`.
+- **Rule:** copy removals and leave decisions are person-only actions (AD-38), journaled with the person.
+- **Why:** the copies table is the memory INV-1 restated needs. Undo (E03), the "copy not taken after delay" incident (E03), the restore check (AD-36) and the journal export (AD-39) read the same rows.
+
+### AD-36 — Consistent nightly snapshot of `/data`, and a written restore
+
+- **Binds:** E02, E03, E07
+- **Prevents:** a file-level backup of a database in WAL mode that does not match `documents/` (RM-B1); a restore that brings back as `queued` documents routed since the backup, so a consumer imports them twice.
+- **Rule:** `jobs` writes a snapshot every night at `[snapshot] at` (local time of the container; default 02:30) while `[snapshot] enabled` (default `true`). The snapshot is one folder: `/data/snapshot/`.
+- **Rule:** a snapshot is built in `/data/snapshot.new/`: `VACUUM INTO` writes `pointsman.db`; then every document file the snapshot's rows reference and that is not expired is hard-linked into `documents/` (files under `/data/documents/` never change, AD-9, so a link is a consistent copy at no space cost); the snapshot database is marked "restored" (a `meta` row) and fsynced. Then `/data/snapshot/` becomes `/data/snapshot.previous/` and `snapshot.new` becomes `snapshot`, by renames.
+- **Rule:** `jobs` runs the snapshot and the purges (E03) one after the other, never at the same time. IF free space is below `[store] min_free_mb`, THEN the snapshot is skipped; a failure or a skip is journaled and shown as a notice on every page until a snapshot succeeds (E02-REQ-101; from E03 an incident).
+- **Rule:** the NAS backup copies `/data/snapshot/`; its own versioning keeps the history. The install guide says so, and that the backup's destination and encryption are the installer's duty (RM-I8).
+- **Rule:** the restore procedure, `docs/backup-and-restore.md`, is: stop the container; replace the content of `/data` with the content of a snapshot folder; start. No command is needed.
+- **Rule:** WHEN Pointsman starts on a database marked "restored", it first runs the restart recovery (AD-12), then sets every `queued` document to `held` with reason `restored`, journals `system.restored`, and clears the mark, in one transaction. A person checks each held document's destinations before confirming it.
+- **Why:** documents waiting in `/data` exist nowhere else from E02 on, and routings before E06 are real. A snapshot built by the process itself is consistent by construction, and the "restored" mark makes a restore safe even when done by hand.
+
+### AD-37 — Per-queue access rights through one check
+
+- **Binds:** E02 (call sites), E06 (rules and storage)
+- **Prevents:** every triager seeing every document (RM-I5, OQ-7 settled: per-queue rights in v1); E06 hunting down every query that lists documents.
+- **Rule:** one function, `auth::may(actor, action, scope)`, decides every access. Actions: view a queue's documents, route, confirm a hold, remove or leave a copy, undo, trash, open a retained original, configure, export the journal. Scope: a queue id or the whole install.
+- **Rule:** from E02, every page, fragment, file route and count that shows a document goes through `auth::may` for the document's queue; lists filter by it. Until E06, `auth::may` allows everything.
+- **Rule (E06):** E06 settles how rights are stored and set (per user or group, per queue) and the two roles: the administrator configures, trashes (with confirmation, initiative decision) and exports the journal; users triage the queues they may see.
+- **Why:** rights are a check on the `Actor` (AD-14); with the call sites in place from E02, E06 changes one function and adds its tables.
+
+### AD-38 — Person-only actions and the agent boundary (v2)
+
+- **Binds:** E02–E06, (E08)
+- **Prevents:** an agent executing a routing or confirming its own proposal; v2 reshaping the store's mutation functions.
+- **Rule:** the `store` functions that start a routing, confirm a hold, remove or leave a copy, undo, trash and resolve an incident take a `PersonActor`, a type that cannot hold an agent or the system. `activate_revision` takes a person, or the system for schema conversion and the repair CLI; never an agent.
+- **Rule (v2):** a **Proposal** is its own noun and table, never a routing. An agent never holds a claim and never executes. A person who accepts a proposal is the routing's actor; the routing records the proposing agent.
+- **Why:** the boundary is fixed now (initiative decision) and costs only a type in E02.
+
+### AD-39 — Records and personal data: triage time, logs, journal export, security events
+
+- **Binds:** E02, E03, E06, E07
+- **Prevents:** per-person triage times that amount to monitoring (RM-I6); file names in container logs that outlive every retention (RM-I8); a journal that cannot serve an SME's audit (RM-I7).
+- **Rule:** the triage time is stored without identity: when a routing starts, `store` adds one to a per-day count of triage durations in whole seconds (from the claim to the routing start, capped). The count has no actor, no document and no order. The journal records no claim event. Each routing still records its actor (INV-8).
+- **Rule:** logs carry ids (document, routing, configuration ids) and error kinds, never a file name, a path below `/nas` or content. Log rotation is in the Compose file (AD-17).
+- **Rule:** v1 includes a journal export (CSV, administrator only, AD-37) with, per event: time, kind, actor, document fingerprint, entry, destinations and final names. E06 builds it (OQ-15, decided 2026-12-12).
+- **Rule (E06):** the journal records security events: user created, role changed, password reset, login succeeded and failed, opening or downloading a retained original.
+- **Rule:** the journal retention is at least the retention of originals (AD-13).
+
+## Consistency conventions
+
+| Concern | Convention |
+| --- | --- |
+| Shared nouns | PRD nouns verbatim in code, UI keys and docs (`Document`, `Queue`, `Entry`, `Route`, `Routing`, `Step`, `Copy`, `Incident`, `Proposal`) |
+| Configuration ids | Lowercase ASCII, words joined by `-`; stable once used in the journal |
+| Database names | `snake_case` tables in the plural (`documents`, `routings`, `steps`, `copies`, `journal_events`, `fingerprints`) |
+| Record ids | UUIDv7, text form |
+| Times | Stored as UTC RFC 3339 text; shown in the container's `TZ` |
+| Fingerprint | SHA-256, lowercase hex |
+| Journal event kinds | `noun.verb_past`, for example `document.taken`, `routing.started`, `routing.done`, `routing.undone`, `copy.removed`, `incident.opened` |
+| Errors | One `Error` enum per module (`thiserror`); handlers map it to an HTML error fragment with a Fluent key, never a raw message |
+| Logs | `tracing` to stdout only; no remote sink (INV-13); ids and error kinds, never file names or paths (AD-39) |
+| Fluent keys | `<screen>-<element>`, for example `queue-empty`, `routing-refused-missing` |
+| URLs | Plain paths, no API version: `/queues/{id}`, `/documents/{id}`, `/history`, `/incidents`, `/config` |
+| File writes outside `/data` | Only the executor writes into destinations, only by AD-11, and never a probe file (AD-34) |
+
+## Stack
+
+Versions read from crates.io, GitHub and static.rust-lang.org on 2026-12-11.
+
+| Name | Version | Role |
+| --- | --- | --- |
+| Rust | 1.100.1, edition 2024 | Toolchain |
+| tokio | 1.54.1 | Async runtime; blocking threads with deadlines for file operations (AD-11) |
+| axum | 0.8.9 | HTTP server and router |
+| tower-http | 0.7.1 | Headers (CSP), compression, tracing |
+| askama | 0.16.1 | Compile-time HTML templates |
+| htmx | 4.0.2 | Fragment swaps, vendored |
+| rust-embed | 8.14.0 | Assets, templates' static files and locales inside the binary |
+| fluent-templates | 0.15.1 | Fluent lookup with embedded bundles |
+| rusqlite | 0.44.0, feature `bundled` | SQLite, no system library; `VACUUM INTO` for the snapshot (AD-36) |
+| toml | 1.2.3 | Configuration exchange format, import and export |
+| serde | 1.0.230 | Configuration and form types |
+| serde_json | 1.0.157 | Journal `data` objects (from E02) |
+| arc-swap | 1.9.5 | Live configuration snapshot |
+| sha2 | 0.11.3 | Fingerprints |
+| uuid | 1.29.3, feature `v7` | Record ids |
+| jiff | 1.1.1 | Times and time zones |
+| globset | 0.4.22 | Input ignore patterns (E02), exclusion patterns (E04) |
+| rustix | 1.1.6, feature `fs` | `access(W_OK)`, `renameat2` with `RENAME_NOREPLACE`, `posix_fadvise` (from E02; function names from memory, checked by S3) |
+| lettre | 0.11.26, rustls | SMTP (E10) |
+| argon2 | 0.6.0 | Password hashing (E06) |
+| tracing | 0.1.44 | Logs |
+| tempfile | 3.27.0, dev only | Temporary folders and database in fault tests |
+
+Choices with a trade-off carry an AD: axum and askama with htmx (AD-2), Fluent (AD-4), configuration in SQLite with TOML exchange (AD-5, AD-20), SQLite through rusqlite (AD-8), rename-without-replace publish, no hard-link fallback (AD-11). Rejected: a Svelte or Leptos front end (second build chain, or a young framework for one developer); `rust-i18n` (weaker plural rules); `sqlx` (async gains nothing at this load; compile-time checks need a database at build time); a backup sidecar container (breaks AD-1).
+
+## Structural seed and operations
+
+**Environments.** Developer machine (`cargo run` against local folders), CI on GitHub Actions, the NAS. No staging: tags `0.x` are pre-releases until E07. Routings on the NAS before E06 are real (initiative decision).
+
+**Deployment.** One image `gcorbaz/pointsman:<version>` on Docker Hub; one Compose file in the repository. Build stage `rust:1.100-trixie`; runtime stage `debian:trixie-slim` with `ca-certificates` only; the binary links dynamically against the glibc of both. [ASSUMPTION: trixie as base; E01 story 1 confirms the tags.]
+
+**Operational envelope.**
+
+| Concern | Rail |
+| --- | --- |
+| Load | 10–30 documents per week, peaks during archive campaigns (own input and queue advised); two concurrent triagers |
+| Triage time | Server-rendered page on the LAN; target page response < 300 ms so the 30 s median depends on the person, not the tool |
+| Disk | Intake pauses below `[store] min_free_mb` of free space on `/data`; the overview warns below twice that value (AD-7) |
+| Backups | Nightly consistent snapshot in `/data/snapshot/` from E02 (AD-36); the NAS backup copies that folder. Written restore procedure in `docs/backup-and-restore.md` from E02 |
+| Recovery | Restart is safe by AD-12; a restore holds every unrouted document for a person's check (AD-36) |
+| Liveness | `/health` reports the executor (idle, running, stalled) and the age of the oldest running routing (AD-11) |
+| Logs | Ids only (AD-39); rotation in `compose.yaml` (AD-17) |
+| Metered cost | None; no paid service. SMTP belongs to the installer |
+| Pre-ship gates | CI: format, clippy with warnings as errors, tests, secret scan, image build; release: smoke test on `/` and `/health`, image secret scan (E01). From E02, CI also runs the fault tests of E02 AD-33 (INV-1, INV-2, INV-3, INV-5, INV-7, INV-9, the snapshot restore) |
+| Network | LAN only; outbound SMTP only (AD-3) |
+
+**Directory scaffold.**
+
+```
+pointsman/
+├── Cargo.toml
+├── rust-toolchain.toml
+├── Dockerfile
+├── compose.yaml
+├── examples/pointsman.toml
+├── migrations/            numbered SQL
+├── locales/en/, locales/fr/
+├── templates/             askama
+├── assets/                css, htmx, small js
+├── docs/configuration.md, docs/journal.md,
+│   docs/destination-contract.md, docs/backup-and-restore.md
+└── src/
+    ├── main.rs
+    ├── config/  store/  intake/  routing/  queues/
+    ├── alerts/  auth/  i18n/  jobs/  web/
+```
+
+**Core entities.**
+
+```mermaid
+erDiagram
+    DOCUMENT ||--o{ ROUTING : "is routed by"
+    ROUTING ||--|{ STEP : "runs"
+    STEP ||--o| COPY : "publishes"
+    DOCUMENT ||--o{ COPY : "has downstream"
+    ROUTING ||--o| INCIDENT : "may open"
+    DOCUMENT ||--o| CLAIM : "may be claimed by"
+    DOCUMENT }o--o| FINGERPRINT : "matches when routed"
+    JOURNAL_EVENT }o--o| DOCUMENT : "concerns"
+    JOURNAL_EVENT }o--o| ROUTING : "concerns"
+    INCIDENT ||--o{ OUTBOX : "is announced by"
+    USER ||--o{ SESSION : "holds"
+    USER ||--o{ CLAIM : "takes"
+    CONFIG_REVISION ||--o{ ROUTING : "ran"
+    TRIAGE_TIME_COUNT }o--|| DAY : "counts, no actor"
+```
+
+## Contract index
+
+| Contract | Status | Owning epic | Canonical path |
+| --- | --- | --- | --- |
+| Configuration schema and TOML exchange format | Settled for E02: [contract.yaml](../tickets/epic-first-switch/arch-epic-first-switch/contract.yaml) `configuration`, `validation` | E02, extended by E03–E06 | `docs/configuration.md`, `examples/pointsman.toml` |
+| Database schema | Settled for E02: [migration-0001.sql](../tickets/epic-first-switch/arch-epic-first-switch/migration-0001.sql) (three files) | E02, extended by E03, E06 | `migrations/` |
+| Journal event kinds | Settled for E02: contract.yaml `journal`; names reserved for E03, E06, E10 | E02, extended by E03, E06, E10 | `docs/journal.md` |
+| Destination contract | Content fixed by AD-34; written in E02 S3 | E02, extended by E03 (`expect_taken_within`) | `docs/destination-contract.md` |
+| Snapshot layout and restore procedure | AD-36; E02 AD-42 | E02, completed by E07 (install guide) | `docs/backup-and-restore.md` |
+| `/health` body | E02 AD-41 | E01, extended by E02 | contract.yaml `web.health` |
+| Journal export format | Fields fixed by AD-39 | E06 | `docs/journal.md` |
+| Access check | AD-37 (call sites E02, rules E06) | E02, E06 | `src/auth/` |
+| Fluent keys | Convention only; E02 keys in contract.yaml `routing_outcomes` and validation codes | E01 | `locales/` |
+| Compose file and volumes | AD-17 (log rotation, `group_add`) | E01, documented by E07 | `compose.yaml` |
+
+## Capability map
+
+| Epic | Capabilities | Modules | Governing ADs |
+| --- | --- | --- | --- |
+| E01 Pipeline and skeleton | CAP-13 | `web`, `i18n`, CI, Dockerfile, `compose.yaml` | AD-1, AD-2, AD-3, AD-4, AD-17, AD-19 |
+| E02 First switch | CAP-1, 2, 4 (minimal guard), 5, 6, 7 | `config`, `store`, `intake`, `routing`, `queues`, `auth` (stub), `jobs` (snapshot), `web` | AD-5–AD-12, AD-14, AD-15, AD-20, AD-34–AD-39 |
+| E03 Safe routing | CAP-2, 3, 4 | `store`, `routing`, `jobs` | AD-10–AD-13, AD-16, AD-18, AD-34, AD-35, AD-38 |
+| E04 Dynamic queues | CAP-5, 6 | `queues`, `routing` | AD-6, AD-10, AD-11, AD-15, AD-37 |
+| E05 Configuration (completes the configurator) | CAP-7 | `config`, `store`, `web` | AD-5, AD-6, AD-20, AD-34 |
+| E06 Users (split 2026-12-12: users, roles, per-queue rights, security events, journal export) | CAP-6, 8, 10 | `auth`, `i18n`, `web` | AD-4, AD-14, AD-15, AD-20, AD-37, AD-38, AD-39 |
+| E10 Alerts (new 2026-12-12; alert emails, digest, OKR-4) | CAP-9 | `alerts`, `jobs` (digest), `web` (SMTP settings) | AD-3, AD-5 (SMTP password), AD-16 |
+| E07 Install for others | CAP-13 | docs, `compose.yaml` | AD-1, AD-17, AD-20, AD-34, AD-36 |
+
+E10 needs E03 (incidents) and E06 ([PRD Epic map](../prd-pointsman/prd-pointsman.md#epic-map), 2026-12-12); its place relative to E07, its ticket and `tickets.toml` follow at Sofia's next replan (initiative Notes, 2026-12-12).
+
+## Explicitly deferred decisions
+
+| Decision | Owner | Trigger to revisit |
+| --- | --- | --- |
+| Exact configuration keys and validation messages | Settled for E02 in contract.yaml; later epics extend | Each epic's refinement |
+| Table columns and indexes | Settled for E02; E03, E06 extend | Their first migration |
+| Storage and setting of per-queue rights (per user or group); the two roles' exact permissions (owning epic E06, OQ-14 decided 2026-12-12) | E06 (AD-37) | E06 refinement |
+| Scheduled journal export into the archive (RM-I7); the export itself is E06 (OQ-15, decided 2026-12-12) | E06 | E06 refinement |
+| An administrator-only "purge this document now" with a reason (RM-I8, PRD OQ-12) | Administrator; deferred after v1 (2026-12-12) | After v1 |
+| A "discard as duplicate" exit for a held document after E02 (none in E02, E02-OQ-24 decided 2026-12-12), whether trash is a copy to a "discarded" destination (WF-M1, RM-I4), and trash before E06 (PRD OQ-17) | Administrator; then E03 | E03 refinement |
+| `expect_taken_within` and the "copy not taken after delay" incident | E03 (AD-34) | E03 refinement |
+| Digest schedule syntax and SMTP settings other than the password (AD-5) | E10 | E10 refinement |
+| Translated labels for configured entries (`label.fr`) | E06 | An SME install asks for two languages |
+| Route action that copies into an option list folder and its `input` subfolder | E04 | E04 refinement |
+| Reading of the OKR measures and the triage time (a page or an export) | Administrator with Sofia; then the owning epic | Before the first monthly reading after E06 |
+| Preview of Office files | After v2 | PRD "later" list |
+| Agent actor, Proposal table and MCP keys | v2 (E08), within AD-38 | v2 initiative |
+
+## Review findings: adopted, adapted, not adopted
+
+| Finding | Where | How |
+| --- | --- | --- |
+| WF-B1, RM-D1, WF-C1, WF-D2, WF-D5, RM-D4 | AD-34, AD-35, AD-11 | Adopted per the administrator's decisions |
+| WF-B2 | AD-11, AD-12; E02 AD-29, AD-33 | Adopted: write-ahead final name, recovery probe, fault test |
+| WF-I1 | AD-11 | Adopted: `renameat2(RENAME_NOREPLACE)` only; the hard-link fallback dropped (decided 2026-12-12); NAS trial J2: Paperless polls, ignores `.pointsman-*.part`, takes a renamed copy |
+| WF-I2, WF-I3, WF-M2 | AD-18, AD-35 | Adopted |
+| WF-I4 | AD-11, AD-17; E02 AD-41 | Adopted: per-step deadline, heartbeat, `/health` |
+| WF-I5 | AD-7 | Adopted: completeness check; incomplete files stay in the input |
+| WF-I6 | AD-7, AD-16 | Adopted for counts; the oldest age stays on the overview, out of the digest (OQ-18, decided 2026-12-12) |
+| WF-I7 | AD-7 | Adopted, bounded by `reappear_days` |
+| WF-I8 | AD-7, AD-36 | Adopted: free-space threshold; the per-scan cap is not adopted (the threshold protects `/data`; the load is small) |
+| WF-M1 | AD-10, AD-13; E02 AD-40 | Adapted: link to the earlier document; undo keeps the index row; no discard exit in E02 (E02-OQ-24, decided 2026-12-12) |
+| WF-M3 | E02 AD-26, AD-27 | Adopted: `posix_fadvise(DONTNEED)` before every read-back, limit stated |
+| WF-M4 | AD-15 | Adopted; appears from E06 |
+| WF-C3 to WF-C7 | AD-34, AD-17 | Adopted; `file_mode`, `file_group`, `watches_subfolders` and `on_name_taken = "refuse"` kept as advanced settings (E02-OQ-29, decided 2026-12-12) |
+| WF-C2 (`accept` extension list) | — | Not adopted: not decided; open question |
+| WF-D1, WF-D3 | AD-7, AD-38 | Per the administrator's decisions |
+| WF-D4 (S4 before S1) | E02 Story seams | Decided 2026-12-12: E02 builds S4, S2, S5, S6, S3, S1; S4 builds the configuration core (E02-OQ-27, E02-OQ-28) |
+| WF-D4 (trim per-object revisions) | — | Not adopted: one save per object is the simplest form with the stale check; identical saves add nothing |
+| WF-D4, RM-M4 (5 s watcher) | AD-5 | Adopted: reload on use, no timer task |
+| RM-M4 (lease renewal) | AD-15 | Not adopted: E02-REQ-34 requires it, and it is one htmx attribute |
+| RM-M4 (attempt UUIDs) | E02 AD-27, AD-30 | Adopted: dropped; the state check in `begin_routing` already refuses a repeat |
+| RM-M4 (SIGKILL test behind a feature) | E02 AD-33 | Adopted: dropped; the in-process tests and the probe test cover the logic |
+| RM-M4 (conversion chain before schema 2) | AD-5 | Adopted: no conversion code until schema 2 |
+| RM-B1 | AD-36 | Adopted per the administrator's decision |
+| RM-I1, RM-I2, RM-D2 | Context, AD-13 | Per the administrator's decisions; the `archive = true` flag is deferred after v1 (OQ-16, 2026-12-12); the expiring-originals digest count is not adopted (not decided) |
+| RM-I3 | AD-35, AD-13 | Adopted |
+| RM-I4, RM-I5, RM-I6, RM-I7 | AD-37, AD-39 | Per the administrator's decisions |
+| RM-I8 | AD-17, AD-39, AD-36 | Adopted: ids in logs, log rotation, backup duty in the guide; purge-now deferred |
+| RM-M1, RM-M2 | AD-7, AD-5, AD-13 | Adopted; RM-M2 floors decided 2026-12-12 |
+| RM-M3 | Context | Per the administrator's decision: routings before E06 are real |
+| RM-D3 (`retention_owner`), RM-D5 | — | Not adopted: `retention_owner` deferred after v1 (OQ-13, 2026-12-12); RM-D5's marker as readiness signal is in the destination contract |
+
+## Open questions
+
+- **`accept` list per destination (WF-C2)** — refuse before the first copy a type the consumer cannot take? Not decided. Owner: administrator; E05.
+- **`retention_owner` per destination (RM-D3, PRD OQ-13)**, **archive flag (RM-I1, PRD OQ-16)** and **purge-now of one document (RM-I8, PRD OQ-12)** — deferred after v1 (initiative Notes, 2026-12-12); they stay open. Owner: administrator.
+- **E10's place relative to E07** — set at Sofia's next replan with the epic tickets and `tickets.toml`; E10 needs E03 and E06 (PRD Epic map). Owner: Sofia with the administrator.
+- Resolved (2026-12-12): NAS trial J2 — publish by rename without replace only, no hard link (AD-11); Paperless in the reference installation polls every 30 s, ignores `.pointsman-*.part` files and subfolders, and takes a renamed copy within 15 to 30 s; rename without replace refuses an existing name with `EEXIST` through SMB; the run through a container bind mount is untested and low risk (E02 Assumptions); staging under the same bind mount (AD-17); the input is not fed by Synology Drive, the guard stays (AD-7); container deletions bypass the recycle bin (AD-34).
+- Resolved (2026-12-12): possibly incomplete files get no "take it anyway" action (E02-OQ-25, AD-7); defaults decided (E02-OQ-26); publish order keeps and unknown last (E02-OQ-23b, AD-11); S4 first, story order S4, S2, S5, S6, S3, S1 (E02-OQ-28, WF-D4); the digest carries no age (OQ-18, AD-16); E06 split, E10 Alerts created (OQ-14, OQ-15); pending destination settings and retention floors kept (E02-OQ-29, RM-M2).
+- Resolved (2026-12-11): the configurator starts in E02; the configuration lives in revisions with TOML exchange (AD-5, AD-20).
+- Resolved (2026-12-11): iPad Safari shows the whole PDF (E02 ticket Notes).

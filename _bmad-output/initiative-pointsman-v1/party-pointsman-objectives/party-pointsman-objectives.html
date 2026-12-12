@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pointsman — The Objectives Session</title>
+<style>
+  :root {
+    --ink: #1f2430;
+    --muted: #5b6272;
+    --paper: #f6f3ec;
+    --board: #fdfcf8;
+    --rail: #3a3f4b;
+    --accent: #c8553d;
+    --mary: #2e86ab;
+    --john: #6a4c93;
+    --sally: #d1495b;
+    --winston: #3d7a4f;
+    --amelia: #e08e0b;
+    --guy: #1f2430;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e9e6df; --muted: #a8adb8; --paper: #16181d; --board: #1e2128; --rail: #c9ccd3; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font: 16px/1.55 "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  }
+  header { text-align: center; padding: 3rem 1.5rem 1rem; }
+  .kicker { font: 600 .78rem/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .18em; text-transform: uppercase; color: var(--accent); }
+  h1 { font-size: clamp(2rem, 5vw, 3.2rem); margin: .4rem 0 .2rem; letter-spacing: -.01em; }
+  .sub { color: var(--muted); font-style: italic; margin: 0; }
+  main { max-width: 960px; margin: 0 auto; padding: 0 1.25rem 4rem; }
+  h2 { font: 700 .85rem/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 3rem 0 1rem; }
+
+  /* The track */
+  .track { width: 100%; height: auto; display: block; margin: 1rem 0 0; }
+  .track .rail { stroke: var(--rail); stroke-width: 3; fill: none; }
+  .track .tie { stroke: var(--rail); stroke-width: 2; opacity: .35; }
+  .track text { font: 600 13px ui-sans-serif, system-ui, sans-serif; fill: var(--ink); }
+  .track .label-muted { fill: var(--muted); font-weight: 500; }
+  .train { offset-rotate: auto; animation: ride 9s ease-in-out infinite; }
+  .train.t1 { offset-path: path("M 20 110 L 300 110 C 380 110 420 40 500 40 L 860 40"); }
+  .train.t2 { offset-path: path("M 20 110 L 300 110 L 860 110"); animation-delay: 3s; }
+  .train.t3 { offset-path: path("M 20 110 L 300 110 C 380 110 420 180 500 180 L 860 180"); animation-delay: 6s; }
+  @keyframes ride { 0% { offset-distance: 0%; opacity: 0; } 8% { opacity: 1; } 85% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .train { animation: none; opacity: 0; } }
+
+  /* Tagline board */
+  .board { background: var(--board); border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 14px; padding: 1.6rem 1.8rem; box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent); }
+  .tagline { font-size: 1.35rem; line-height: 1.45; margin: 0; }
+  .tagline em { color: var(--accent); font-style: normal; }
+  .signals { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-top: 1.2rem; }
+  .signal { border-left: 4px solid var(--accent); padding: .3rem 0 .3rem .9rem; }
+  .signal b { display: block; font: 700 .72rem/1.2 ui-sans-serif, system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: .2rem; }
+
+  /* Principles */
+  .principles { list-style: none; padding: 0; margin: 0; display: grid; gap: .6rem; }
+  .principles li { background: var(--board); border-radius: 10px; padding: .8rem 1rem; border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
+  .principles li::before { content: "◆"; color: var(--accent); margin-right: .6rem; font-size: .8em; }
+
+  /* Cast */
+  .cast { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 1rem; }
+  .card { background: var(--board); border-radius: 14px; padding: 1.2rem 1.3rem 1.1rem; border-top: 5px solid var(--c); position: relative; opacity: 0; transform: translateY(8px); animation: rise .6s ease forwards; }
+  .card:nth-child(2) { animation-delay: .08s } .card:nth-child(3) { animation-delay: .16s }
+  .card:nth-child(4) { animation-delay: .24s } .card:nth-child(5) { animation-delay: .32s } .card:nth-child(6) { animation-delay: .40s }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .card { animation: none; opacity: 1; transform: none; } }
+  .who { display: flex; align-items: center; gap: .7rem; margin-bottom: .6rem; }
+  .icon { font-size: 1.7rem; width: 2.6rem; height: 2.6rem; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--c) 16%, transparent); }
+  .name { font-weight: 700; font-size: 1.1rem; line-height: 1.1; }
+  .role { font: 500 .78rem/1.2 ui-sans-serif, system-ui, sans-serif; color: var(--muted); letter-spacing: .04em; }
+  blockquote { margin: .5rem 0; padding: 0 0 0 .8rem; border-left: 2px solid color-mix(in srgb, var(--c) 55%, transparent); font-style: italic; }
+  .arc { font: .85rem/1.45 ui-sans-serif, system-ui, sans-serif; color: var(--muted); margin-top: .6rem; }
+
+  /* Roadmap */
+  .lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+  .lane { background: var(--board); border-radius: 14px; padding: 1.1rem 1.3rem; border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
+  .lane h3 { margin: 0 0 .5rem; font-size: 1.05rem; }
+  .lane ul { margin: 0; padding-left: 1.1rem; }
+  .lane li { margin: .25rem 0; }
+  .limit { margin-top: 1rem; border: 2px dashed var(--accent); border-radius: 12px; padding: .9rem 1.1rem; }
+  .limit b { color: var(--accent); }
+
+  /* Feud */
+  .feud { display: grid; grid-template-columns: 1fr auto 1fr; gap: 1rem; align-items: center; background: var(--board); border-radius: 14px; padding: 1.2rem; }
+  .feud .vs { font: 800 1.1rem ui-sans-serif, system-ui, sans-serif; color: var(--accent); }
+  .feud p { margin: 0; }
+  .verdict { grid-column: 1 / -1; text-align: center; color: var(--muted); font-style: italic; border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); padding-top: .8rem; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 2rem 1rem 3rem; }
+</style>
+</head>
+<body>
+<header>
+  <div class="kicker">Product Team roundtable · 11 December 2026</div>
+  <h1>Pointsman</h1>
+  <p class="sub">The evening the whiteboard filled up — and the inbox learned to empty itself.</p>
+
+  <svg class="track" viewBox="0 0 880 220" role="img" aria-label="A railway switch: one inbox track splitting into Kesh, Paperless and Projects">
+    <g>
+      <path class="rail" d="M 20 110 L 300 110 C 380 110 420 40 500 40 L 860 40"/>
+      <path class="rail" d="M 20 110 L 300 110 L 860 110"/>
+      <path class="rail" d="M 20 110 L 300 110 C 380 110 420 180 500 180 L 860 180"/>
+      <g class="tie">
+        <line x1="60" y1="100" x2="60" y2="120"/><line x1="110" y1="100" x2="110" y2="120"/>
+        <line x1="160" y1="100" x2="160" y2="120"/><line x1="210" y1="100" x2="210" y2="120"/>
+        <line x1="260" y1="100" x2="260" y2="120"/>
+      </g>
+      <circle cx="300" cy="110" r="7" fill="var(--accent)"/>
+      <text x="22" y="92">A_traiter</text>
+      <text x="282" y="140" class="label-muted">the points</text>
+      <text x="770" y="30">Kesh</text>
+      <text x="770" y="100">Paperless</text>
+      <text x="770" y="170">Projects</text>
+      <rect class="train t1" x="-14" y="-7" width="28" height="14" rx="4" fill="var(--mary)"/>
+      <rect class="train t2" x="-14" y="-7" width="28" height="14" rx="4" fill="var(--winston)"/>
+      <rect class="train t3" x="-14" y="-7" width="28" height="14" rx="4" fill="var(--amelia)"/>
+    </g>
+  </svg>
+</header>
+
+<main>
+  <h2>The line at the top of the board</h2>
+  <div class="board">
+    <p class="tagline">Pointsman fills <em>the gap between receiving a document and every tool waiting for it</em>. It carries out your decision without ever forgetting a copy — and decides nothing for you. <em>Not yet.</em></p>
+    <div class="signals">
+      <div class="signal"><b>Success signal 1</b>No file ever lost again during a copy, cut or paste.</div>
+      <div class="signal"><b>Success signal 2</b>Pointsman never routes the same file twice — no duplicates of its making in projects, docs or Kesh.</div>
+    </div>
+  </div>
+
+  <h2>Principles John wrote down — and kept</h2>
+  <ul class="principles">
+    <li>A routed document reaches every destination of its route, or it stays in the queue. Nothing in between.</li>
+    <li>When in doubt, Pointsman does nothing.</li>
+    <li>Every output forgets. Only Pointsman remembers.</li>
+    <li>Pointsman carries out choices; conditions live in <i>who decides</i> — a person, an agent, later an automatic decider — never inside the routes.</li>
+    <li>Nothing hard-coded: Kesh, Paperless, Projects, even the trash, are configuration.</li>
+    <li>No default value that assumes somebody's installation.</li>
+    <li>Not meant to be reachable from the Internet.</li>
+  </ul>
+
+  <h2>Who was in the room</h2>
+  <div class="cast">
+    <div class="card" style="--c: var(--guy)">
+      <div class="who"><div class="icon">🚂</div><div><div class="name">Guy</div><div class="role">The pointsman himself</div></div></div>
+      <blockquote>“Pointsman doesn't classify — it makes classifying possible.”</blockquote>
+      <blockquote>“Same paper scanned twice gives two fingerprints. That's a risk to accept.”</blockquote>
+      <div class="arc">Overruled John twice, corrected Mary twice, and settled the switch-versus-workflow argument with one word: Pointsman will decide on its own one day.</div>
+    </div>
+    <div class="card" style="--c: var(--mary)">
+      <div class="who"><div class="icon">📊</div><div><div class="name">Mary</div><div class="role">Business Analyst</div></div></div>
+      <blockquote>“Pointsman doesn't replace a broken tool — it fills an empty slot.”</blockquote>
+      <blockquote>“A named limit beats a vague promise.”</blockquote>
+      <div class="arc">Arrived wanting evidence, wrote “I forget a copy” in huge letters, lost a tidy single-cause theory to Guy, and caught the one limit nobody wanted to say out loud.</div>
+    </div>
+    <div class="card" style="--c: var(--john)">
+      <div class="who"><div class="icon">📋</div><div><div class="name">John</div><div class="role">Product Manager</div></div></div>
+      <blockquote>“Model it, don't ship it.”</blockquote>
+      <blockquote>“A recurring combination deserves a name.”</blockquote>
+      <div class="arc">Crossed out his own non-goals twice (OCR, “other uses”) with good grace, misheard “déplacements” as travel, and ended with the tagline the room adopted.</div>
+    </div>
+    <div class="card" style="--c: var(--sally)">
+      <div class="who"><div class="icon">🎨</div><div><div class="name">Sally</div><div class="role">UX Designer</div></div></div>
+      <blockquote>“An honest undo beats an undo that lies.”</blockquote>
+      <blockquote>“Sixty-two. So no buttons.”</blockquote>
+      <div class="arc">Sketched eight screens, traded the free checkboxes for the project queue (“quits, John”), gave up “workflow engine” — for version 1.</div>
+    </div>
+    <div class="card" style="--c: var(--winston)">
+      <div class="who"><div class="icon">🏗️</div><div><div class="name">Winston</div><div class="role">System Architect</div></div></div>
+      <blockquote>“A system that works alone has to know how to complain.”</blockquote>
+      <blockquote>“The name is a label, not an identity.”</blockquote>
+      <div class="arc">Feared the half-written scan and the file resurrected by Synology Drive, won the actor model on day one, then ended his own feud by moving conditions into the decider.</div>
+    </div>
+    <div class="card" style="--c: var(--amelia)">
+      <div class="who"><div class="icon">💻</div><div><div class="name">Amelia</div><div class="role">Builder</div></div></div>
+      <blockquote>“If it's an incident, I want the scenario. It'll become a test.”</blockquote>
+      <blockquote>“Drop the same file twice; check it's routed once. That one goes first.”</blockquote>
+      <div class="arc">Left with the longest list in the room: acceptance criteria she knows how to test — including one that would have broken silently in two years.</div>
+    </div>
+  </div>
+
+  <h2>The feud of the evening</h2>
+  <div class="feud">
+    <p><b>🎨 Sally:</b> “Queues within queues and a graphical route editor — people will call it a workflow.”</p>
+    <div class="vs">VS</div>
+    <p><b>🏗️ Winston:</b> “It's a switch. A person or an agent chooses; Pointsman executes without forgetting.”</p>
+    <div class="verdict">Settled when Guy said Pointsman will one day decide alone — and Winston answered: then the deciding belongs to the actor, and the routes stay all-or-nothing.</div>
+  </div>
+
+  <h2>What goes where</h2>
+  <div class="lanes">
+    <div class="lane">
+      <h3>Version 1 — you two, by hand, without forgetting</h3>
+      <ul>
+        <li>Inputs (one or more) emptied on intake into Pointsman's own store</li>
+        <li>Named entries with a one-line description, shortcuts, trash as a route</li>
+        <li>Nested queues; project list read live from “Projets actuels” — search, recents, refresh</li>
+        <li>Configurable <code>input</code> subfolder, created if missing; wildcard exclusions; hidden folders never shown</li>
+        <li>All-or-nothing routes, checked before the source is released; resume after restart</li>
+        <li>30-day retention, undo, history; fingerprint index kept 1 year (configurable)</li>
+        <li>Error page and email alerts; daily digest of pending work</li>
+        <li>Login, two roles (configure / triage); UI in English and French</li>
+      </ul>
+    </div>
+    <div class="lane">
+      <h3>Version 2 — prepare and delegate</h3>
+      <ul>
+        <li>AI agent over MCP, one revocable key per agent, routes opened per key</li>
+        <li>OCR as a route action (saves the agent's tokens)</li>
+        <li>Proposed routes and file names, validated in one keystroke</li>
+        <li>Dedicated forward-to mailbox as a second input</li>
+        <li>Paperless undo through its API</li>
+      </ul>
+    </div>
+    <div class="lane">
+      <h3>Later</h3>
+      <ul>
+        <li>Splitting scanned stacks on Patch T sheets — for archive campaigns</li>
+        <li>An automatic decider that acts only when sure</li>
+        <li>Per-input route lists for SMEs</li>
+        <li>Office-file previews</li>
+      </ul>
+    </div>
+  </div>
+  <div class="limit"><b>Accepted limit.</b> The same paper scanned twice gives two different files, so two fingerprints: Pointsman will not catch it. Paperless, Kesh and the project review remain the safety net.</div>
+</main>
+
+<footer>Pointsman · Product Team roundtable with Mary, John, Sally, Winston and Amelia · 11 December 2026</footer>
+</body>
+</html>

@@ -1,0 +1,27 @@
+# Stories of E01: Pipeline and skeleton, in build order.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Every change is checked in CI"
+description = "A pull request on the new Cargo project runs format, lint, build, tests, a secret scan and an image sanity build, and the minimal web page answers from a locally built container, which the release story reuses. The story also records the build, test and lint commands in AGENTS.md, and the administrator protects `main` so failing checks block merging."
+verify = "Open a pull request: every CI check is green; push a commit with a fake token in a file: the secret scan fails; run the image locally: the page shows Pointsman and its version and loads nothing from outside the container; AGENTS.md lists the build, test and lint commands."
+covers = ["E01-REQ-01", "E01-REQ-02", "E01-REQ-03", "E01-REQ-04", "E01-REQ-05", "E01-REQ-13", "E01-REQ-16", "E01-REQ-17", "E01-REQ-18", "E01-REQ-19", "E01-REQ-20"]
+invariants = ["INV-11", "INV-12", "INV-13"]
+after = []
+hitl = true
+risk = "low"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A version tag publishes a smoke-tested image"
+description = "Reusing story 1's image and version page, pushing a `v0.x` tag builds, smoke-tests, scans and publishes the image to Docker Hub with a pre-release GitHub Release, once the administrator has stored the Docker Hub credentials as repository secrets. The administrator then starts it on the NAS from the Docker Compose file."
+verify = "Push tag v0.1.0: the image gcorbaz/pointsman:0.1.0 appears on Docker Hub, `latest` does not move, a pre-release exists on GitHub; `docker compose up` on the NAS serves the page with version 0.1.0; a tag whose image fails the smoke test pushes nothing to Docker Hub."
+covers = ["E01-REQ-06", "E01-REQ-07", "E01-REQ-08", "E01-REQ-09", "E01-REQ-10", "E01-REQ-11", "E01-REQ-12", "E01-REQ-14", "E01-REQ-15", "E01-REQ-21"]
+invariants = ["INV-12"]
+after = [1]
+hitl = true
+risk = "medium"
+refine = true

@@ -1,0 +1,73 @@
+# Epics of Pointsman v1, verbatim from the PRD Epic map. E01..E07 and E10 make v1;
+# build order E01 -> ... -> E06 -> E10 -> E07. E08 and E09 (v2) are parked in the initiative's Notes.
+
+[[epic]]
+id = 1
+slug = "epic-pipeline-and-skeleton"
+title = "E01: Pipeline and skeleton"
+description = "A version tag produces a published image that starts on the NAS from a Docker Compose file and shows its minimal web page; every later epic ships through this pipeline."
+covers = ["E01", "CAP-13"]
+okrs = []
+
+[[epic]]
+id = 2
+slug = "epic-first-switch"
+title = "E02: First switch"
+description = "A scanned invoice reaches Kesh and Paperless from one choice in the web UI, copies verified, and the routing is recorded in the journal, with inputs, destinations, queues, entries and routes set in the web configurator. Routings are real, so it also carries partly delivered documents, the minimal duplicate guard and the nightly snapshot with its restore. It sets the queue model, the configuration format and the configurator that later epics extend."
+covers = ["E02", "CAP-1", "CAP-2", "CAP-4", "CAP-5", "CAP-6", "CAP-7", "CAP-14"]
+okrs = ["OKR-1", "OKR-2"]
+after = [{ epic = 1, needs = "the CI pipeline, the published image and the minimal web page" }]
+
+[[epic]]
+id = 3
+slug = "epic-safe-routing"
+title = "E03: Safe routing"
+description = "A routing undone from the history puts the document back in its queue and a dropped duplicate is held through the fingerprint index. Failed, refused and interrupted routes and copies left downstream become incidents in the journal, which E10 alerts on."
+covers = ["E03", "CAP-2", "CAP-3", "CAP-4", "CAP-15"]
+okrs = ["OKR-2", "OKR-3"]
+after = [{ epic = 2, needs = "intake, queues, route execution, the minimal duplicate guard and the journal" }]
+
+[[epic]]
+id = 4
+slug = "epic-dynamic-queues"
+title = "E04: Dynamic queues"
+description = "A project created this morning can receive a document this afternoon without a configuration change, through nested queues and option lists read from disk."
+covers = ["E04", "CAP-5", "CAP-6"]
+okrs = ["OKR-1", "OKR-3"]
+after = [{ epic = 2, needs = "the queue model, the triage UI and the configuration format" }, { epic = 3, needs = "the queue model with Held state and undo, which nested queues extend" }]
+
+[[epic]]
+id = 5
+slug = "epic-configuration"
+title = "E05: Configuration"
+description = "The web configurator gains a dry run of a route on a queued document, the revision history with rollback, and the rules that keep an entry holding documents from being removed."
+covers = ["E05", "CAP-7"]
+okrs = ["OKR-3", "OKR-5"]
+after = [{ epic = 2, needs = "the configuration format and route execution" }, { epic = 3, needs = "the configurator with retention and fingerprint settings" }, { epic = 4, needs = "the configurator with option lists and exclusions" }]
+
+[[epic]]
+id = 6
+slug = "epic-users-and-access"
+title = "E06: Users and access"
+description = "Users log in under two roles, each sees and triages only the queues the administrator granted, two triagers work at once, logins are security events, the journal exports, and the UI speaks English and French."
+covers = ["E06", "CAP-6", "CAP-8", "CAP-10", "CAP-15"]
+okrs = ["OKR-1", "OKR-5"]
+after = [{ epic = 3, needs = "incidents and the journal of failed and refused routes" }, { epic = 5, needs = "the complete configurator, which roles gate" }]
+
+[[epic]]
+id = 10
+slug = "epic-alerts"
+title = "E10: Alerts"
+description = "A failed route while nobody watches reaches the administrator by a content-free email within the OKR-4 band, and a digest states the kind and count of pending work."
+covers = ["E10", "CAP-9"]
+okrs = ["OKR-4"]
+after = [{ epic = 3, needs = "incidents in the journal" }, { epic = 6, needs = "users and the administrator role who receives alerts" }]
+
+[[epic]]
+id = 7
+slug = "epic-install-for-others"
+title = "E07: Install for others"
+description = "An outside person runs Pointsman from the published image and configures three routes, following the documentation alone."
+covers = ["E07", "CAP-13"]
+okrs = ["OKR-5"]
+after = [{ epic = 1, needs = "the published image and the Docker Compose file" }, { epic = 5, needs = "the complete configurator, which the install guide documents" }, { epic = 6, needs = "login, roles, access rights and languages, which the install guide documents" }, { epic = 10, needs = "SMTP and alerts, which the install guide documents" }]

@@ -1,0 +1,393 @@
+# E02 First switch — machine-readable contracts.
+# Canonical source for: configuration schema 1 (keys, defaults, validation codes),
+# journal event kinds, routing outcome codes, web routes, the /health body and the snapshot layout.
+# Prose and rationale: arch-epic-first-switch.md (AD-21..AD-33, AD-40..AD-42) and the spine (AD-34..AD-39).
+# Status: final 0.4.0 (2026-12-12, decisions on E02-OQ-21..29 and the NAS trial J2 results applied: rename-only publish). Owner: E02; later epics
+# extend it in the change that adds a key, a kind or a route (spine AD-6). Ids, codes and kinds
+# listed here are stable once released. Every example value is a placeholder (INV-12).
+
+contract: pointsman-e02-first-switch
+version: 0.4.0
+
+# ---------------------------------------------------------------------------
+# 1. Configuration schema 1 (AD-21, AD-22, AD-24; spine AD-34)
+# ---------------------------------------------------------------------------
+configuration:
+  schema: 1
+  exchange_format: TOML 1.0, UTF-8, LF line ends
+  canonical_form:
+    - "Top-level order: schema, [store], [snapshot], then [[destination]], [[queue]], [[input]], [[entry]] (dependency order)."
+    - "Within a table, keys in the order listed below; arrays keep their configured order."
+    - "Every optional key with a default is written with its effective value, so [store] and [snapshot] are always written."
+    - "Optional keys without default (label on input and destination, marker, staging, file_mode, file_group) are omitted when unset."
+    - "Route actions are inline tables, one per line, inside a multi-line array."
+    - "No comments. An export starts with no header; the file name carries the revision number."
+  id_rule:
+    pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+    length: "1..=48"
+    uniqueness: "unique within its kind; the same id may appear in two kinds"
+    stability: "an id referenced by the journal keeps its meaning; the configurator shows an existing id read-only (AD-23)"
+  text_rule:
+    label: "1..=80 characters after trimming, no line break, no control character"
+    description: "1..=200 characters after trimming, no line break, no control character"
+  path_rule:
+    - "absolute, UTF-8, no '.' or '..' component, no trailing '/', no repeated '/'"
+    - "not equal to and not inside the data directory (env POINTSMAN_DATA, default /data)"
+    - "compared component by component; '/nas/a' is not inside '/nas/ab'"
+  top_level:
+    schema: { type: integer, required: true, allowed: [1] }
+  tables:
+    store:
+      kind: table
+      keys:
+        min_free_mb: { type: integer, required: false, default: 1024, range: "100..=1048576", unit: MiB, note: "E02-REQ-127; intake pauses below this free space on the data volume, plus the file's size; the overview warns below twice this value; the snapshot is skipped below it (AD-26, AD-42)" }
+    snapshot:
+      kind: table
+      keys:
+        enabled: { type: boolean, required: false, default: true }
+        at:      { type: string, required: false, default: "02:30", req: E02-REQ-130, rule: "HH:MM, 24-hour, local time of the container (TZ)" }
+    destination:
+      kind: array of tables
+      keys:
+        id:                 { type: string, required: true, rule: id_rule }
+        label:              { type: string, required: false, rule: text_rule.label, ui_fallback: id }
+        path:               { type: string, required: true, rule: path_rule, note: "the folder that receives copies; Pointsman never creates it" }
+        consumer:           { type: string, required: false, default: unknown, allowed: [takes, keeps, unknown], req: E02-REQ-123, note: "takes: the consumer removes each file it takes; keeps: files stay; unknown: treated as possibly taken (spine AD-34)" }
+        allow_delete:       { type: boolean, required: false, default: false, note: "true: Pointsman may delete its own unchanged copies here without asking, after a failed publish and on undo; false: only after a person confirms (spine AD-34)" }
+        on_name_taken:      { type: string, required: false, default: suffix, allowed: [suffix, refuse], status: "refuse kept as an advanced value 2026-12-12 (E02-OQ-29, E02-REQ-132)", note: "suffix: ' (2)'..' (99)' before the extension; refuse: the step fails with name_taken (WF-C5)" }
+        marker:             { type: string, required: false, rule: "relative path, no '.' or '..' component, not empty", note: "file or folder that must exist at routing time (INV-5)" }
+        marker_in_parent:   { type: boolean, required: false, default: false, note: "true: marker is resolved against the parent of path, so a consumer of path never sees it (WF-C6)" }
+        staging:            { type: string, required: false, rule: path_rule, note: "existing folder under the same mount as path (one bind mount for both, else rename fails with EXDEV); holds .part files instead of path (AD-24, AD-27)" }
+        watches_subfolders: { type: boolean, required: false, default: false, status: "advanced setting, kept 2026-12-12 (E02-OQ-29, E02-REQ-132, E02-REQ-133)", note: "true: the consumer also looks into subfolders; a staging folder inside path is then an error, not a warning (WF-C4)" }
+        file_mode:          { type: string, required: false, status: "advanced setting, kept 2026-12-12 (E02-OQ-29, WF-C3, E02-REQ-132, E02-REQ-134)", rule: "3 or 4 octal digits, e.g. \"0664\"; must give the owner read and write", note: "applied to each copy before publish (WF-C3); unset: the process umask" }
+        file_group:         { type: integer, required: false, status: "advanced setting, kept 2026-12-12 (E02-OQ-29, WF-C3, E02-REQ-132, E02-REQ-134)", range: "0..=4294967294", note: "numeric group applied to each copy before publish; the container must be a member (compose group_add, spine AD-17)" }
+        copy_timeout:       { type: integer, required: false, default: 300, range: "10..=3600", unit: seconds, note: "E02-REQ-128; deadline of each file operation of a step (WF-I4, AD-27)" }
+    queue:
+      kind: array of tables
+      keys:
+        id:    { type: string, required: true, rule: id_rule }
+        label: { type: string, required: true, rule: text_rule.label }
+    input:
+      kind: array of tables
+      keys:
+        id:             { type: string, required: true, rule: id_rule }
+        label:          { type: string, required: false, rule: text_rule.label, ui_fallback: id }
+        path:           { type: string, required: true, rule: path_rule }
+        queue:          { type: string, required: true, rule: "id of a declared queue" }
+        scan_interval:  { type: integer, required: false, default: 10, range: "2..=3600", unit: seconds }
+        quiet_period:   { type: integer, required: false, default: 60, range: "5..=86400", unit: seconds }
+        check_complete: { type: boolean, required: false, default: true, note: "PDF must end with %%EOF, JPEG with end-of-image, recognised by their first bytes (WF-I5, AD-26)" }
+        reappear_days:  { type: integer, required: false, default: 7, range: "0..=90", unit: days, note: "E02-REQ-129; a file matching an already taken document by path, size, mtime and fingerprint within this window is deleted again and journaled; 0 disables (WF-I7)" }
+        ignore:         { type: array of strings, required: false, default: [], rule: "each a valid globset glob matched against the file name only, 1..=200 characters" }
+    entry:
+      kind: array of tables
+      order: "display order inside its queue"
+      keys:
+        id:          { type: string, required: true, rule: id_rule }
+        queue:       { type: string, required: true, rule: "id of a declared queue" }
+        label:       { type: string, required: true, rule: text_rule.label }
+        description: { type: string, required: true, rule: text_rule.description }
+        route:       { type: array of inline tables, required: true, rule: "see route_rule" }
+  route_rule:
+    actions:
+      copy:    { form: '{ copy = "<destination id>" }', meaning: "copy the document to the destination folder, verified (AD-27)" }
+      release: { form: '{ release = true }', meaning: "release the original: the document becomes routed (AD-27)" }
+    rules:
+      - "each action table has exactly one key, copy or release"
+      - "at least one copy action (E02-REQ-12; E03 relaxes this for trash)"
+      - "the same destination at most once per route"
+      - "exactly one release action, and it is the last action"
+    execution_note: "copies are staged and verified in route order; they are published with consumer = takes first, then keeps and unknown, each group in route order (spine AD-11, E02-REQ-125)"
+  reserved_keys:
+    note: "Not accepted in schema 1 as shipped by E02 (unknown-key rule). Named here only so later epics do not pick a different name; each owner settles the shape."
+    entry.opens: E04 (entry that opens a queue)
+    "[[option_list]]": E04
+    store.retention_days: E03 (default 90, floor 7; spine AD-13)
+    store.fingerprint_days: E03 (default 365, floor 7)
+    "[journal]": E03 (retention_days, default 365 per E02-REQ-131, at least store.retention_days)
+    destination.expect_taken_within: E03 (minutes; consumer = takes only; incident "copy not taken after delay")
+    "[smtp]": E10 (alerts epic, split from E06 on 2026-12-12)
+    "[alerts]": E10
+
+# ---------------------------------------------------------------------------
+# 2. Validation findings (AD-22). Message = Fluent key config-<code with '.' and '_' as '-'>.
+#    English text is normative; French text is written by the story (AD-4 CI check).
+# ---------------------------------------------------------------------------
+validation:
+  finding_shape:
+    severity: "error | warning"
+    code: "one of the codes below"
+    path: "configuration path, 0-based: input[0].queue, entry[2].route[1].copy, store.min_free_mb, schema"
+    line: "1-based line in the submitted TOML text; present for import and CLI, absent for configurator saves"
+    args: "map of named values used by the message"
+  ordering: "findings sorted by line, then by path; validation never stops at the first error"
+  errors:
+    toml.syntax:            "The file is not valid TOML: {detail}."            # line + column from the parser
+    toml.not_utf8:          "The file is not UTF-8 text."
+    schema.missing:         "The key schema is missing."
+    schema.unsupported:     "Schema {found} is not supported; this version reads schema {supported}."
+    key.unknown:            "Unknown key {key}."
+    key.missing:            "The key {key} is required."
+    value.type:             "{key} must be {expected}."
+    value.allowed:          "{key} must be one of: {allowed}."
+    id.invalid:             "The id {id} must use lowercase letters, digits and single hyphens, 1 to 48 characters."
+    id.duplicate:           "Another {kind} already uses the id {id}."
+    label.duplicate:        "Another entry of queue {queue} already uses the label {label}."
+    text.empty:             "{key} must not be empty."
+    text.too_long:          "{key} is longer than {max} characters."
+    text.multiline:         "{key} must fit on one line."
+    number.range:           "{key} must be between {min} and {max}."
+    time.invalid:           "{key} must be a time of day written HH:MM."
+    file_mode.invalid:      "The file mode {value} must be three or four octal digits that give the owner read and write."   # advanced setting (E02-OQ-29)
+    ref.queue:              "The queue {id} does not exist."
+    ref.destination:        "The destination {id} does not exist."
+    path.not_absolute:      "The path {path} must start with /."
+    path.not_normal:        "The path {path} must not contain ., .. or repeated or trailing /."
+    path.inside_data:       "The path {path} is inside Pointsman's data folder."
+    path.duplicate:         "The path {path} is already used by {kind} {other}."
+    path.loop:              "This creates a loop: {path} and the input {input} are the same folder, or one lies inside the other, so copies would come back as new documents."
+    path.input_overlap:     "The input folder {path} lies at or inside input {other}."
+    staging.inside_watched_destination: "The staging folder {path} lies inside the destination, and the application there also watches subfolders: it would pick up unfinished copies. Use a folder next to the destination."   # advanced setting (E02-OQ-29, E02-REQ-133)
+    marker.invalid:         "The marker {marker} must be a relative path without . or .. ."
+    glob.invalid:           "The ignore pattern {pattern} is not valid: {detail}."
+    route.action:           "Each route step must be exactly one of copy or release."
+    route.no_copy:          "The route must copy to at least one destination."
+    route.copy_repeated:    "The route copies to {id} more than once."
+    route.release_missing:  "The route must end with release."
+    route.release_position: "Release must be the last step, and appear once."
+    release.value:          "release must be true."
+    # State check (spine AD-5), run inside activate_revision against the database:
+    state.in_use:           "{kind} {id} cannot be removed or renamed: {count} documents still need it (queued, held, routing, or partly delivered there)."
+    revision.stale:         "The configuration changed since this form was opened (revision {base} → {active})."
+  warnings:
+    path.missing_now:           "This folder does not exist now. Routes to it will be refused until it exists."
+    staging.other_mount:        "The staging folder is not under the same mount as the destination; routings to it will be refused. Mount one parent folder that holds both."   # NAS trial J2: EXDEV between bind mounts
+    staging.inside_destination: "The staging folder lies inside the destination. An application that also watches subfolders may pick up unfinished copies. A folder next to the destination is safer."
+    allow_delete.not_takes:     "Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing without asking anyone."   # E02-REQ-124
+  floors_reserved_for_e03:
+    status: "decided 2026-12-12 (RM-M2, E02-OQ-29); built by E03 with the keys"
+    note: "spine AD-5, AD-13 (RM-M2): every retention ≥ 7 days; journal retention ≥ store.retention_days; codes retention.floor and retention.journal_shorter arrive with the keys."
+
+# ---------------------------------------------------------------------------
+# 3. Journal event kinds (AD-31). Columns: see migration-0001.sql journal_events.
+#    data is a JSON object; keys are snake_case; ids are configuration ids or UUIDv7 text.
+#    No claim event: the triage time is counted without identity (spine AD-39).
+# ---------------------------------------------------------------------------
+journal:
+  e02_kinds:
+    revision.activated:
+      when: activate_revision commits a revision
+      refs: [revision_id]
+      data: { number: int, source: "configurator|import|cli|conversion", schema: int }
+    document.taken:
+      when: intake commits a new document
+      refs: [document_id, revision_id]
+      data: { input_id: str, queue_id: str, original_name: str, size: int, fingerprint: str, state: "queued|held", held_reason: "duplicate (when held)", duplicate_of: "document id (when held)" }
+      state_change: "none → queued, or none → held"
+    document.held:
+      when: a restore holds a queued document (AD-42)
+      actor: "system:startup"
+      refs: [document_id]
+      data: { reason: restored }
+      state_change: "queued → held"
+    document.confirmed:
+      when: a person releases a hold (person-only, spine AD-38)
+      refs: [document_id]
+      data: { reason: "duplicate|restored" }
+      state_change: "held → queued"
+    document.source_kept:
+      when: intake cannot delete the source of a committed document (first failure only, per document)
+      refs: [document_id]
+      data: { input_id: str, reason: "io error kind, e.g. permission_denied" }
+    document.source_reappeared:
+      when: intake deletes again a source matching a taken document within reappear_days (WF-I7)
+      refs: [document_id]
+      data: { input_id: str }
+    input.unavailable:
+      when: an input folder becomes missing or unreadable (transition only)
+      data: { input_id: str, reason: "not_found|permission_denied|not_a_directory|other" }
+    input.available:
+      when: an unavailable input becomes readable again (transition only)
+      data: { input_id: str }
+    intake.paused:
+      when: intake stops for lack of space or an invalid configuration (transition only)
+      actor: "system:intake"
+      data: { reason: "low_space|config_invalid", free_mb: "int (low_space)" }
+    intake.resumed:
+      when: the cause of a pause ends (transition only)
+      actor: "system:intake"
+      data: { reason: "low_space|config_invalid" }
+    routing.started:
+      when: store::begin_routing commits (write-ahead)
+      refs: [document_id, routing_id, revision_id]
+      data: { queue_id: str, entry_id: str, entry_label: str, skipped: "[destination_id] already delivered (spine AD-35)" }
+      state_change: "queued → routing"
+    routing.refused:
+      when: the destination check fails before the first copy (INV-5)
+      refs: [document_id, routing_id]
+      data: { reasons: "[{ destination_id, code }]", codes: "routing_outcomes.refused" }
+      state_change: "routing → queued"
+    routing.failed:
+      when: a step fails at stage or publish (INV-1)
+      refs: [document_id, routing_id]
+      data: { failed_step: int, destination_id: str, code: "routing_outcomes.failed", phase: "stage|publish", removed: "[destination_id]", kept: "[{ destination_id, final_name, why: not_allowed|missing|changed|io_error }]", uncertain: "[destination_id] publish timed out" }
+      state_change: "routing → queued (partially delivered when kept is not empty)"
+    routing.done:
+      when: every copy is published and the release step commits (INV-2)
+      refs: [document_id, routing_id]
+      data: { copies: "[{ destination_id, final_name, already_present: bool, delivered_earlier: bool, }]" }
+      state_change: "routing → routed"
+    routing.incomplete:
+      when: start-up finds a routing in state running (AD-29, INV-9)
+      actor: "system:startup"
+      refs: [document_id, routing_id]
+      data: { copies: "[{ destination_id, final_name, state: present|gone }]", parts_removed: int, probed: int }
+      state_change: "routing → queued"
+    copy.removed:
+      when: a person confirms the removal of a copy, or a failed publish removes one where allow_delete is true
+      refs: [document_id, routing_id]
+      data: { copy_id: str, destination_id: str, final_name: str, confirmed_by_person: bool }
+    copy.left:
+      when: a person routes with another entry and leaves a delivered copy downstream (spine AD-35)
+      refs: [document_id]
+      data: { copy_id: str, destination_id: str, final_name: str }
+    copy.gone:
+      when: Pointsman looks for a present copy and its path is empty
+      refs: [document_id]
+      data: { copy_id: str, destination_id: str, consumer: "takes|keeps|unknown" }
+    copy.changed:
+      when: Pointsman looks for a present copy and finds other content (never deleted)
+      refs: [document_id]
+      data: { copy_id: str, destination_id: str }
+    snapshot.written:
+      when: the nightly snapshot completes (AD-42)
+      actor: "system:jobs"
+      data: { documents: int, seconds: int }
+    snapshot.failed:
+      when: the snapshot fails or is skipped
+      actor: "system:jobs"
+      data: { reason: "low_space|io_error|other" }
+    system.restored:
+      when: Pointsman starts on a database marked restored (AD-42)
+      actor: "system:startup"
+      data: { snapshot_at: str, held: int }
+  reserved_names:
+    note: "Names only; the owning epic settles data and may rename before first use."
+    E03: [routing.undone, document.expired, document.trashed, incident.opened, incident.resolved, fingerprint.purged]
+    E04: [document.moved]
+    E06: [user.created, user.role_changed, user.password_reset, session.opened, session.refused, original.opened]
+    E10: [alert.sent]
+    v2: [proposal.created, proposal.accepted, proposal.rejected]
+
+# ---------------------------------------------------------------------------
+# 3b. Routing outcome codes and their Fluent keys (AD-27, AD-30; E02-REQ-45).
+#     Key rule: routing-<refused|failed>-<code with '_' as '-'>. Stored in routings.reason;
+#     the destination in routings.reason_destination_id. English text: Sally's EXPERIENCE.md microcopy.
+# ---------------------------------------------------------------------------
+routing_outcomes:
+  refused:                                # before the first copy; nothing copied (INV-5)
+    missing:            routing-refused-missing            # destination folder absent
+    marker_missing:     routing-refused-marker-missing     # marker absent: share not mounted
+    not_a_directory:    routing-refused-not-a-directory
+    not_writable:       routing-refused-not-writable
+    staging_unusable:   routing-refused-staging-unusable   # staging absent, not writable, or under another mount than the destination (AD-24)
+    config_invalid:     routing-refused-config-invalid     # live configuration invalid (AD-28); no destination argument
+    hold_unconfirmed:   routing-refused-hold-unconfirmed   # document held and the request did not confirm the hold (AD-40)
+    copy_undecided:     routing-refused-copy-undecided     # route leaves out a destination holding a present copy and no decision was sent (spine AD-35)
+  failed:                                 # own copies handled per allow_delete (spine AD-34, AD-35)
+    io_error:           routing-failed-io-error            # write, fsync or publish error (no space included)
+    verify_mismatch:    routing-failed-verify-mismatch     # read-back SHA-256 differs from the fingerprint (INV-2)
+    timeout:            routing-failed-timeout             # a file operation passed copy_timeout (WF-I4)
+    name_taken:         routing-failed-name-taken          # on_name_taken = refuse and the name exists with other content (WF-C5)
+    name_exhausted:     routing-failed-name-exhausted      # ' (2)' to ' (99)' all taken
+    publish_unsupported: routing-failed-publish-unsupported # renameat2 RENAME_NOREPLACE refused (EINVAL, ENOSYS, EPERM, EXDEV); .part removed; no hard-link fallback (decided 2026-12-12)
+    source_unreadable:  routing-failed-source-unreadable   # stored original missing or unreadable
+  copy_line:                              # one line per destination in the Details of a failure (Sally's keys)
+    removed:            routing-copy-removed
+    failed:             routing-copy-failed
+    not_attempted:      routing-copy-not-attempted
+    delivered:          routing-copy-delivered             # args: destination, consumer
+    already_present:    routing-copy-already-there         # same file was already there; never deleted by Pointsman (E02-REQ-91)
+  copy_left:                              # one line per copy that stays downstream (E02-REQ-52); key by `why`
+    not_allowed:        routing-copy-left-kept             # allow_delete = false: a person may remove it (POST .../copies/{id}/remove)
+    missing:            routing-failed-copy-left-missing   # args: destination, consumer (takes: taken; else: may have been taken)
+    changed:            routing-failed-copy-left-changed   # other content at the path; Pointsman leaves it
+    io_error:           routing-failed-copy-left-io-error  # still matches but deletion failed; a person must remove it
+  incomplete:           routing-incomplete                 # restart during the routing (AD-29); lists the copies
+  not_queued:           routing-already-routed             # submit on a document no longer queued; no routing row
+  queue_view:
+    last_outcome:       "document-last-refused, document-last-failed, document-last-incomplete; args: time, code key text, destination label"
+    file_unreadable:    queue-file-unreadable
+    conditions:         "document-partial-*, document-held-duplicate-*, document-held-restore-* (Sally's EXPERIENCE.md, Document conditions)"
+  page_notices:                           # shown on every page while the condition lasts
+    snapshot_failed:    snapshot-failed                    # last snapshot failed or was skipped, until one succeeds (E02-REQ-101, AD-42); args: time, reason
+    restore_held:       restore-held-notice                # documents held after a restore remain (E02-REQ-103, AD-42); args: count
+
+# ---------------------------------------------------------------------------
+# 4. Web routes for E02 (AD-30). HTML only; htmx requests get fragments (HX-Request header).
+#    Every unsafe method passes the same-origin guard. While no revision exists,
+#    every GET outside /config*, /health, /assets/* answers 303 → /config.
+#    Every route that shows or changes a document checks auth::may for its queue (spine AD-37).
+# ---------------------------------------------------------------------------
+web:
+  routes:
+    - { method: GET,  path: /,                              story: S2, does: "queue overview: per queue count, held and partly delivered counts, age of the oldest document; input status with not-taken counts by reason; free-space notice; executor state (idle|running|stalled) and age of the running routing from routing::health() (E02-REQ-110, AD-41; from S3); 303 to /queues/{id} when exactly one queue exists and nothing needs attention" }
+    - { method: GET,  path: "/queues/{queue_id}",           story: S2, does: "queue view on the oldest unclaimed document; takes the claim; empty state polls this URL every 10 s" }
+    - { method: GET,  path: "/queues/{queue_id}/documents", story: S2, does: "fragment: document list panel (name, taken_at, condition badge, last outcome) (E02-REQ-71)" }
+    - { method: GET,  path: "/documents/{document_id}",     story: S2, does: "queue view on this document; takes the claim; 303 to its queue when routed; renders the condition panel (held, partly delivered) and the earlier document of a duplicate" }
+    - { method: GET,  path: "/documents/{document_id}/file",story: S2, does: "the stored bytes; inline only for the preview allowlist, attachment otherwise (AD-30, E02-REQ-69); a missing or unreadable file answers 500 with the queue-file-unreadable message page" }
+    - { method: POST, path: "/documents/{document_id}/claim",story: S2, does: "renew the lease (htmx every 60s attribute, no script); 204, or 409 when another actor holds it" }
+    - { method: POST, path: "/documents/{document_id}/skip", story: S2, does: "release the claim; respond with the next unclaimed document of the queue, wrapping (E02-REQ-70)" }
+    - { method: POST, path: "/documents/{document_id}/route",story: S3, form: { entry: "entry id", confirm_hold: "true when the person confirmed a held document (AD-40)", "copy.<copy_id>": "remove|leave, one per present copy the route leaves out, leave preselected, one confirmation (spine AD-35, E02-REQ-126)" }, does: "submit a routing; await the outcome up to 30 s; done → banner kept until the next action (E02-REQ-135) + next document; refused/failed → banner + same document, entries enabled (E02-REQ-72); timeout → pending fragment polling /routings/{id}; a repeat on a document no longer queued answers routing-already-routed" }
+    - { method: POST, path: "/documents/{document_id}/copies/{copy_id}/remove", story: S3, form: { confirm: "yes" }, does: "person-confirmed removal of a present copy (spine AD-34, AD-35): deletes it only if it still matches and is not already_present; journals copy.removed or copy.gone / copy.changed; returns the updated condition panel" }
+    - { method: GET,  path: "/routings/{routing_id}",       story: S3, does: "routing outcome fragment with its steps and copies (pending poll, Details disclosure, earlier routing of a duplicate)" }
+    - { method: GET,  path: /history,                       story: S3, does: "read-only list of routings, newest first, ?before=<routing_id> paging, 50 per page (E02-REQ-68, kept by E02-OQ-8)" }
+    - { method: GET,  path: /config,                        story: S4, does: "configurator page: active revision line, errors of an invalid active revision, export and import (S4); sections and first-run checklist added by S1" }
+    - { method: GET,  path: "/config/{kind}/new",           story: S1, kinds: [destination, queue, input, entry], does: "fragment: empty object form" }
+    - { method: GET,  path: "/config/{kind}/{id}",          story: S1, does: "fragment: object form filled from the active revision" }
+    - { method: GET,  path: "/config/settings",             story: S1, does: "fragment: form for [store] and [snapshot]" }
+    - { method: POST, path: "/config/settings",             story: S1, form: "store and snapshot fields + base_revision", does: "replace [store] and [snapshot]; validate; activate" }
+    - { method: POST, path: "/config/{kind}",               story: S1, form: "object fields + base_revision", does: "add the object; validate the whole result; activate (AD-23)" }
+    - { method: POST, path: "/config/{kind}/{id}",          story: S1, form: "object fields + base_revision", does: "replace the object; validate; activate" }
+    - { method: POST, path: "/config/{kind}/{id}/remove",   story: S1, form: { base_revision: int }, does: "remove the object; validate; activate" }
+    - { method: POST, path: "/config/{kind}/{id}/move",     story: S1, form: { direction: "up|down", base_revision: int }, does: "entries only: move within its queue; validate; activate" }
+    - { method: GET,  path: /config/export,                 story: S4, does: "canonical TOML of the active revision; attachment pointsman-config-rev-<number>-<yyyy-mm-dd>.toml; text/plain; charset=utf-8" }
+    - { method: POST, path: /config/import,                 story: S4, form: "multipart file (≤ 1 MiB)", does: "step 1: validate, add nothing; respond with findings (line, path, quoted line) or a summary plus a hidden copy of the canonical text" }
+    - { method: POST, path: /config/import/confirm,         story: S4, form: { toml: "canonical text from step 1", base_revision: int }, does: "step 2: validate again and activate" }
+    - { method: GET,  path: /health,                        story: S3, does: "see health below; E01's route, body extended (snapshot field from S6)" }
+  health:
+    status_code: "200 while the process, the database and the executor task are alive; 503 when the executor task has ended or the database cannot be read"
+    content_type: application/json
+    body: { status: "ok|degraded", executor: "idle|running|stalled", oldest_running_routing_s: "int or null", config: "valid|invalid|none", intake: "running|paused_low_space|paused_config", snapshot_last_ok_at: "RFC 3339 or null", free_mb: int }
+    rules:
+      - "content-free: no file name, path, label or id"
+      - "stalled: a routing runs and either the executor heartbeat is older than 60 s, or the routing is older than its alarm time (AD-41, E02-REQ-111)"
+      - "alarm time of a routing: 2 × the sum of copy_timeout over its copy steps (stage and publish), plus 60 s — longer than every deadline allows"
+      - "degraded: stalled, intake paused, or no successful snapshot for more than 36 h while enabled"
+      - "pointsman healthcheck exits 0 on 200, whatever the status field"
+  pending_state:
+    form: 'one form around the entry buttons: hx-post, hx-sync="this:drop", hx-indicator="#routing-pending", hx-disabled-elt naming the entry buttons and Skip'
+    css: "the pending banner shows under the htmx-request class; no inline style; hx-on banned"
+    verify_in_s2: "no CSP violation in the console with the real header; htmx 4 attribute names and indicator-style setting confirmed"
+  language:
+    rule: "until E06: Accept-Language, first of fr or en by q-value on the primary subtag, else en; Vary: Accept-Language; <html lang> matches (E02-OQ-20)"
+  form_field_names:
+    rule: "object form fields are the configuration path relative to the object: id, label, path, consumer, allow_delete, queue, scan_interval, ignore (one pattern per line), description, route[0].copy …"
+    error_mapping: "a finding whose path lies inside the edited object shows under its field; any other finding shows in the summary with the object's label and a link to /config/{kind}/{id}"
+  preview_allowlist:
+    inline: { pdf: application/pdf, jpg: image/jpeg, jpeg: image/jpeg, png: image/png, gif: image/gif, webp: image/webp }
+    otherwise: "application/octet-stream with Content-Disposition: attachment"
+    headers: [ "X-Content-Type-Options: nosniff", "Content-Security-Policy: default-src 'self'; frame-ancestors 'self'" ]
+
+# ---------------------------------------------------------------------------
+# 5. Snapshot layout (spine AD-36, AD-42) — what the NAS backup copies and the restore uses.
+# ---------------------------------------------------------------------------
+snapshot:
+  folder: "<data>/snapshot/"
+  previous: "<data>/snapshot.previous/"
+  building: "<data>/snapshot.new/ (deleted at start if present)"
+  content:
+    - "pointsman.db — written by VACUUM INTO; meta row restored_mark = the snapshot time"
+    - "documents/<uuid> — hard links to every non-expired document file the snapshot references"
+  restore: "stop; replace the content of <data> with the content of a snapshot folder; start (docs/backup-and-restore.md)"
+  on_start_with_mark: "recover running routings (AD-29), then hold every queued document with reason restored, journal system.restored, clear the mark — one transaction"

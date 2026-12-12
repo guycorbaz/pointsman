@@ -1,0 +1,95 @@
+# Stories of E02: First switch, in build order (S4, S2, S5, S6, S3, S1), verbatim from the epic PRD's slice map; id = slice number.
+# next_id = 7
+
+[[entry]]
+id = 4
+type = "story"
+title = "The configuration travels as TOML"
+description = "The administrator imports a TOML configuration, checked by the same validator the configurator will use, and exports it again; an invalid file is refused with every error and its line. It builds the configuration core (validator, revision store, migration 0001) that every later story runs on."
+verify = "Import the example TOML on an empty database: it becomes the active revision; export it and import it again: same configuration; import a file with a loop, a missing destination and a duplicate name: three errors, each with its line, and the active revision unchanged."
+covers = ["E02-REQ-05", "E02-REQ-06", "E02-REQ-07", "E02-REQ-08", "E02-REQ-09", "E02-REQ-10", "E02-REQ-11", "E02-REQ-12", "E02-REQ-13", "E02-REQ-14", "E02-REQ-15", "E02-REQ-16", "E02-REQ-17", "E02-REQ-18", "E02-REQ-19", "E02-REQ-20", "E02-REQ-60", "E02-REQ-61", "E02-REQ-62", "E02-REQ-73", "E02-REQ-82", "E02-REQ-119", "E02-REQ-122", "E02-REQ-124", "E02-REQ-133"]
+invariants = ["INV-11"]
+after = ["1.2"]
+hitl = false
+risk = "medium"
+context = ["_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/migration-0001.sql", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/pointsman.example.toml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md"]
+references = ["architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#import-and-export"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A scanned file waits in its queue with a preview"
+description = "A stable, complete file dropped in an input becomes a document in its queue, read back from the store before the source is deleted; the triage page shows it, oldest first, with a preview and the entries, and the overview shows oldest ages, files not taken and free space."
+verify = "On the NAS, scan a PDF into the input: after the quiet period it appears in its queue with a preview and the source is gone; drop an empty file, a file in a subfolder and a truncated PDF: each stays and is counted by reason on the overview; the logs carry ids, never file names."
+covers = ["E02-REQ-22", "E02-REQ-23", "E02-REQ-24", "E02-REQ-25", "E02-REQ-26", "E02-REQ-27", "E02-REQ-28", "E02-REQ-29", "E02-REQ-30", "E02-REQ-31", "E02-REQ-32", "E02-REQ-33", "E02-REQ-34", "E02-REQ-35", "E02-REQ-36", "E02-REQ-37", "E02-REQ-39", "E02-REQ-40", "E02-REQ-64", "E02-REQ-65", "E02-REQ-69", "E02-REQ-70", "E02-REQ-71", "E02-REQ-76", "E02-REQ-99", "E02-REQ-104", "E02-REQ-105", "E02-REQ-106", "E02-REQ-107", "E02-REQ-108", "E02-REQ-112", "E02-REQ-113", "E02-REQ-115", "E02-REQ-121", "E02-REQ-127", "E02-REQ-131"]
+okrs = ["OKR-1"]
+invariants = ["INV-4", "INV-7", "INV-13"]
+after = [4]
+hitl = true
+risk = "medium"
+context = ["_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/queue-view.html"]
+references = ["design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#queue-view", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#queue-overview", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/queue-view.html", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "A document seen twice waits for a person"
+description = "A file whose fingerprint was already seen is held with the reason and a link to the earlier document, and routes only after a person confirms; a file a sync client brings back after intake is deleted again and journaled."
+verify = "Drop the same PDF twice: the second is held, shows why, and routes only after Confirm; delete a taken file's source and let it reappear within the window: it is deleted again and the journal records it."
+covers = ["E02-REQ-93", "E02-REQ-94", "E02-REQ-95", "E02-REQ-96", "E02-REQ-97", "E02-REQ-98", "E02-REQ-129"]
+okrs = ["OKR-2"]
+invariants = ["INV-3", "INV-8"]
+after = [2]
+hitl = false
+risk = "low"
+context = ["_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/review-states.html"]
+references = ["design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#held-duplicate-minimal-guard-in-e02", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/review-states.html", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Pointsman comes back from last night's snapshot"
+description = "Each night Pointsman writes a consistent snapshot of `/data`, and a failed snapshot shows on every page; the administrator follows the written restore procedure on the NAS, and every document not yet routed comes back held for verification."
+verify = "Let the 02:30 snapshot run, then make one fail: the notice shows on every page until the next success; restore last night's snapshot on the NAS following the procedure: every document not yet routed is held with \"Verify before routing\"."
+covers = ["E02-REQ-100", "E02-REQ-101", "E02-REQ-102", "E02-REQ-103", "E02-REQ-130"]
+okrs = ["OKR-2"]
+after = [2]
+hitl = true
+risk = "medium"
+context = ["_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/review-states.html"]
+references = ["design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#held-after-a-restore", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/review-states.html", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "One choice copies to every destination, verified"
+description = "Choosing an entry checks every destination, stages and verifies each copy, publishes it, releases the original and journals the routing with its actor; a refusal, a failure, a restart or a hung share leaves nothing untracked, and a partly delivered document gets only its missing copies on re-route. The administrator confirms the publish method on the NAS with Paperless first."
+verify = "On the NAS, route a scanned invoice to Kesh and Paperless: both receive it, verified, and the journal records the routing; unmount one destination: the route is refused before the first copy; let one copy fail after another was taken: the document is partly delivered and the same entry delivers only the missing copy; kill the container mid-route: on restart the route is reported incomplete; the fault tests pass in CI."
+covers = ["E02-REQ-38", "E02-REQ-41", "E02-REQ-42", "E02-REQ-43", "E02-REQ-44", "E02-REQ-45", "E02-REQ-46", "E02-REQ-47", "E02-REQ-48", "E02-REQ-49", "E02-REQ-50", "E02-REQ-51", "E02-REQ-52", "E02-REQ-53", "E02-REQ-54", "E02-REQ-55", "E02-REQ-56", "E02-REQ-57", "E02-REQ-58", "E02-REQ-66", "E02-REQ-67", "E02-REQ-68", "E02-REQ-72", "E02-REQ-74", "E02-REQ-79", "E02-REQ-80", "E02-REQ-81", "E02-REQ-84", "E02-REQ-85", "E02-REQ-86", "E02-REQ-87", "E02-REQ-88", "E02-REQ-89", "E02-REQ-90", "E02-REQ-91", "E02-REQ-92", "E02-REQ-109", "E02-REQ-110", "E02-REQ-111", "E02-REQ-114", "E02-REQ-125", "E02-REQ-126", "E02-REQ-128", "E02-REQ-134", "E02-REQ-135"]
+okrs = ["OKR-1", "OKR-2"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-8", "INV-9"]
+after = [2, 5, 6]
+hitl = true
+risk = "high"
+context = ["_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/queue-view.html", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/review-states.html"]
+references = ["design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#routing-result-and-refusal", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#partly-delivered", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#removing-a-copy-left-downstream", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/review-states.html", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml"]
+refine = true
+
+[[entry]]
+id = 1
+type = "story"
+title = "The first switch is configured in the browser"
+description = "From an empty database the administrator sets inputs, destinations with their consumer, deletion, collision and marker settings, queues, entries and routes in the web configurator; invalid input is refused with located errors, and each save is a live revision."
+verify = "On an empty database the UI opens the configurator; set an input, two destinations, a queue, an entry and its route, save: the next scan and routing use it without a restart; enter a staging folder inside its watched destination and a loop: both are refused at their fields; the saved configuration exports as the same TOML."
+covers = ["E02-REQ-01", "E02-REQ-02", "E02-REQ-03", "E02-REQ-04", "E02-REQ-05", "E02-REQ-06", "E02-REQ-07", "E02-REQ-08", "E02-REQ-09", "E02-REQ-10", "E02-REQ-11", "E02-REQ-12", "E02-REQ-17", "E02-REQ-19", "E02-REQ-20", "E02-REQ-21", "E02-REQ-59", "E02-REQ-60", "E02-REQ-61", "E02-REQ-62", "E02-REQ-63", "E02-REQ-75", "E02-REQ-77", "E02-REQ-78", "E02-REQ-82", "E02-REQ-83", "E02-REQ-116", "E02-REQ-117", "E02-REQ-118", "E02-REQ-119", "E02-REQ-120", "E02-REQ-122", "E02-REQ-123", "E02-REQ-124", "E02-REQ-132", "E02-REQ-133"]
+invariants = ["INV-5", "INV-8", "INV-11"]
+after = [4]
+hitl = false
+risk = "medium"
+context = ["_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/configurator.html", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/review-states.html"]
+references = ["design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#configurator", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#destination-form", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#first-run", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/configurator.html", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml"]
+refine = true
