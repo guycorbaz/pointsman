@@ -96,6 +96,8 @@ Greenfield; everything below is new unless marked. Work in the worktree `pointsm
 - No log output yet: `tracing` needs a subscriber crate that the spine's Stack does not list.
 - A stop waits at most 3 s for open connections.
 - Not done: removing a French key to see the parity test fail; left to the throwaway branch of the manual checks.
+- 2026-12-12: the six checks passed on pull request 5. They are now required by the ruleset "Protect main" (GitHub Actions only, branch up to date).
+- 2026-12-12: throwaway pull request 6 (closed, branch deleted): a lint warning, a missing French key and an invented token turned `Lint`, `Tests` and `Secret scan` red. The parity test named `home-tagline`, the token was redacted in the log, and GitHub reported the merge as blocked. This settles the "Not done" note above.
 
 ## Plan Change Log
 
