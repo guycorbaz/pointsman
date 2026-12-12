@@ -1,9 +1,9 @@
 ---
 name: Pointsman
 description: Sober, server-rendered triage and configuration UI for a LAN-only document switch. Standalone tokens set by E02 until an initiative ux-system adopts them.
-status: draft
+status: final
 created: "2026-12-11"
-updated: "2026-12-11"
+updated: "2026-12-12"
 sources:
   - ../epic-first-switch.md
   - ../../../arch-spine-pointsman/arch-spine-pointsman.md
@@ -187,7 +187,7 @@ Flat. Panels separate by `{colors.border}` lines and surface tone, not shadows. 
 
 ## Components
 
-- **nav-bar** — `{colors.ink}` bar, `{spacing.nav-height}` high: product name and version left; queue links with count badges; "Configuration" right. Reserved slots for later epics: History (E03), Incidents (E06), user menu and language (E06).
+- **nav-bar** — `{colors.ink}` bar, `{spacing.nav-height}` high: product name and version left; queue links with count badges; "Configuration" right. Reserved slots for later epics: History (E03), Incidents (E03/E06), Security events and Journal export (E06, administrator only), user menu and language (E06). Alert emails (E10) need no nav slot.
 - **entry-button** — full-width block button: label in `{typography.entry-label}`, one-line description below in `{typography.small}` `{colors.ink-muted}`, truncated with an ellipsis at one line (full text in the accessible name). Border `{colors.border-strong}`; hover/focus background `{colors.primary-surface}`, border `{colors.primary}`. Busy state: all entry buttons dimmed to 50 % opacity and inert; the chosen one shows a spinner glyph.
 - **preview-frame** — fills the preview column on a `{colors.surface-sunken}` backdrop; PDF in the browser's own viewer; images scaled to fit; an "Open in new tab" link always sits above the frame.
 - **result-banner** — `success`, `danger` and `pending` variants: 4px left accent bar, icon, one sentence, an optional "Details" disclosure listing each destination with its outcome.

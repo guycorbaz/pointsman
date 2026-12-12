@@ -440,7 +440,7 @@ Points that were still to agree, settled on 2026-12-12 by the administrator's ac
 | Point | John (this PRD) | Winston (spine) | Sally (UX) |
 | --- | --- | --- | --- |
 | Possibly incomplete file (WF-I5) | Left in the input and counted (E02-REQ-99); no "take it anyway" (E02-OQ-25, settled) | Left in the input, rechecked each scan (AD-7) | Designs both; Q-18 |
-| Another entry on a partly delivered document | Per copy, "leave" preselected, one confirmation (E02-REQ-126; E02-OQ-23a, settled) | Routing starts only after a person decides, per copy, to remove or leave it (AD-35) | One confirmation "Route anyway", copies stay recorded; Q-15 |
+| Another entry on a partly delivered document | Per copy, "leave" preselected, one confirmation (E02-REQ-126; E02-OQ-23a, settled) | Per copy, remove or leave, "leave" preselected, one confirmation (AD-35) | Per copy, "Leave it" preselected, one confirmation (Q-15 settled) |
 | Publish order | All staged and verified first; takes first, keeps and unknown last (E02-REQ-125; E02-OQ-23b, settled) | Destinations that take files first, keeps and unknown last (AD-11, after RM-D1) | — |
 | "Watches subfolders" setting (WF-C4) | Kept as an advanced setting; refusal when set (E02-REQ-132, 133; E02-OQ-29, settled) | In the destination settings, error when set (AD-34) | Not designed; Q-22 |
 | File mode and group per destination (WF-C3) | Kept as advanced settings (E02-REQ-132, 134) | In the destination settings (AD-34, AD-17) | — |
