@@ -1,26 +1,31 @@
 //! The web pages.
 
 mod config;
+mod file;
 mod guard;
+mod overview;
 mod page;
+mod queue;
+mod words;
 
 use std::sync::Arc;
 
-use askama::Template;
-use axum::extract::{DefaultBodyLimit, Path, Request, State};
+use axum::extract::{DefaultBodyLimit, FromRef, Path, Request, State};
 use axum::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use rust_embed::RustEmbed;
 use serde::Serialize;
 use tower_http::set_header::SetResponseHeaderLayer;
 
+use crate::auth::PersonActor;
 use crate::i18n::Language;
-use crate::store::{Revision, Store};
-use page::{Failure, Page, blocking, render};
+use crate::intake::Monitor;
+use crate::store::Store;
+use page::{Context, Failure, blocking};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -28,12 +33,32 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[folder = "assets/"]
 struct Assets;
 
-pub fn router(store: Arc<Store>) -> Router {
+/// What the handlers work with.
+#[derive(Clone)]
+pub struct Server {
+    store: Arc<Store>,
+    monitor: Monitor,
+}
+
+impl FromRef<Server> for Arc<Store> {
+    fn from_ref(server: &Server) -> Self {
+        server.store.clone()
+    }
+}
+
+pub fn router(store: Arc<Store>, monitor: Monitor) -> Router {
+    let server = Server { store, monitor };
     let always = |name: HeaderName, value| {
         SetResponseHeaderLayer::overriding(name, HeaderValue::from_static(value))
     };
     Router::new()
-        .route("/", get(home))
+        .route("/", get(overview::show))
+        .route("/queues/{id}", get(queue::show))
+        .route("/queues/{id}/documents", get(queue::list))
+        .route("/documents/{id}", get(queue::show_document))
+        .route("/documents/{id}/file", get(file::serve))
+        .route("/documents/{id}/claim", post(queue::claim))
+        .route("/documents/{id}/skip", post(queue::skip))
         .route("/config", get(config::show))
         .route("/config/export", get(config::export))
         .route(
@@ -47,11 +72,11 @@ pub fn router(store: Arc<Store>) -> Router {
         )
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(from_fn(guard::same_origin_only))
-        .layer(from_fn_with_state(store.clone(), with_active_revision))
+        .layer(from_fn_with_state(server.clone(), with_context))
         // Read-only, so outside the two layers above.
         .route("/health", get(health))
         .route("/assets/{*path}", get(asset))
-        .with_state(store)
+        .with_state(server)
         // Added last, so that they also cover the 403, 404 and 405 answers.
         .layer(always(
             CONTENT_SECURITY_POLICY,
@@ -60,36 +85,22 @@ pub fn router(store: Arc<Store>) -> Router {
         .layer(always(X_CONTENT_TYPE_OPTIONS, "nosniff"))
 }
 
-/// The revision a request runs with, put there by `with_active_revision`.
-#[derive(Clone)]
-struct Active(Option<Arc<Revision>>);
-
-/// Loads the active revision; while there is none, sends every page to `/config`.
-async fn with_active_revision(
+/// Loads the state a page shows; while there is no revision, sends every page to `/config`.
+async fn with_context(
     language: Language,
-    State(store): State<Arc<Store>>,
+    person: PersonActor,
+    State(server): State<Server>,
     mut request: Request,
     next: Next,
 ) -> Result<Response, Failure> {
-    let active = blocking(language, move || store.active()).await?;
+    let context = blocking(language, move || Context::load(&server, person.actor())).await?;
     let path = request.uri().path();
     let is_config = path == "/config" || path.starts_with("/config/");
-    if active.is_none() && request.method().is_safe() && !is_config {
+    if context.active.is_none() && request.method().is_safe() && !is_config {
         return Ok(Redirect::to("/config").into_response());
     }
-    request.extensions_mut().insert(Active(active));
+    request.extensions_mut().insert(Arc::new(context));
     Ok(next.run(request).await)
-}
-
-#[derive(Template)]
-#[template(path = "home.html")]
-struct Home {
-    page: Page,
-}
-
-async fn home(language: Language, Extension(Active(active)): Extension<Active>) -> Response {
-    let page = Page { language, active };
-    render(StatusCode::OK, &Home { page })
 }
 
 #[derive(Serialize)]

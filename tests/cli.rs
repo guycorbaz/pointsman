@@ -120,6 +120,56 @@ fn serves_on_the_port_until_sigterm() {
 }
 
 #[test]
+fn a_running_server_takes_a_file_and_its_queue_can_no_longer_be_removed() {
+    let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    let data = tempfile::tempdir().unwrap();
+    let input = tempfile::tempdir().unwrap();
+    let source = input.path().join("secret-name.txt");
+    fs::write(&source, "secret-content").unwrap();
+    let configuration = format!(
+        "schema = 1\n[[queue]]\nid = \"inbox\"\nlabel = \"Inbox\"\n\
+         [[input]]\nid = \"scans\"\npath = \"{}\"\nqueue = \"inbox\"\n\
+         scan_interval = 2\nquiet_period = 5\n",
+        input.path().display()
+    );
+    assert!(import(data.path(), configuration.as_bytes()).success);
+
+    let mut server = pointsman(&port.to_string())
+        .env(DATA, data.path())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let taken = wait_until(|| !source.exists());
+    let page = taken.then(|| page(port, "/queues/inbox"));
+    let refused = import(data.path(), b"schema = 1");
+    let signalled = Command::new("kill")
+        .args(["-TERM", &server.id().to_string()])
+        .status();
+    let stopped = wait_until(|| server.try_wait().unwrap().is_some());
+    let _ = server.kill();
+    assert!(signalled.unwrap().success() && stopped);
+
+    assert!(taken, "the file is still there");
+    assert!(page.unwrap().contains("secret-name.txt"));
+    assert!(!refused.success);
+    let message = "error state.in_use: The queue inbox cannot be removed or renamed: 1 document";
+    assert!(refused.stderr.contains(message), "{}", refused.stderr);
+
+    let mut log = String::new();
+    server.stdout.unwrap().read_to_string(&mut log).unwrap();
+    assert!(log.contains("document"), "{log}");
+    for secret in [
+        "secret",
+        data.path().to_str().unwrap(),
+        input.path().to_str().unwrap(),
+    ] {
+        assert!(!log.contains(secret), "{log}");
+    }
+}
+
+#[test]
 fn unusable_data_folder_stops_the_start_and_names_the_variable() {
     let parent = tempfile::tempdir().unwrap();
     let missing = parent.path().join("missing");
@@ -208,7 +258,7 @@ fn import_command_reports_every_error_and_stores_only_a_valid_file() {
 }
 
 fn wait_until(mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + Duration::from_secs(20);
     while Instant::now() < deadline {
         if condition() {
             return true;

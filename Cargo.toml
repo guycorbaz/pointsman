@@ -1,6 +1,6 @@
 [package]
 name = "pointsman"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Routes the files of an inbox folder through configurable routes"
 repository = "https://github.com/guycorbaz/pointsman"
@@ -10,18 +10,20 @@ publish = false
 [dependencies]
 arc-swap = "1.9.5"
 askama = "0.16.1"
-axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "multipart", "tokio"] }
+axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "multipart", "query", "tokio"] }
 fluent-templates = { version = "0.15.1", default-features = false, features = ["macros", "walkdir"] }
 globset = "0.4.22"
 jiff = { version = "1.1.1", features = ["tzdb-bundle-always"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 rust-embed = { version = "8.14.0", features = ["debug-embed", "mime-guess"] }
+rustix = { version = "1.1.6", features = ["fs"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sha2 = "0.11.3"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 toml = "1.2.3"
-tower-http = { version = "0.7.1", features = ["set-header"] }
+tower-http = { version = "0.7.1", features = ["fs", "set-header"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
 uuid = { version = "1.29.3", features = ["v7"] }

@@ -1,5 +1,7 @@
 //! Refuses the changes that another site sends through a visitor's browser.
 
+use std::sync::Arc;
+
 use axum::Extension;
 use axum::extract::Request;
 use axum::http::header::{HOST, ORIGIN};
@@ -8,15 +10,14 @@ use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::Response;
 
-use super::Active;
-use super::page::{Page, message};
+use super::page::{Context, Page, message};
 use crate::i18n::Language;
 
 const CROSS_SITE: &str = "cross-site";
 
 pub async fn same_origin_only(
     language: Language,
-    Extension(Active(active)): Extension<Active>,
+    Extension(context): Extension<Arc<Context>>,
     request: Request,
     next: Next,
 ) -> Response {
@@ -24,7 +25,7 @@ pub async fn same_origin_only(
         tracing::warn!("a change sent by another site was refused");
         return message(
             StatusCode::FORBIDDEN,
-            Page { language, active },
+            Page::new(language, context),
             "request-cross-site-refused",
         );
     }

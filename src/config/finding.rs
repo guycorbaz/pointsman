@@ -1,5 +1,7 @@
 //! What the validation reports.
 
+use crate::i18n::FluentValue;
+
 /// Longest value quoted in a message, in characters.
 const LONGEST_QUOTE: usize = 200;
 
@@ -71,6 +73,7 @@ codes! {
     RouteReleaseMissing Error "route.release_missing",
     RouteReleasePosition Error "route.release_position",
     ReleaseValue Error "release.value",
+    StateInUse Error "state.in_use",
     RevisionStale Error "revision.stale",
     PathMissingNow Warning "path.missing_now",
     StagingOtherMount Warning "staging.other_mount",
@@ -100,6 +103,17 @@ impl Finding {
                 .map(|(name, value)| (*name, quote(value)))
                 .collect(),
         }
+    }
+
+    /// The values of the message; a count is a number, so that Fluent picks the plural.
+    pub fn message_args(&self) -> impl Iterator<Item = (&'static str, FluentValue<'_>)> {
+        self.args.iter().map(|(name, value)| {
+            let value = match (*name, value.parse::<i64>()) {
+                ("count", Ok(count)) => count.into(),
+                _ => value.as_str().into(),
+            };
+            (*name, value)
+        })
     }
 
     /// The Fluent key of the message.

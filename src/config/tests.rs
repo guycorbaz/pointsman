@@ -569,8 +569,6 @@ fn contract_messages() -> Vec<(String, String)> {
             let (text, _) = rest.trim().strip_prefix('"')?.split_once('"')?;
             Some((code.to_owned(), text.to_owned()))
         })
-        // Built with the first objects that documents can hold (story 2.2).
-        .filter(|(code, _)| code != "state.in_use")
         .collect()
 }
 
@@ -614,15 +612,19 @@ fn every_reported_error_has_a_complete_message() {
     for Case(line, replacement, _) in error_cases() {
         for finding in parse(&with_line(line, &replacement)).unwrap_err() {
             for language in [Language::English, Language::French] {
-                let args = finding.args.iter().map(|(name, arg)| (*name, arg.as_str()));
-                let text = language.text_with(&finding.message_key(), args);
+                let text = language.text_with(&finding.message_key(), finding.message_args());
                 assert!(!text.contains("{$"), "{text}");
             }
             seen.insert(finding.code.as_str());
         }
     }
     // Covered by their own tests: no line of `VALID` can give them.
-    seen.extend(["toml.syntax", "toml.not_utf8", "revision.stale"]);
+    seen.extend([
+        "toml.syntax",
+        "toml.not_utf8",
+        "revision.stale",
+        "state.in_use",
+    ]);
     let missing: Vec<_> = Code::ALL
         .iter()
         .filter(|code| code.severity() == Severity::Error && !seen.contains(code.as_str()))

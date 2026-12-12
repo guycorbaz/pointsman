@@ -118,6 +118,14 @@ config-route-copy-repeated = L'envoi copie plus d'une fois vers { $id }.
 config-route-release-missing = L'envoi doit se terminer par release.
 config-route-release-position = release doit être la dernière étape et n'apparaître qu'une fois.
 config-release-value = release doit valoir true.
+config-state-in-use =
+    { $kind ->
+        [queue] La file
+       *[other] { $kind }
+    } { $id } ne peut pas être supprimée ni renommée : { $count ->
+        [one] 1 document en a encore besoin
+       *[other] { $count } documents en ont encore besoin
+    } (en file, retenus, en cours d'envoi, ou partiellement livrés là).
 config-revision-stale = La configuration a changé depuis l'ouverture de ce formulaire (révision { $base } → { $active }).
 config-path-missing-now = Ce dossier n'existe pas actuellement. Les envois vers lui seront refusés tant qu'il n'existe pas.
 config-staging-other-mount = Le dossier de préparation n'est pas sur le même montage que la destination ; les envois vers elle seront refusés. Montez un seul dossier parent qui contient les deux.

@@ -23,6 +23,14 @@ pub struct Actor {
 }
 
 impl Actor {
+    /// The task that takes files from the inputs.
+    pub fn intake() -> Self {
+        Self {
+            kind: ActorKind::System,
+            id: "intake".to_owned(),
+        }
+    }
+
     pub fn kind(&self) -> ActorKind {
         self.kind
     }
@@ -43,6 +51,10 @@ impl PersonActor {
             kind: ActorKind::Person,
             id: "local".to_owned(),
         })
+    }
+
+    pub fn actor(&self) -> &Actor {
+        &self.0
     }
 }
 
@@ -72,16 +84,26 @@ impl From<PersonActor> for ConfigActor {
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
     Configure,
+    /// See the documents of a queue, and how many there are.
+    View,
+    /// Claim and skip the documents of a queue.
+    Triage,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub enum Scope {
+pub enum Scope<'a> {
     Install,
+    /// The queue of this id.
+    Queue(#[expect(dead_code, reason = "read once users have rights")] &'a str),
 }
 
 /// The one access check. It allows everything until users exist.
-pub fn may(_actor: &ConfigActor, action: Action, scope: Scope) -> bool {
+pub fn may(_actor: &Actor, action: Action, scope: Scope) -> bool {
     match (action, scope) {
         (Action::Configure, Scope::Install) => true,
+        (Action::View | Action::Triage, Scope::Queue(_)) => true,
+        (Action::Configure, Scope::Queue(_)) | (Action::View | Action::Triage, Scope::Install) => {
+            false
+        }
     }
 }

@@ -2,6 +2,7 @@ mod auth;
 mod cli;
 mod config;
 mod i18n;
+mod intake;
 mod store;
 mod web;
 
@@ -20,6 +21,7 @@ use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 
+use intake::Intake;
 use store::Store;
 
 const PORT_VARIABLE: &str = "POINTSMAN_PORT";
@@ -27,7 +29,7 @@ const DEFAULT_PORT: u16 = 8080;
 const DATA_VARIABLE: &str = "POINTSMAN_DATA";
 const DEFAULT_DATA: &str = "/data";
 const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(3);
-/// How long open connections may delay a stop; `docker stop` kills after 10 s.
+/// How long open connections, then the file being taken, may each delay a stop; `docker stop` kills after 10 s.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 
 fn main() -> ExitCode {
@@ -53,7 +55,15 @@ fn run() -> Result<(), String> {
             let store = open_store(&data_folder(env::var_os(DATA_VARIABLE)))?;
             // Read now, so that an unreadable revision stops the start, not each page.
             store.active().map_err(|error| error.to_string())?;
-            serve(port, Arc::new(store))
+            let store = Arc::new(store);
+            // The error holds no path, as everything else that may be logged.
+            let intake = Intake::new(store.clone()).map_err(|error| {
+                format!(
+                    "{DATA_VARIABLE} must name a folder that Pointsman can write in: {}",
+                    error.kind()
+                )
+            })?;
+            serve(port, store, intake)
                 .map_err(|error| format!("cannot serve on port {port}: {error}"))
         }
         ["healthcheck"] => {
@@ -96,16 +106,18 @@ fn parse_port(value: Option<OsString>) -> Result<u16, String> {
 }
 
 #[tokio::main]
-async fn serve(port: u16, store: Arc<Store>) -> io::Result<()> {
+async fn serve(port: u16, store: Arc<Store>, intake: Intake) -> io::Result<()> {
     // As PID 1 in the container, the process gets no default signal action.
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
 
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?;
     tracing::info!(port, version = env!("CARGO_PKG_VERSION"), "listening");
+    let router = web::router(store, intake.monitor());
+    let intake = intake.start()?;
     let (stop, stopped) = oneshot::channel::<()>();
     let mut server = pin!(
-        axum::serve(listener, web::router(store))
+        axum::serve(listener, router)
             .with_graceful_shutdown(async {
                 let _ = stopped.await;
             })
@@ -118,9 +130,11 @@ async fn serve(port: u16, store: Arc<Store>) -> io::Result<()> {
         _ = interrupt.recv() => {}
     }
     drop(stop);
-    tokio::time::timeout(SHUTDOWN_GRACE, server)
+    let result = tokio::time::timeout(SHUTDOWN_GRACE, server)
         .await
-        .unwrap_or(Ok(()))
+        .unwrap_or(Ok(()));
+    intake.stop(SHUTDOWN_GRACE);
+    result
 }
 
 /// Succeeds only when the local `/health` answers 200 before the timeout.

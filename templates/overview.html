@@ -1,0 +1,47 @@
+{% extends "layout.html" %}
+{% block main %}
+    <h1>{{ page.language.text("app-name") }}</h1>
+    {% include "input_notices.html" %}
+    <section class="panel">
+      <h2>{{ page.language.text("overview-queues") }}</h2>
+      {% if queues.is_empty() %}
+      {% if !page.context.is_invalid() %}
+      <p>{{ page.language.text("overview-no-queue") }} <a href="/config">{{ page.language.text("nav-configuration") }}</a></p>
+      {% endif %}
+      {% else %}
+      <ul class="rows">
+        {% for queue in queues %}
+        <li>
+          <a class="row-title" href="/queues/{{ queue.id }}">{{ queue.label }}</a>
+          <span>{{ queue.count }}</span>
+          {% if let Some(oldest) = queue.oldest %}<span class="muted">{{ oldest }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+    {% if !inputs.is_empty() %}
+    <section class="panel">
+      <h2>{{ page.language.text("input-status-title") }}</h2>
+      <ul class="rows">
+        {% for input in inputs %}
+        <li>
+          <strong class="row-title">{{ input.label }}</strong>
+          <span><span aria-hidden="true">{% if input.is_problem %}⚠{% else %}✓{% endif %}</span> {{ input.state }}</span>
+          {% if let Some(not_taken) = input.not_taken %}
+          <div class="not-taken">
+            {{ not_taken.total }}
+            <ul>
+              {% for reason in not_taken.reasons %}
+              <li>{{ reason }}</li>
+              {% endfor %}
+            </ul>
+            {% if not_taken.needs_help %}<p class="muted">{{ page.language.text("input-not-taken-help") }}</p>{% endif %}
+          </div>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+{% endblock %}

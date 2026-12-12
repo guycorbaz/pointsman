@@ -8,12 +8,18 @@ use tower::ServiceExt;
 use super::*;
 use crate::auth::PersonActor;
 use crate::config::IMPORT_LIMIT;
-use crate::store::tests::{MINIMAL, configuration, raw};
+use crate::intake::tests::Fake;
+use crate::intake::{InputStatus, Reason, SourceKept, Unavailable};
+use crate::store::tests::{MINIMAL, add_document, configuration, leave_queue, raw};
 use crate::store::{Activation, Source};
+
+const GIB: u64 = 1024 * 1024 * 1024;
 
 struct App {
     folder: TempDir,
     store: Arc<Store>,
+    files: Fake,
+    monitor: Monitor,
 }
 
 struct Answer {
@@ -27,7 +33,14 @@ impl App {
     fn empty() -> Self {
         let folder = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(folder.path()).unwrap());
-        Self { folder, store }
+        let files = Fake::with_free_space(100 * GIB);
+        let monitor = Monitor::new(folder.path().to_owned(), files.clone());
+        Self {
+            folder,
+            store,
+            files,
+            monitor,
+        }
     }
 
     /// With revision 1 active.
@@ -56,16 +69,22 @@ impl App {
     }
 
     async fn send(&self, request: Request) -> Answer {
-        let response = router(self.store.clone()).oneshot(request).await.unwrap();
+        let response = router(self.store.clone(), self.monitor.clone())
+            .oneshot(request)
+            .await
+            .unwrap();
         let (parts, body) = response.into_parts();
         let body = body.collect().await.unwrap().to_bytes();
         let answer = Answer {
             status: parts.status,
             headers: parts.headers,
-            body: String::from_utf8(body.to_vec()).unwrap(),
+            body: String::from_utf8_lossy(&body).into_owned(),
         };
-        assert!(!answer.body.contains("Unknown localization"));
-        assert!(!answer.body.contains("{$"));
+        let content_type = answer.headers.get(CONTENT_TYPE);
+        if content_type.is_some_and(|value| value.as_bytes().starts_with(b"text/html")) {
+            assert!(!answer.body.contains("Unknown localization"));
+            assert!(!answer.body.contains("{$"), "{}", answer.body);
+        }
         answer
     }
 
@@ -77,6 +96,27 @@ impl App {
     async fn get_in(&self, uri: &str, accept_language: &str) -> Answer {
         let request = Request::get(uri).header(ACCEPT_LANGUAGE, accept_language);
         self.send(request.body(Body::empty()).unwrap()).await
+    }
+
+    async fn post(&self, uri: &str) -> Answer {
+        self.send(Request::post(uri).body(Body::empty()).unwrap())
+            .await
+    }
+
+    /// With the queue `inbox` active, and its entries.
+    fn with_queue() -> Self {
+        let app = Self::empty();
+        app.activate(&with_entries());
+        app
+    }
+
+    /// Adds a document to the queue `inbox`.
+    fn add(&self, name: &str, content: &[u8]) -> String {
+        add_document(&self.store, name, content)
+    }
+
+    fn set_status(&self, input: &str, status: InputStatus) {
+        self.monitor.set_status(input, status);
     }
 
     async fn check(&self, file: &[u8]) -> Answer {
@@ -91,6 +131,35 @@ impl App {
             .unwrap();
         self.send(request).await
     }
+}
+
+fn with_entries() -> String {
+    "schema = 1
+[[destination]]
+id = \"out\"
+path = \"/nas/out\"
+[[queue]]
+id = \"inbox\"
+label = \"À <trier>\"
+[[input]]
+id = \"scans\"
+label = \"Scanner\"
+path = \"/nas/scans\"
+queue = \"inbox\"
+[[entry]]
+id = \"b\"
+queue = \"inbox\"
+label = \"Zèbre & Cie\"
+description = \"Première <description>\"
+route = [{ copy = \"out\" }, { release = true }]
+[[entry]]
+id = \"a\"
+queue = \"inbox\"
+label = \"Archive\"
+description = \"Second one\"
+route = [{ copy = \"out\" }, { release = true }]
+"
+    .to_owned()
 }
 
 fn upload() -> axum::http::request::Builder {
@@ -141,7 +210,6 @@ async fn page_shows_the_name_and_version_in_english() {
         // `scripts/smoke-test.sh` reads this one occurrence.
         let version = format!("Version {VERSION}<");
         assert_eq!(body.matches(&version).count(), 1, "{body}");
-        assert!(body.contains("sends each incoming file"), "{body}");
         assert!(body.contains(r#"href="/config""#), "{body}");
     }
 }
@@ -154,7 +222,7 @@ async fn page_is_french_for_a_french_browser() {
     let body = page.body;
     assert!(body.contains(r#"<html lang="fr">"#), "{body}");
     assert!(body.contains(&format!("Version {VERSION}<")), "{body}");
-    assert!(body.contains("envoie chaque fichier"), "{body}");
+    assert!(body.contains("Files"), "{body}");
 }
 
 #[tokio::test]
@@ -265,7 +333,7 @@ async fn an_import_is_stored_only_once_confirmed() {
     assert!(page.body.contains("Active revision 1 · saved "));
     assert!(page.body.contains(" · by local"));
     assert_eq!(app.revisions(), 1);
-    assert_eq!(app.get("/").await.status, StatusCode::OK);
+    assert_eq!(app.get("/queues/inbox").await.status, StatusCode::OK);
 }
 
 #[tokio::test]
@@ -545,4 +613,504 @@ async fn a_database_failure_is_a_page_without_detail() {
     assert_eq!(page.status, StatusCode::INTERNAL_SERVER_ERROR);
     assert!(page.body.contains("internal error"), "{}", page.body);
     assert!(!page.body.contains("config_revisions"), "{}", page.body);
+}
+
+fn contains_all(page: &str, texts: &[&str]) {
+    for text in texts {
+        assert!(page.contains(text), "{text}: {page}");
+    }
+}
+
+fn position(page: &str, text: &str) -> usize {
+    page.find(text).unwrap_or_else(|| panic!("{text}: {page}"))
+}
+
+#[tokio::test]
+async fn the_only_queue_opens_by_itself_unless_something_needs_attention() {
+    let app = App::with_queue();
+    let mut waiting = InputStatus::default();
+    waiting.count(Reason::Waiting, 2);
+    waiting.count(Reason::Ignored, 1);
+    for status in [None, Some(InputStatus::default()), Some(waiting)] {
+        if let Some(status) = status {
+            app.set_status("scans", status);
+        }
+        let answer = app.get("/").await;
+        assert_eq!(answer.status, StatusCode::SEE_OTHER);
+        assert_eq!(answer.headers[LOCATION], "/queues/inbox");
+    }
+    let mut incomplete = InputStatus::default();
+    incomplete.count(Reason::PossiblyIncomplete, 1);
+    app.set_status("scans", incomplete);
+    assert_eq!(app.get("/").await.status, StatusCode::OK);
+    app.set_status("scans", InputStatus::default());
+    app.files.set_free_space(GIB * 3 / 2);
+    assert_eq!(app.get("/").await.status, StatusCode::OK);
+
+    app.files.set_free_space(100 * GIB);
+    let second = with_entries() + "[[queue]]\nid = \"second\"\nlabel = \"Second\"\n";
+    app.activate(&second);
+    let page = app.get("/").await;
+    assert_eq!(page.status, StatusCode::OK);
+    contains_all(&page.body, &["À &#60;trier&#62;", "/queues/second"]);
+}
+
+#[tokio::test]
+async fn the_overview_shows_counts_ages_and_what_is_left_behind() {
+    let app = App::with_queue();
+    for _ in 0..2 {
+        app.add("scan.pdf", b"x");
+    }
+    raw(app.folder.path())
+        .execute(
+            "UPDATE documents SET taken_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 days', '-1 hour')
+             WHERE id = (SELECT MIN(id) FROM documents)",
+            [],
+        )
+        .unwrap();
+    let mut status = InputStatus::default();
+    for (reason, files) in [
+        (Reason::Waiting, 1),
+        (Reason::PossiblyIncomplete, 2),
+        (Reason::Empty, 3),
+        (Reason::Subfolder, 4),
+        (Reason::Ignored, 5),
+        (Reason::UnreadableName, 1),
+    ] {
+        status.count(reason, files);
+    }
+    app.set_status("scans", status);
+    let page = app.get("/").await.body;
+    contains_all(
+        &page,
+        &[
+            "2 documents<",
+            "Oldest waiting: 3 days",
+            "Scanner",
+            "Error",
+            "16 files present but not taken",
+            "1 waiting until unchanged",
+            "2 possibly incomplete",
+            "3 empty (0 bytes)",
+            "4 in subfolders",
+            "5 with an ignored name",
+            "1 with an unreadable name",
+            "The input Scanner holds a file whose name is not valid text",
+            "Pointsman leaves these files where they are.",
+        ],
+    );
+    let page = app.get_in("/", "fr").await.body;
+    contains_all(
+        &page,
+        &[
+            "Le plus ancien attend depuis 3 jours",
+            "16 fichiers présents",
+        ],
+    );
+}
+
+#[tokio::test]
+async fn an_input_with_a_problem_is_named_with_its_reason() {
+    let app = App::with_queue();
+    for (status, english, french) in [
+        (
+            InputStatus {
+                unavailable: Some(Unavailable::NotFound),
+                ..InputStatus::default()
+            },
+            "The input Scanner is unavailable: the folder is missing.",
+            "L&#39;entrée Scanner est indisponible : le dossier est introuvable.",
+        ),
+        (
+            InputStatus {
+                source_kept: Some(SourceKept::ReadOnly),
+                ..InputStatus::default()
+            },
+            "cannot delete files from the input Scanner: the folder is read-only.",
+            "supprimer les fichiers de l&#39;entrée Scanner : le dossier est en lecture seule.",
+        ),
+        (
+            InputStatus {
+                failed: true,
+                ..InputStatus::default()
+            },
+            "could not take files from the input Scanner because of an internal error",
+            "de l&#39;entrée Scanner à cause d&#39;une erreur interne",
+        ),
+    ] {
+        app.set_status("scans", status);
+        for uri in ["/", "/queues/inbox", "/config"] {
+            let page = app.get(uri).await.body;
+            contains_all(&page.replace("&#39;", "'"), &[english]);
+            contains_all(&app.get_in(uri, "fr").await.body, &[french]);
+        }
+    }
+}
+
+/// Every reason an input can give has its words.
+#[tokio::test]
+async fn every_reason_has_its_words() {
+    let app = App::with_queue();
+    let unavailable = [
+        Unavailable::NotFound,
+        Unavailable::PermissionDenied,
+        Unavailable::NotADirectory,
+        Unavailable::Other,
+    ]
+    .map(|reason| InputStatus {
+        unavailable: Some(reason),
+        ..InputStatus::default()
+    });
+    let kept = [
+        SourceKept::PermissionDenied,
+        SourceKept::ReadOnly,
+        SourceKept::Unverified,
+        SourceKept::Other,
+    ]
+    .map(|reason| InputStatus {
+        source_kept: Some(reason),
+        ..InputStatus::default()
+    });
+    let mut all = InputStatus::default();
+    for reason in [
+        Reason::Waiting,
+        Reason::LowSpace,
+        Reason::PossiblyIncomplete,
+        Reason::Empty,
+        Reason::Subfolder,
+        Reason::Ignored,
+        Reason::UnreadableName,
+        Reason::Unreadable,
+    ] {
+        all.count(reason, 1);
+    }
+    for status in unavailable.into_iter().chain(kept).chain([all]) {
+        app.set_status("scans", status);
+        // `send` refuses a page with a missing text.
+        assert_eq!(app.get("/").await.status, StatusCode::OK);
+        assert_eq!(app.get_in("/", "fr").await.status, StatusCode::OK);
+    }
+}
+
+#[tokio::test]
+async fn low_space_shows_on_every_page() {
+    let app = App::with_queue();
+    let id = app.add("scan.pdf", b"x");
+    let document = format!("/documents/{id}");
+    for (free, notice) in [
+        (
+            GIB * 3 / 2,
+            "has 1.5 GiB left. Below 1 GiB, Pointsman takes no new file.",
+        ),
+        (
+            GIB / 2,
+            "has only 512 MiB left, so Pointsman takes no new file.",
+        ),
+    ] {
+        app.files.set_free_space(free);
+        for uri in [
+            "/",
+            "/queues/inbox",
+            &document,
+            "/config",
+            "/queues/unknown",
+        ] {
+            contains_all(&app.get(uri).await.body, &[notice]);
+        }
+    }
+    contains_all(
+        &app.get_in("/config", "fr").await.body,
+        &["n&#39;a plus que 512 Mio de libre ; Pointsman"],
+    );
+}
+
+#[tokio::test]
+async fn without_queue_the_overview_leads_to_the_configuration() {
+    let page = App::configured().get("/").await.body;
+    contains_all(&page, &["No queue yet.", "href=\"/config\""]);
+}
+
+#[tokio::test]
+async fn a_queue_opens_on_its_oldest_document_with_its_preview_and_entries() {
+    let app = App::with_queue();
+    let first = app.add("Facture <1>.pdf", &[b'x'; 2048]);
+    app.add("second.png", b"x");
+    let page = app.get("/queues/inbox").await;
+    assert_eq!(page.status, StatusCode::OK);
+    let body = page.body;
+    contains_all(
+        &body,
+        &[
+            "Facture &#60;1&#62;.pdf",
+            "2 KiB · input Scanner",
+            "2 documents · oldest waiting less than 1 minute",
+            &format!("<iframe src=\"/documents/{first}/file\""),
+            "Open in new tab",
+            "All documents (2)",
+            "data-close>Close</button>",
+            &format!("hx-post=\"/documents/{first}/claim\" hx-trigger=\"every 60s\""),
+            "Zèbre &#38; Cie",
+            "Première &#60;description&#62;",
+            "Routing is not available yet",
+            "aria-current=\"page\"",
+            "<span class=\"badge\">2</span>",
+        ],
+    );
+    // In the order of the configuration, none chosen, none to act.
+    assert!(position(&body, "Zèbre") < position(&body, "Archive"));
+    assert_eq!(body.matches("class=\"entry\" disabled").count(), 2);
+    assert!(!body.contains("autofocus") && !body.contains("checked"));
+    assert_eq!(body.matches("<form").count(), 1, "only Skip");
+
+    let claims: i64 = raw(app.folder.path())
+        .query_row(
+            "SELECT COUNT(*) FROM claims WHERE document_id = ?1 AND actor_id = 'local'",
+            [&first],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(claims, 1);
+}
+
+#[tokio::test]
+async fn a_page_loads_nothing_from_elsewhere_and_runs_no_inline_code() {
+    let app = App::with_queue();
+    let empty = app.get("/queues/inbox").await.body;
+    app.add("a.pdf", b"x");
+    let full = app.get("/queues/inbox").await.body;
+    for page in [empty, full, app.get("/config").await.body] {
+        for text in [
+            "http://", "https://", "style=", "<style", "hx-on", "onclick", "\"//",
+        ] {
+            assert!(!page.contains(text), "{text}: {page}");
+        }
+        for script in page.split("<script").skip(1) {
+            assert!(script.starts_with(" src=\"/assets/"), "{script}");
+        }
+    }
+    let script = app.get("/assets/js/htmx-4.0.2.min.js").await;
+    assert_eq!(script.status, StatusCode::OK);
+    assert!(
+        script.headers[CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .contains("javascript")
+    );
+}
+
+#[tokio::test]
+async fn an_empty_queue_says_so_and_asks_again() {
+    let app = App::with_queue();
+    let page = app.get("/queues/inbox").await.body;
+    contains_all(
+        &page,
+        &[
+            "Nothing waiting in À &#60;trier&#62;.",
+            "hx-get=\"/queues/inbox\" hx-trigger=\"every 10s\"",
+        ],
+    );
+    contains_all(
+        &app.get_in("/queues/inbox", "fr").await.body,
+        &["Rien en attente dans"],
+    );
+}
+
+#[tokio::test]
+async fn a_queue_without_entry_still_shows_its_document() {
+    let app = App::empty();
+    app.activate("schema = 1\n[[queue]]\nid = \"inbox\"\nlabel = \"Inbox\"\n");
+    app.add("a.pdf", b"x");
+    let page = app.get("/queues/inbox").await.body;
+    contains_all(&page, &["a.pdf", "This queue has no entries yet."]);
+}
+
+#[tokio::test]
+async fn skip_shows_the_next_document_and_wraps() {
+    let app = App::with_queue();
+    let ids = [app.add("a", b"x"), app.add("b", b"x"), app.add("c", b"x")];
+    for (current, next) in [(0, 1), (1, 2), (2, 0)] {
+        let answer = app.post(&format!("/documents/{}/skip", ids[current])).await;
+        assert_eq!(answer.status, StatusCode::SEE_OTHER);
+        assert_eq!(
+            answer.headers[LOCATION].to_str().unwrap(),
+            format!("/documents/{}", ids[next])
+        );
+    }
+    leave_queue(app.folder.path(), &ids[0]);
+    let answer = app.post(&format!("/documents/{}/skip", ids[0])).await;
+    assert_eq!(answer.headers[LOCATION], "/queues/inbox");
+}
+
+#[tokio::test]
+async fn any_document_opens_from_the_list() {
+    let app = App::with_queue();
+    let ids = [app.add("a.pdf", b"x"), app.add("b.pdf", b"x")];
+    let uri = format!("/queues/inbox/documents?current={}", ids[1]);
+    let request = Request::get(&uri).header("HX-Request", "true");
+    let fragment = app.send(request.body(Body::empty()).unwrap()).await.body;
+    assert!(!fragment.contains("<html"), "{fragment}");
+    assert!(position(&fragment, "a.pdf") < position(&fragment, "b.pdf"));
+    contains_all(
+        &fragment,
+        &[
+            &format!("href=\"/documents/{}\">", ids[0]),
+            &format!("href=\"/documents/{}\" aria-current=\"true\">", ids[1]),
+        ],
+    );
+    let page = app.get(&uri).await;
+    contains_all(&page.body, &["<html", "a.pdf", "b.pdf"]);
+    let vary: Vec<_> = page.headers.get_all(VARY).iter().collect();
+    assert_eq!(vary, ["Accept-Language", "HX-Request"]);
+
+    let page = app.get(&format!("/documents/{}", ids[1])).await.body;
+    contains_all(&page, &["b.pdf", "Skip to next document"]);
+}
+
+#[tokio::test]
+async fn unknown_and_routed_documents_lead_to_a_page_that_says_so() {
+    let app = App::with_queue();
+    let id = app.add("secret-name.pdf", b"x");
+    leave_queue(app.folder.path(), &id);
+    let answer = app.get(&format!("/documents/{id}")).await;
+    assert_eq!(answer.status, StatusCode::SEE_OTHER);
+    assert_eq!(answer.headers[LOCATION], "/queues/inbox");
+    for uri in [
+        "/documents/unknown",
+        "/documents/unknown/file",
+        &format!("/documents/{id}/file"),
+        "/queues/unknown",
+        "/queues/unknown/documents",
+    ] {
+        let page = app.get(uri).await;
+        assert_eq!(page.status, StatusCode::NOT_FOUND, "{uri}");
+        contains_all(&page.body, &["There is no such"]);
+        assert!(!page.body.contains("secret-name"), "{}", page.body);
+    }
+    assert_eq!(
+        app.post("/documents/unknown/skip").await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn a_claim_is_renewed_unless_somebody_else_holds_it() {
+    let app = App::with_queue();
+    let id = app.add("a.pdf", b"x");
+    let uri = format!("/documents/{id}/claim");
+    assert_eq!(app.post(&uri).await.status, StatusCode::NO_CONTENT);
+    raw(app.folder.path())
+        .execute("UPDATE claims SET actor_id = 'other'", [])
+        .unwrap();
+    assert_eq!(app.post(&uri).await.status, StatusCode::CONFLICT);
+    leave_queue(app.folder.path(), &id);
+    assert_eq!(app.post(&uri).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn only_the_allowed_types_are_served_to_be_shown() {
+    let app = App::with_queue();
+    for (name, content_type, disposition) in [
+        ("a.PDF", "application/pdf", "inline"),
+        ("a.jpeg", "image/jpeg", "inline"),
+        ("a.webp", "image/webp", "inline"),
+        ("a.html", "application/octet-stream", "attachment"),
+        ("a.svg", "application/octet-stream", "attachment"),
+        ("a.docx", "application/octet-stream", "attachment"),
+    ] {
+        let id = app.add(name, b"content");
+        let file = app.get(&format!("/documents/{id}/file")).await;
+        assert_eq!(file.status, StatusCode::OK);
+        assert_eq!(file.body, "content");
+        assert_eq!(file.headers[CONTENT_TYPE], content_type, "{name}");
+        let expected = format!("{disposition}; filename=\"{name}\"; filename*=UTF-8''{name}");
+        assert_eq!(
+            file.headers[CONTENT_DISPOSITION].to_str().unwrap(),
+            expected
+        );
+        assert_eq!(file.headers[X_CONTENT_TYPE_OPTIONS], "nosniff");
+
+        let page = app.get(&format!("/documents/{id}")).await.body;
+        let no_preview = disposition == "attachment";
+        assert_eq!(page.contains("No preview for this file type."), no_preview);
+        assert_eq!(page.contains("Download"), no_preview);
+        assert_eq!(page.contains("Open in new tab"), !no_preview);
+    }
+}
+
+#[tokio::test]
+async fn a_part_of_a_file_can_be_asked_for() {
+    let app = App::with_queue();
+    let id = app.add("a.pdf", b"0123456789");
+    let request = Request::get(format!("/documents/{id}/file"))
+        .header("range", "bytes=2-4")
+        .body(Body::empty())
+        .unwrap();
+    let part = app.send(request).await;
+    assert_eq!(part.status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part.body, "234");
+    assert_eq!(part.headers[CONTENT_TYPE], "application/pdf");
+}
+
+#[tokio::test]
+async fn a_stored_file_that_is_gone_or_cut_is_said_to_be_unreadable() {
+    let app = App::with_queue();
+    let id = app.add("secret-name.pdf", b"content");
+    let stored = app.store.documents_folder().join(&id);
+    std::fs::write(&stored, b"cont").unwrap();
+    for _ in ["cut", "gone"] {
+        let page = app.get(&format!("/documents/{id}")).await;
+        assert_eq!(page.status, StatusCode::OK);
+        contains_all(&page.body, &["The file cannot be read.", "Archive"]);
+        assert!(!page.body.contains("<iframe"));
+
+        let file = app.get(&format!("/documents/{id}/file")).await;
+        assert_eq!(file.status, StatusCode::INTERNAL_SERVER_ERROR);
+        contains_all(&file.body, &["The file cannot be read."]);
+        assert!(!file.body.contains("secret-name"), "{}", file.body);
+        let _ = std::fs::remove_file(&stored);
+    }
+}
+
+#[tokio::test]
+async fn an_import_that_removes_a_queue_in_use_is_refused_in_both_steps() {
+    let app = App::with_queue();
+    app.add("a.pdf", b"x");
+    for page in [
+        app.check(MINIMAL.as_bytes()).await,
+        app.confirm(MINIMAL, "1").await,
+    ] {
+        assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY);
+        contains_all(
+            &page.body,
+            &[
+                "The file has 1 error. Nothing was imported.",
+                "The queue inbox cannot be removed or renamed: 1 document still needs it",
+                "state.in_use",
+            ],
+        );
+        assert!(!page.body.contains("/config/import/confirm"));
+    }
+    assert_eq!(app.store.active().unwrap().unwrap().number, 1);
+}
+
+#[tokio::test]
+async fn with_an_invalid_configuration_the_documents_stay_within_reach() {
+    let mut app = App::with_queue();
+    let id = app.add("a.pdf", b"x");
+    raw(app.folder.path())
+        .execute("UPDATE config_revisions SET toml = 'schema = 99'", [])
+        .unwrap();
+    app.store = Arc::new(Store::open(app.folder.path()).unwrap());
+    let page = app.get("/").await;
+    assert_eq!(page.status, StatusCode::OK);
+    contains_all(
+        &page.body,
+        &["The active configuration has errors", "/queues/inbox"],
+    );
+    let page = app.get("/queues/inbox").await.body;
+    contains_all(
+        &page,
+        &["a.pdf", &id, "The active configuration has errors"],
+    );
+    assert!(!page.contains("This queue has no entries yet."));
 }

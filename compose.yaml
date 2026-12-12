@@ -8,6 +8,12 @@ services:
       TZ: ${TZ:-UTC}
     ports:
       - "${POINTSMAN_HOST_PORT:-8080}:8080"
+    # Without a limit, the log of a container grows until the volume is full.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     # `create_host_path: false`: a missing folder stops the start, instead of becoming an
     # empty folder that Pointsman would take for the real one.
     volumes:

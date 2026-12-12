@@ -1,5 +1,6 @@
 use tempfile::TempDir;
 
+use super::claims::LEASE;
 use super::*;
 use crate::auth::PersonActor;
 
@@ -43,7 +44,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap()
     };
-    assert_eq!(version(), 1);
+    assert_eq!(version(), 2);
 
     let store = Store::open(folder.path()).unwrap();
     store
@@ -51,7 +52,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
         .unwrap();
     drop(store);
     let store = Store::open(folder.path()).unwrap();
-    assert_eq!(version(), 1);
+    assert_eq!(version(), 2);
     assert_eq!(store.active().unwrap().unwrap().number, 1);
 }
 
@@ -79,15 +80,15 @@ fn a_database_of_a_newer_version_is_left_alone() {
     let (folder, store) = open();
     drop(store);
     raw(folder.path())
-        .pragma_update(None, "user_version", 2)
+        .pragma_update(None, "user_version", 3)
         .unwrap();
     let error = Store::open(folder.path()).err().unwrap();
     assert!(
         matches!(
             error,
             Error::NewerDatabase {
-                found: 2,
-                supported: 1
+                found: 3,
+                supported: 2
             }
         ),
         "{error}"
@@ -277,4 +278,250 @@ fn a_path_inside_the_data_folder_is_refused_under_each_of_its_names() {
         let findings = config::parse_toml(&text, store.data_folders()).unwrap_err();
         assert_eq!(findings[0].code, Code::PathInsideData);
     }
+}
+
+#[test]
+fn a_database_of_version_0_2_0_keeps_its_revision() {
+    let folder = tempfile::tempdir().unwrap();
+    raw(folder.path())
+        .execute_batch(&format!(
+            "{}
+             INSERT INTO config_revisions VALUES
+                 ('0197a000-0000-7000-8000-000000000001', 1, 1, 'schema = 1', 'import',
+                  'person', 'local', '2026-12-12T08:00:00.000Z');
+             INSERT INTO journal_events
+                 (id, at, kind, actor_kind, actor_id, revision_id, data) VALUES
+                 ('0197a000-0000-7000-8000-000000000002', '2026-12-12T08:00:00.000Z',
+                  'revision.activated', 'person', 'local',
+                  '0197a000-0000-7000-8000-000000000001', '{{}}');
+             PRAGMA user_version = 1;",
+            include_str!("../../migrations/0001_config_and_journal.sql")
+        ))
+        .unwrap();
+
+    let store = Store::open(folder.path()).unwrap();
+    let active = store.active().unwrap().unwrap();
+    assert_eq!(active.number, 1);
+    assert_eq!(active.id, "0197a000-0000-7000-8000-000000000001");
+    assert_eq!(count(folder.path(), "journal_events"), 1);
+    assert_eq!(count(folder.path(), "documents"), 0);
+    assert_eq!(count(folder.path(), "claims"), 0);
+}
+
+const WITH_QUEUE: &str = "schema = 1\n[[queue]]\nid = \"inbox\"\nlabel = \"Inbox\"\n";
+
+/// A store with the queue `inbox` and this many documents in it, oldest first.
+fn with_documents(number: usize) -> (TempDir, Store, Vec<String>) {
+    let (folder, store) = open();
+    store
+        .activate_revision(WITH_QUEUE, Source::Import, None, &local())
+        .unwrap();
+    let ids = (0..number).map(|_| add_document(&store, "scan.pdf", b"x"));
+    let ids = ids.collect();
+    (folder, store, ids)
+}
+
+/// Adds a document to the queue `inbox` of the active revision, with its file.
+pub fn add_document(store: &Store, name: &str, content: &[u8]) -> String {
+    let id = store.new_document_id().unwrap();
+    fs::create_dir_all(store.documents_folder()).unwrap();
+    fs::write(store.documents_folder().join(&id), content).unwrap();
+    let document = NewDocument {
+        id: &id,
+        revision: store.active().unwrap().unwrap().number,
+        input_id: "scans",
+        queue_id: "inbox",
+        original_name: name,
+        source_path: "/nas/scans/file",
+        source: SourceVersion {
+            size: content.len() as u64,
+            modified_ns: 1,
+        },
+        fingerprint: &"0".repeat(64),
+    };
+    assert_eq!(store.take_document(&document).unwrap(), Taking::Taken);
+    id
+}
+
+#[test]
+fn a_document_without_its_event_is_not_stored() {
+    let (folder, store, _) = with_documents(0);
+    raw(folder.path())
+        .execute_batch(
+            "CREATE TRIGGER broken BEFORE INSERT ON journal_events
+             BEGIN SELECT RAISE(ABORT, 'broken'); END",
+        )
+        .unwrap();
+    let id = store.new_document_id().unwrap();
+    let result = store.take_document(&NewDocument {
+        id: &id,
+        revision: 1,
+        input_id: "scans",
+        queue_id: "inbox",
+        original_name: "a",
+        source_path: "/nas/a",
+        source: SourceVersion {
+            size: 1,
+            modified_ns: 1,
+        },
+        fingerprint: &"0".repeat(64),
+    });
+    assert!(result.is_err());
+    assert_eq!(count(folder.path(), "documents"), 0);
+}
+
+#[test]
+fn a_queue_that_holds_documents_cannot_be_removed_or_renamed() {
+    let (folder, store, ids) = with_documents(2);
+    for text in [MINIMAL.to_owned(), WITH_QUEUE.replace("inbox", "other")] {
+        for (source, base) in [(Source::Import, Some(1)), (Source::Cli, None)] {
+            let refused = store.activate_revision(&text, source, base, &local());
+            let Err(ActivationError::Refused(findings)) = refused else {
+                panic!("accepted");
+            };
+            assert_eq!(findings.len(), 1);
+            assert_eq!(findings[0].code, Code::StateInUse);
+            let args = [("kind", "queue"), ("id", "inbox"), ("count", "2")];
+            assert_eq!(
+                findings[0].args,
+                args.map(|(name, value)| (name, value.to_owned()))
+            );
+        }
+    }
+    assert_eq!(count(folder.path(), "config_revisions"), 1);
+
+    let relabelled = WITH_QUEUE.replace("Inbox", "Mail");
+    store
+        .activate_revision(&relabelled, Source::Import, None, &local())
+        .unwrap();
+    for id in &ids {
+        leave_queue(folder.path(), id);
+    }
+    store
+        .activate_revision(MINIMAL, Source::Import, None, &local())
+        .unwrap();
+}
+
+/// What a routing will do to a document.
+pub fn leave_queue(folder: &Path, id: &str) {
+    raw(folder)
+        .execute("UPDATE documents SET state = 'routed' WHERE id = ?1", [id])
+        .unwrap();
+}
+
+/// Lets somebody else claim a document.
+fn claim_for_other(folder: &Path, id: &str, expires_at: Timestamp) {
+    raw(folder)
+        .execute(
+            "INSERT INTO claims VALUES (?1, 'person', 'other', ?2, ?2)",
+            [id, &stored_time(expires_at)],
+        )
+        .unwrap();
+}
+
+fn claim_times(folder: &Path, id: &str) -> Option<(Timestamp, Timestamp)> {
+    raw(folder)
+        .query_row(
+            "SELECT taken_at, expires_at FROM claims WHERE document_id = ?1",
+            [id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )
+        .optional()
+        .unwrap()
+        .map(|(taken, expires)| (taken.parse().unwrap(), expires.parse().unwrap()))
+}
+
+#[test]
+fn a_claim_lasts_five_minutes_from_its_last_renewal() {
+    let (folder, store, ids) = with_documents(1);
+    let person = PersonActor::local();
+    let id = &ids[0];
+    let start: Timestamp = "2026-12-12T08:00:00Z".parse().unwrap();
+    let minutes = |count: u64| Duration::from_secs(60 * count);
+    let claim = |at| store.claim_at(id, person.actor(), at).unwrap();
+
+    assert!(claim(start));
+    assert_eq!(
+        claim_times(folder.path(), id),
+        Some((start, start + minutes(5)))
+    );
+    let renewed = start + minutes(4);
+    assert!(claim(renewed));
+    assert_eq!(
+        claim_times(folder.path(), id),
+        Some((start, renewed + minutes(5)))
+    );
+    // Left, and opened again later: the triage of the document starts again.
+    let reopened = start + minutes(30);
+    assert!(claim(reopened));
+    assert_eq!(
+        claim_times(folder.path(), id),
+        Some((reopened, reopened + minutes(5)))
+    );
+}
+
+#[test]
+fn the_oldest_document_that_nobody_else_holds_is_opened() {
+    let (folder, store, ids) = with_documents(3);
+    let person = PersonActor::local();
+    let now = Timestamp::now();
+    let open = |at| {
+        let document = store.open_oldest_at("inbox", person.actor(), at).unwrap();
+        document.map(|document| document.id)
+    };
+    assert_eq!(open(now).as_ref(), Some(&ids[0]));
+    assert_eq!(open(now).as_ref(), Some(&ids[0]), "held by the same person");
+    assert!(claim_times(folder.path(), &ids[0]).is_some());
+    assert_eq!(store.open_oldest("empty", person.actor()).unwrap(), None);
+
+    raw(folder.path())
+        .execute("DELETE FROM claims", [])
+        .unwrap();
+    claim_for_other(folder.path(), &ids[0], now + LEASE);
+    assert_eq!(open(now).as_ref(), Some(&ids[1]));
+    assert!(!store.claim_at(&ids[0], person.actor(), now).unwrap());
+    assert_eq!(open(now + LEASE).as_ref(), Some(&ids[0]), "expired");
+}
+
+#[test]
+fn skipping_releases_the_claim_and_wraps_to_the_oldest() {
+    let (folder, store, ids) = with_documents(4);
+    let person = PersonActor::local();
+    let now = Timestamp::now();
+    claim_for_other(folder.path(), &ids[1], now + LEASE);
+    let documents = store.documents("inbox").unwrap();
+    for (current, next) in [(0, 2), (2, 3), (3, 0)] {
+        assert!(store.claim(&ids[current], person.actor()).unwrap());
+        let found = store.skip(&documents[current], person.actor()).unwrap();
+        assert_eq!(found.as_ref(), Some(&ids[next]));
+        assert_eq!(claim_times(folder.path(), &ids[current]), None);
+    }
+    // Somebody else's claim stays.
+    store.skip(&documents[1], person.actor()).unwrap();
+    assert!(claim_times(folder.path(), &ids[1]).is_some());
+
+    for id in &ids[1..] {
+        leave_queue(folder.path(), id);
+    }
+    let found = store.skip(&documents[0], person.actor()).unwrap();
+    assert_eq!(found.as_ref(), Some(&ids[0]), "the only one");
+    leave_queue(folder.path(), &ids[0]);
+    assert_eq!(store.skip(&documents[0], person.actor()).unwrap(), None);
+}
+
+#[test]
+fn only_the_documents_in_a_queue_are_counted_and_listed() {
+    let (folder, store, ids) = with_documents(3);
+    leave_queue(folder.path(), &ids[0]);
+    let waiting = &store.waiting().unwrap()["inbox"];
+    assert_eq!(waiting.count, 2);
+    let documents = store.documents("inbox").unwrap();
+    let listed: Vec<_> = documents.iter().map(|document| &document.id).collect();
+    assert_eq!(listed, [&ids[1], &ids[2]]);
+    assert_eq!(waiting.oldest, documents[0].taken_at.parse().ok());
+
+    let find = |id: &str| store.find_document(id).unwrap();
+    assert_eq!(find(&ids[0]), Some(Place::Left("inbox".to_owned())));
+    assert_eq!(find(&ids[1]), Some(Place::InQueue(documents[0].clone())));
+    assert_eq!(find("unknown"), None);
 }

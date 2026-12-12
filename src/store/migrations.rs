@@ -4,7 +4,10 @@ use super::Error;
 
 /// The files of `migrations/`, in order: the n-th one brings the database to version n.
 /// A released file never changes.
-const MIGRATIONS: &[&str] = &[include_str!("../../migrations/0001_config_and_journal.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../../migrations/0001_config_and_journal.sql"),
+    include_str!("../../migrations/0002_documents_and_claims.sql"),
+];
 
 pub fn run(connection: &mut Connection) -> Result<(), Error> {
     let supported = MIGRATIONS.len() as i64;

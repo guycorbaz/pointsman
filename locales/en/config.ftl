@@ -108,6 +108,14 @@ config-route-copy-repeated = The route copies to { $id } more than once.
 config-route-release-missing = The route must end with release.
 config-route-release-position = Release must be the last step, and appear once.
 config-release-value = release must be true.
+config-state-in-use =
+    { $kind ->
+        [queue] The queue
+       *[other] { $kind }
+    } { $id } cannot be removed or renamed: { $count ->
+        [one] 1 document still needs it
+       *[other] { $count } documents still need it
+    } (queued, held, routing, or partly delivered there).
 config-revision-stale = The configuration changed since this form was opened (revision { $base } → { $active }).
 config-path-missing-now = This folder does not exist now. Routes to it will be refused until it exists.
 config-staging-other-mount = The staging folder is not under the same mount as the destination; routings to it will be refused. Mount one parent folder that holds both.

@@ -53,19 +53,16 @@ fn print(findings: &[Finding], text: &str) {
             Severity::Error => "error",
             Severity::Warning => "warning",
         };
-        let args = finding
-            .args
-            .iter()
-            .map(|(name, value)| (*name, value.as_str()));
-        let message = LANGUAGE.text_with(&finding.message_key(), args);
-        let line = finding.line.unwrap_or_default();
-        let place = if finding.path.is_empty() {
-            format!("line {line}")
-        } else {
-            format!("line {line}, {}", finding.path)
+        let message = LANGUAGE.text_with(&finding.message_key(), finding.message_args());
+        let place = match finding.line {
+            // About the documents, not about a line of the file.
+            None => String::new(),
+            Some(line) if finding.path.is_empty() => format!("line {line}: "),
+            Some(line) => format!("line {line}, {}: ", finding.path),
         };
-        eprintln!("{place}: {severity} {}: {message}", finding.code.as_str());
-        if let Some(source) = line.checked_sub(1).and_then(|index| source.get(index)) {
+        eprintln!("{place}{severity} {}: {message}", finding.code.as_str());
+        let index = finding.line.and_then(|line| line.checked_sub(1));
+        if let Some(source) = index.and_then(|index| source.get(index)) {
             eprintln!("    {}", quote(source.trim()));
         }
     }

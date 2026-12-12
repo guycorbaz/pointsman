@@ -1,4 +1,4 @@
-//! What every page shares: the language, the active revision, the error page.
+//! What every page shares: the language, the state of Pointsman, the error page.
 
 use std::convert::Infallible;
 use std::fmt::Display;
@@ -11,25 +11,191 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 
-use crate::i18n::Language;
-use crate::store::Revision;
+use super::{Server, words};
+use crate::auth::{self, Action, Actor, PersonActor, Scope};
+use crate::config::Config;
+use crate::i18n::{FluentValue, Language};
+use crate::intake::{InputStatus, Reason, Space};
+use crate::store::{Error, Revision, Waiting};
+
+/// The state of Pointsman that a request runs with.
+pub struct Context {
+    pub active: Option<Arc<Revision>>,
+    /// The queues the actor may see.
+    pub queues: Vec<QueueLine>,
+    /// The inputs, in the order of the configuration.
+    pub inputs: Vec<InputLine>,
+    pub space: Space,
+}
+
+#[derive(Debug)]
+pub struct QueueLine {
+    pub id: String,
+    pub label: String,
+    pub waiting: Waiting,
+}
+
+pub struct InputLine {
+    pub label: String,
+    /// `None` before the first scan.
+    pub status: Option<InputStatus>,
+}
+
+impl Context {
+    /// Knows nothing: reading the state may be what failed.
+    fn unknown() -> Self {
+        Self {
+            active: None,
+            queues: Vec::new(),
+            inputs: Vec::new(),
+            space: Space::Enough,
+        }
+    }
+
+    /// Reads the database and the free space, so it may block.
+    pub fn load(server: &Server, actor: &Actor) -> Result<Self, Error> {
+        let active = server.store.active()?;
+        let Some(revision) = active else {
+            return Ok(Self::unknown());
+        };
+        let mut waiting = server.store.waiting()?;
+        let nothing = Waiting {
+            count: 0,
+            oldest: None,
+        };
+        let (mut queues, inputs, space) = match &revision.config {
+            Ok(config) => {
+                let queues = config.queues.iter().map(|queue| QueueLine {
+                    id: queue.id.clone(),
+                    label: queue.label.clone(),
+                    waiting: waiting.remove(&queue.id).unwrap_or(nothing.clone()),
+                });
+                let space = server.monitor.space(config);
+                (queues.collect::<Vec<_>>(), inputs(server, config), space)
+            }
+            // The documents stay within reach, under the id of their queue.
+            Err(_) => {
+                let queues = waiting.into_iter().map(|(id, waiting)| QueueLine {
+                    label: id.clone(),
+                    id,
+                    waiting,
+                });
+                (queues.collect(), Vec::new(), Space::Enough)
+            }
+        };
+        queues.retain(|queue| auth::may(actor, Action::View, Scope::Queue(&queue.id)));
+        Ok(Self {
+            active: Some(revision),
+            queues,
+            inputs,
+            space,
+        })
+    }
+
+    pub fn config(&self) -> Option<&Config> {
+        self.active
+            .as_ref()
+            .and_then(|revision| revision.config.as_ref().ok())
+    }
+
+    pub fn is_invalid(&self) -> bool {
+        self.active.is_some() && self.config().is_none()
+    }
+
+    pub fn queue(&self, id: &str) -> Option<&QueueLine> {
+        self.queues.iter().find(|queue| queue.id == id)
+    }
+}
+
+fn inputs(server: &Server, config: &Config) -> Vec<InputLine> {
+    let mut status = server.monitor.status();
+    config
+        .inputs
+        .iter()
+        .map(|input| InputLine {
+            label: input.label.as_ref().unwrap_or(&input.id).clone(),
+            status: status.remove(&input.id),
+        })
+        .collect()
+}
 
 /// The model of `layout.html`.
 pub struct Page {
     pub language: Language,
-    pub active: Option<Arc<Revision>>,
+    pub context: Arc<Context>,
+    /// The queue this page is about, marked in the navigation.
+    pub queue_id: Option<String>,
 }
 
 impl Page {
+    pub fn new(language: Language, context: Arc<Context>) -> Self {
+        Self {
+            language,
+            context,
+            queue_id: None,
+        }
+    }
+
     pub fn version(&self) -> String {
         self.language
             .text_with("app-version", [("version", super::VERSION)])
     }
 
-    pub fn is_invalid(&self) -> bool {
-        self.active
-            .as_ref()
-            .is_some_and(|revision| revision.config.is_err())
+    pub fn is_current(&self, queue: &QueueLine) -> bool {
+        self.queue_id.as_ref() == Some(&queue.id)
+    }
+
+    /// The warning that the space runs low.
+    pub fn space_low(&self) -> Option<String> {
+        let Space::Low { free, floor } = self.context.space else {
+            return None;
+        };
+        let size = |bytes| words::size(self.language, bytes);
+        let args = [("free", size(free)), ("threshold", size(floor))];
+        Some(self.language.text_with("data-space-low", args))
+    }
+
+    /// The notice that intake takes nothing for lack of space.
+    pub fn space_paused(&self) -> Option<String> {
+        let Space::Paused { free } = self.context.space else {
+            return None;
+        };
+        let free = [("free", words::size(self.language, free))];
+        Some(self.language.text_with("data-space-paused", free))
+    }
+
+    /// One sentence per problem of an input.
+    pub fn input_notices(&self) -> Vec<String> {
+        let mut notices = Vec::new();
+        for InputLine { label, status } in &self.context.inputs {
+            let Some(status) = status else {
+                continue;
+            };
+            let mut notice = |key, reason: &str| {
+                let args = [
+                    ("input", FluentValue::from(label.as_str())),
+                    ("reason", reason.into()),
+                ];
+                notices.push(self.language.text_with(key, args));
+            };
+            if let Some(reason) = status.unavailable {
+                let reason = reason.as_str().replace('_', "-");
+                let reason = self.language.text(&format!("input-unavailable-{reason}"));
+                notice("input-unavailable", &reason);
+            }
+            if let Some(reason) = status.source_kept {
+                let reason = reason.as_str().replace('_', "-");
+                let reason = self.language.text(&format!("input-source-kept-{reason}"));
+                notice("input-source-kept", &reason);
+            }
+            if status.failed {
+                notice("input-failed", "");
+            }
+            if status.not_taken.contains_key(&Reason::UnreadableName) {
+                notice("input-error-unreadable-name", "");
+            }
+        }
+        notices
     }
 }
 
@@ -38,6 +204,15 @@ impl<S: Sync> FromRequestParts<S> for Language {
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Infallible> {
         Ok(language(&parts.headers))
+    }
+}
+
+/// Until users exist, every request is the one local person's.
+impl<S: Sync> FromRequestParts<S> for PersonActor {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(_: &mut Parts, _: &S) -> Result<Self, Infallible> {
+        Ok(Self::local())
     }
 }
 
@@ -87,11 +262,7 @@ impl Failure {
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
-        // The active revision is unknown here: reading it may be what failed.
-        let page = Page {
-            language: self.language,
-            active: None,
-        };
+        let page = Page::new(self.language, Arc::new(Context::unknown()));
         message(StatusCode::INTERNAL_SERVER_ERROR, page, "error-internal")
     }
 }

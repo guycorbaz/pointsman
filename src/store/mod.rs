@@ -2,7 +2,10 @@
 //!
 //! Every function blocks; the web handlers call them on a blocking thread.
 
+mod claims;
+mod documents;
 mod ids;
+mod journal;
 mod migrations;
 
 use std::path::{Path, PathBuf};
@@ -19,7 +22,12 @@ use serde_json::json;
 
 use crate::auth::{Actor, ConfigActor};
 use crate::config::{self, Code, Config, Finding};
+pub use documents::{Document, NewDocument, Place, SourceVersion, Taking, Waiting};
 use ids::IdGenerator;
+use journal::Event;
+pub use journal::Pause;
+
+use documents::removed_queues_in_use;
 
 const DATABASE_FILE: &str = "pointsman.db";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -64,6 +72,8 @@ impl Source {
 /// The active configuration revision, as stored.
 #[derive(Debug)]
 pub struct Revision {
+    /// UUIDv7.
+    pub id: String,
     pub number: i64,
     pub toml: String,
     pub actor_id: String,
@@ -95,7 +105,7 @@ impl From<rusqlite::Error> for ActivationError {
 pub struct Store {
     database: Mutex<Database>,
     live: ArcSwapOption<Revision>,
-    /// The data folder, as given and without symbolic link.
+    /// The data folder, without symbolic link and as given.
     data_folders: Vec<PathBuf>,
 }
 
@@ -131,6 +141,11 @@ impl Store {
             live: ArcSwapOption::empty(),
             data_folders,
         })
+    }
+
+    /// The data folder, without symbolic link.
+    pub fn data_folder(&self) -> &Path {
+        &self.data_folders[0]
     }
 
     pub fn data_folders(&self) -> &[PathBuf] {
@@ -169,7 +184,7 @@ impl Store {
         let mut database = self.database();
         let Database { connection, ids } = &mut *database;
         // Immediate: no other process may add a revision after the checks below.
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction = write(connection)?;
         let active = highest_number(&transaction)?.unwrap_or(0);
         if let Some(base) = base
             && base != active
@@ -188,17 +203,23 @@ impl Store {
             return Ok(Activation::Unchanged { number: active });
         }
 
+        let in_use = removed_queues_in_use(&transaction, &config)?;
+        if !in_use.is_empty() {
+            return Err(ActivationError::Refused(in_use));
+        }
+
         let revision = Revision {
+            id: ids.next(&transaction)?,
             number: active + 1,
             toml,
             actor_id: actor.actor().id().to_owned(),
             created_at: now(),
             config: Ok(config),
         };
-        let revision_id = add_revision(&transaction, ids, &revision, source, actor.actor())?;
+        add_revision(&transaction, ids, &revision, source, actor.actor())?;
         transaction.commit()?;
         tracing::info!(
-            revision_id,
+            revision_id = revision.id,
             number = revision.number,
             source = source.as_str(),
             "configuration revision activated"
@@ -217,15 +238,16 @@ impl Store {
     fn read_active(&self, connection: &Connection) -> Result<Option<Revision>, Error> {
         let revision = connection
             .query_row(
-                "SELECT number, toml, actor_id, created_at FROM config_revisions
+                "SELECT id, number, toml, actor_id, created_at FROM config_revisions
                  ORDER BY number DESC LIMIT 1",
                 [],
                 |row| {
                     Ok(Revision {
-                        number: row.get(0)?,
-                        toml: row.get(1)?,
-                        actor_id: row.get(2)?,
-                        created_at: row.get(3)?,
+                        id: row.get(0)?,
+                        number: row.get(1)?,
+                        toml: row.get(2)?,
+                        actor_id: row.get(3)?,
+                        created_at: row.get(4)?,
                         config: Err(Vec::new()),
                     })
                 },
@@ -273,27 +295,32 @@ fn not_writable(error: Error) -> Error {
     }
 }
 
+/// Begins a transaction that writes. Immediate: no other process may write between
+/// what it reads and what it writes.
+fn write(connection: &mut Connection) -> rusqlite::Result<Transaction<'_>> {
+    connection.transaction_with_behavior(TransactionBehavior::Immediate)
+}
+
 fn highest_number(connection: &Connection) -> rusqlite::Result<Option<i64>> {
     connection.query_row("SELECT MAX(number) FROM config_revisions", [], |row| {
         row.get(0)
     })
 }
 
-/// Writes the revision and its event; returns the id of the revision.
+/// Writes the revision and its event.
 fn add_revision(
     transaction: &Transaction,
     ids: &mut IdGenerator,
     revision: &Revision,
     source: Source,
     actor: &Actor,
-) -> rusqlite::Result<String> {
-    let id = ids.next(transaction)?;
+) -> rusqlite::Result<()> {
     transaction.execute(
         "INSERT INTO config_revisions
              (id, number, schema, toml, source, actor_kind, actor_id, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
-            id,
+            revision.id,
             revision.number,
             config::SCHEMA,
             revision.toml,
@@ -303,30 +330,28 @@ fn add_revision(
             revision.created_at,
         ],
     )?;
-    let data = json!({
-        "number": revision.number,
-        "source": source.as_str(),
-        "schema": config::SCHEMA,
-    });
-    transaction.execute(
-        "INSERT INTO journal_events (id, at, kind, actor_kind, actor_id, revision_id, data)
-         VALUES (?1, ?2, 'revision.activated', ?3, ?4, ?5, ?6)",
-        params![
-            ids.next(transaction)?,
-            revision.created_at,
-            actor.kind().as_str(),
-            actor.id(),
-            id,
-            data.to_string(),
-        ],
-    )?;
-    Ok(id)
+    let event = Event {
+        kind: "revision.activated",
+        document_id: None,
+        revision_id: Some(&revision.id),
+        data: json!({
+            "number": revision.number,
+            "source": source.as_str(),
+            "schema": config::SCHEMA,
+        }),
+    };
+    journal::record(transaction, ids, &revision.created_at, actor, &event)?;
+    Ok(())
 }
 
 /// The current time as stored: UTC, with exactly three decimals, so that text
 /// order is time order.
 fn now() -> String {
-    format!("{:.3}", Timestamp::now())
+    stored_time(Timestamp::now())
+}
+
+fn stored_time(time: Timestamp) -> String {
+    format!("{time:.3}")
 }
 
 #[cfg(test)]

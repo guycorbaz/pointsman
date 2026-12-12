@@ -1,0 +1,81 @@
+{% extends "layout.html" %}
+{% block title %}{{ label }} · {% endblock %}
+{% block head %}
+  {# htmx keeps its own style and the browser history out of the page. #}
+  <meta name="htmx-config" content="includeIndicatorCSS:false, history:false">
+  <script src="/assets/js/htmx-4.0.2.min.js" defer></script>
+  <script src="/assets/js/queue.js" defer></script>
+{% endblock %}
+{% block main_class %} class="wide"{% endblock %}
+{% block main %}
+    {% include "input_notices.html" %}
+    {% match shown %}
+    {% when None %}
+    {# On an error the page stays as it is, and asks again. #}
+    <section class="empty" id="empty-queue" hx-get="/queues/{{ queue_id }}" hx-trigger="every 10s" hx-target="body" hx-swap="innerMorph" hx-status:5xx="swap:none">
+      <h1>{{ empty }}</h1>
+      <p>{{ page.language.text("queue-empty-hint") }}</p>
+    </section>
+    {% when Some(document) %}
+    <div hidden hx-post="/documents/{{ document.id }}/claim" hx-trigger="every 60s" hx-swap="none"></div>
+    <p class="muted queue-count">{{ document.waiting }}</p>
+    <div class="work">
+      <header class="document-header">
+        <div class="document-title">
+          <h1 title="{{ document.name }}" aria-label="{{ document.name }}">{{ document.short_name }}</h1>
+          <p class="muted">{{ document.taken }}</p>
+        </div>
+        {% if document.preview.is_some() %}
+        <a class="button" href="/documents/{{ document.id }}/file" target="_blank">{{ page.language.text("queue-open-new-tab") }}</a>
+        {% else %}
+        <a class="button" href="/documents/{{ document.id }}/file">{{ page.language.text("queue-download") }}</a>
+        {% endif %}
+        <details class="all-documents" name="all-documents">
+          <summary class="button">{{ document.all_documents }}</summary>
+          <div class="document-panel">
+            <button type="button" class="button" data-close>{{ page.language.text("queue-close") }}</button>
+            <nav aria-label="{{ document.all_documents }}" hx-get="/queues/{{ queue_id }}/documents?current={{ document.id }}" hx-trigger="toggle from:'closest details'">
+              <a href="/queues/{{ queue_id }}/documents">{{ document.all_documents }}</a>
+            </nav>
+          </div>
+        </details>
+      </header>
+      <section class="preview" aria-label="{{ page.language.text("queue-preview") }}">
+        {% if !document.is_readable %}
+        <p role="alert"><span aria-hidden="true">✗</span> {{ page.language.text("queue-file-unreadable") }}</p>
+        {% else %}
+        {% match document.preview %}
+        {% when Some(Preview::Document) %}
+        <iframe src="/documents/{{ document.id }}/file" title="{{ document.name }}"></iframe>
+        {% when Some(Preview::Image) %}
+        <img src="/documents/{{ document.id }}/file" alt="{{ document.name }}">
+        {% when None %}
+        <div class="no-preview">
+          <p>{{ page.language.text("queue-no-preview") }}</p>
+          <p><a class="button" href="/documents/{{ document.id }}/file">{{ page.language.text("queue-download") }}</a></p>
+        </div>
+        {% endmatch %}
+        {% endif %}
+      </section>
+      <section class="entry-column" aria-labelledby="entries-title">
+        <h2 id="entries-title">{{ page.language.text("queue-entries") }}</h2>
+        {% if !entries.is_empty() %}
+        <p class="muted" id="routing-unavailable">{{ page.language.text("queue-routing-unavailable") }}</p>
+        <div class="entries">
+          {% for entry in entries %}
+          <button type="button" class="entry" disabled aria-describedby="routing-unavailable" title="{{ entry.description }}">
+            <span class="entry-label">{{ entry.label }}</span>
+            <span class="entry-description">{{ entry.description }}</span>
+          </button>
+          {% endfor %}
+        </div>
+        {% else if !page.context.is_invalid() %}
+        <p>{{ page.language.text("queue-no-entries") }} <a href="/config">{{ page.language.text("nav-configuration") }}</a></p>
+        {% endif %}
+        <form method="post" action="/documents/{{ document.id }}/skip">
+          <button class="button skip">{{ page.language.text("queue-skip") }}</button>
+        </form>
+      </section>
+    </div>
+    {% endmatch %}
+{% endblock %}

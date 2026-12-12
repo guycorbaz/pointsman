@@ -45,7 +45,7 @@ original `Host` header on, with its port.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `POINTSMAN_DATA` | `/data` | Folder of the database. It must exist and be writable by the user Pointsman runs as; Pointsman never creates it, and does not start without it |
+| `POINTSMAN_DATA` | `/data` | Folder of the database and of the documents in the queues. It must exist and be writable by the user Pointsman runs as; Pointsman never creates it, and does not start without it |
 | `POINTSMAN_PORT` | `8080` | Port of the web page |
 | `TZ` | UTC | Time zone of the times shown and of the nightly snapshot, for example `Europe/Zurich` |
 
@@ -113,7 +113,7 @@ deletions made over the network.
 
 ### `[[input]]`
 
-A folder Pointsman takes files from.
+A folder Pointsman takes files from. See [How files are taken](#how-files-are-taken).
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -125,7 +125,7 @@ A folder Pointsman takes files from.
 | `quiet_period` | `60` | Seconds a file must stay unchanged before it is taken, 5 to 86400 |
 | `check_complete` | `true` | Take a PDF or JPEG file only when it ends as a complete one |
 | `reappear_days` | `7` | Days during which an identical file that comes back is deleted again, 0 to 90; 0 turns this off |
-| `ignore` | `[]` | Patterns of file names to leave alone, such as `"*.tmp"`, each of 1 to 200 characters |
+| `ignore` | `[]` | Patterns of file names to leave alone, such as `"*.tmp"` or `"@eaDir"`, each of 1 to 200 characters |
 
 ### `[[entry]]`
 
@@ -149,6 +149,67 @@ route = [
   { release = true },
 ]
 ```
+
+## How files are taken
+
+A file stays in its input folder until it has not changed for `quiet_period` seconds. Then
+Pointsman copies it into its data folder, reads the copy back, records the document in its
+queue, and only then deletes the source. Any doubt or error leaves the file where it is.
+
+The user Pointsman runs as must be able to **write** in every input folder: without that, it
+takes the documents but cannot delete their files. The pages then say so, and Pointsman
+tries again at each scan.
+
+These files are never taken; the overview counts them by reason:
+
+- an empty file;
+- a hidden file, a file whose name starts with `~$`, or one that `ignore` names;
+- a file in a subfolder: only the folder itself is watched;
+- a file whose name is not valid UTF-8;
+- a link, a special file, or a file that Pointsman may not read;
+- with `check_complete`, a PDF or JPEG file without its end.
+
+`ignore` also applies to the names of subfolders. A Synology NAS creates a folder `@eaDir`
+beside the files it indexes: with `ignore = ["@eaDir"]`, its content is not counted.
+
+### Scanning campaigns
+
+A campaign, such as the old paper archive of one year, goes best through an input and a queue
+of its own. The daily mail then does not wait behind hundreds of documents:
+
+```toml
+[[queue]]
+id = "archive-2019"
+label = "Archive 2019"
+
+[[input]]
+id = "scans-archive-2019"
+path = "/nas/documents/scans-archive-2019"
+queue = "archive-2019"
+```
+
+Remove both once the campaign is over. A queue that still holds documents cannot be removed
+or renamed (`state.in_use`).
+
+### Folders filled by a synchronisation client
+
+Such a client can pause in the middle of a file for longer than a scanner does. Give its
+input a longer `quiet_period`, for example `600`. `check_complete` helps only with PDF and
+JPEG files.
+
+### What the read-back proves
+
+Before it deletes a source, Pointsman syncs its copy, asks the system to drop the copy from
+its cache (`fadvise`), and compares what it then reads with the source. This is a request,
+which the system may ignore; and a disk has a cache of its own. The comparison finds a copy
+that was written wrongly, not every failure of a disk. It does not replace a backup of the
+data folder.
+
+### Free space
+
+Below `min_free_mb` on the data volume, or when the next file would lead below it, no input
+takes a file any more. The pages say so, and warn from twice that limit on. Documents already
+in the queues are not affected.
 
 ## Warnings
 

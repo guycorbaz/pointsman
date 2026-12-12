@@ -23,7 +23,10 @@ Planned features:
   configuration allows — execute them.
 
 Status: early development. The program imports and exports its configuration
-([docs/configuration.md](docs/configuration.md)); it routes no file yet.
+([docs/configuration.md](docs/configuration.md)), takes the files of its input folders into
+queues, and shows each document with a preview. It does not route them yet. A file that was
+taken leaves its input folder and stays in Pointsman's data folder: use test folders, or
+copies of your files, until routing is available.
 
 ## License
 
