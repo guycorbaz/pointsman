@@ -14,7 +14,7 @@ context:
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/configurator.html
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/review-states.html
 after: [4]
-refined: false
+refined: true
 hitl: false
 risk: medium
 ---
@@ -130,3 +130,4 @@ Verify: On an empty database, configure a destination, a queue, an input and an 
 
 - This story closes the epic's "Done when": the first switch is set in the browser without a TOML file.
 - Snapshot-off warning: Sally's design shows it [ASSUMPTION in EXPERIENCE.md, no requirement behind it]; kept here as a warning that never blocks the save.
+- Decision (2026-12-12): the administrator approves this story, with risk medium and the snapshot-off warning kept.
