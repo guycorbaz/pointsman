@@ -16,7 +16,7 @@ context:
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/queue-view.html
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/review-states.html
 after: [2, 5, 6]
-refined: false
+refined: true
 hitl: true
 risk: high
 ---
@@ -169,3 +169,4 @@ Verify: On the NAS, route a scanned invoice to Kesh and Paperless with one choic
 - Risk high: a wrong copy or a lost copy is exactly what Pointsman exists to prevent. Check beyond the criteria: after the first week of real use, compare the journal's routed documents with what Kesh and Paperless hold.
 - The rename from the container through a bind mount was not run during the NAS trial (J2); the first routing on the NAS confirms it, and a failure there ends as `publish_unsupported` with nothing published.
 - Decision (2026-12-12, Sofia): this story also verifies E02-REQ-17 (running routing), E02-REQ-19 (no routing), E02-REQ-122, and E02-REQ-95 to 97, moved from S4 and S5.
+- Decision (2026-12-12): the administrator approves this story, with risk high and the one-week reconciliation check.
