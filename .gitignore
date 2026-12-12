@@ -1,1 +1,4 @@
 /target
+
+# LaTeX manual build output
+/docs/manual/build/

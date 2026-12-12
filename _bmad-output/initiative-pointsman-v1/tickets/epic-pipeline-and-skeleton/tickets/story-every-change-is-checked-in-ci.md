@@ -81,3 +81,4 @@ Verify: Open a pull request: every CI check is green; push a commit with a fake 
 
 - Person step: the administrator turns on branch protection for `main`, requiring the CI checks to pass before merging.
 - Decision (2026-12-11): stack, toolchain and image follow the architecture spine (AD-2, AD-3, AD-4, AD-17, AD-19); the image base tags (Debian trixie) are confirmed here.
+- Done (2026-12-12): ruleset "Protect main" is active on the default branch: deletion and force pushes blocked, pull request required with no approval. Left for this story: add the CI checks as required status checks once they have run once, with branches required to be up to date.

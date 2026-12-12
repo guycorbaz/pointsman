@@ -1,0 +1,84 @@
+% Pointsman manual style: KOMA-Script, LuaLaTeX, TeX Gyre fonts.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{pointsman}[2026/12/11 Pointsman manual style]
+
+% ---- Fonts (TeX Gyre and DejaVu ship with TeX Live) ----
+\RequirePackage{fontspec}
+\setmainfont{TeX Gyre Pagella}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{DejaVu Sans Mono}[Scale=MatchLowercase]
+\RequirePackage{microtype}
+
+% ---- Languages ----
+\RequirePackage[french,main=english]{babel}
+\RequirePackage{csquotes}
+
+% ---- Colours ----
+\RequirePackage{xcolor}
+\definecolor{pmaccent}{HTML}{1F5F8B}
+\definecolor{pmmuted}{HTML}{5A6570}
+\definecolor{pmnote}{HTML}{E8F1F8}
+\definecolor{pmwarn}{HTML}{FFF3E0}
+\definecolor{pmwarnline}{HTML}{E08A00}
+\definecolor{pmtodo}{HTML}{F3E8F8}
+\definecolor{pmtodoline}{HTML}{8A4FA8}
+
+% ---- Headings (KOMA-Script) ----
+\addtokomafont{disposition}{\sffamily\color{pmaccent}}
+\addtokomafont{chapter}{\Huge\bfseries}
+\addtokomafont{chapterprefix}{\color{pmmuted}\mdseries}
+\RedeclareSectionCommand[beforeskip=0pt,afterskip=2\baselineskip]{chapter}
+\setkomafont{descriptionlabel}{\sffamily\bfseries\color{pmaccent}}
+
+% ---- Page layout, running heads ----
+\RequirePackage[automark,headsepline]{scrlayer-scrpage}
+\clearpairofpagestyles
+\ohead{\headmark}
+\ofoot*{\pagemark}
+\setkomafont{pageheadfoot}{\sffamily\small\color{pmmuted}}
+\setkomafont{pagenumber}{\sffamily\small}
+
+% ---- Lists, tables, figures ----
+\RequirePackage{enumitem}
+\setlist{itemsep=0.3em}
+\RequirePackage{booktabs}
+\RequirePackage{tabularx}
+\RequirePackage{graphicx}
+\graphicspath{{images/}}
+
+% ---- Code and commands ----
+\RequirePackage{listings}
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{pmnote},
+  frame=leftline, rulecolor=\color{pmaccent}, framerule=2pt,
+  xleftmargin=1em, framexleftmargin=0.6em,
+  columns=fullflexible, keepspaces=true, breaklines=true,
+  showstringspaces=false,
+}
+\lstdefinelanguage{yaml}{morecomment=[l]{\#}, morestring=[b]"}
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newcommand{\filepath}[1]{\texttt{#1}}
+
+% ---- Callouts ----
+\RequirePackage[most]{tcolorbox}
+\newtcolorbox{note}{enhanced, breakable, colback=pmnote, colframe=pmaccent,
+  boxrule=0pt, leftrule=3pt, sharp corners, fonttitle=\sffamily\bfseries,
+  coltitle=pmaccent, attach title to upper={\ }, title={Note.}}
+\newtcolorbox{warning}{enhanced, breakable, colback=pmwarn, colframe=pmwarnline,
+  boxrule=0pt, leftrule=3pt, sharp corners, fonttitle=\sffamily\bfseries,
+  coltitle=pmwarnline, attach title to upper={\ }, title={Warning.}}
+% Marks text still to write; `make check` fails while any remains.
+\newtcolorbox{placeholder}[1][]{enhanced, colback=pmtodo, colframe=pmtodoline,
+  boxrule=0pt, leftrule=3pt, sharp corners, fontupper=\sffamily\small,
+  title={To be written#1}, fonttitle=\sffamily\bfseries\small, coltitle=pmtodoline,
+  attach title to upper={\par}}
+
+% ---- Glossary terms: the PRD's shared nouns, used verbatim ----
+\newcommand{\term}[1]{\textsf{#1}}
+
+% ---- Links and PDF metadata ----
+\RequirePackage[hidelinks]{hyperref}
+\RequirePackage{bookmark}
+
+\endinput

@@ -1,0 +1,26 @@
+\chapter{Concepts}
+\label{chap:concepts}
+
+Pointsman uses a small vocabulary throughout its interface and this manual.
+
+\begin{description}
+  \item[Input] A folder Pointsman watches for new files.
+  \item[Document] One incoming file, from intake until its original expires.
+  \item[Internal store] Pointsman's own folder, outside any synchronized folder.
+  \item[Fingerprint] A hash of the original file's content, taken at intake.
+  \item[Fingerprint index] Fingerprints of routed documents, kept for a configured period.
+  \item[Queue] A list of documents waiting for a choice.
+  \item[Entry] A named choice with a one-line description, shown in a queue.
+  \item[Route] The ordered actions an entry runs, all or nothing.
+  \item[Destination] A folder a route copies to.
+  \item[Option list] Choices read from the file system when a queue is displayed.
+  \item[Retained original] The original kept after release, for undo.
+  \item[Actor] Who chose the entry for a document.
+  \item[Journal] Who routed what, where and when.
+  \item[Incident] A failed or refused route waiting for attention.
+\end{description}
+
+\begin{placeholder}[ (E07)]
+The life of a document, as a figure: intake, queue, routing, routed,
+expired; held duplicates and undo.
+\end{placeholder}
