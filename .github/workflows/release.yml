@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    # Every version tag, so that one outside 0.x leaves a failed run that says why.
+    tags: ['v*']
+
+# One release at a time, never cancelled midway. By default a third tag would cancel the
+# waiting one; `max` keeps them all in line.
+concurrency:
+  group: release
+  cancel-in-progress: false
+  queue: max
+
+permissions: {}
+
+defaults:
+  run:
+    # Named explicitly, GitHub adds `pipefail`.
+    shell: bash
+
+env:
+  IMAGE: gcorbaz/pointsman
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions:
+      contents: write # creates the GitHub Release
+    steps:
+      - name: Check the tag
+        run: |
+          number='(0|[1-9][0-9]*)'
+          suffix='[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*'
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v0\.$number\.$number(-$suffix)?$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME refused: a release tag is v0.Y.Z or v0.Y.Z-suffix, and only 0.x versions are released for now."
+            exit 1
+          fi
+          version="${GITHUB_REF_NAME#v}"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          # The crate version carries no suffix.
+          echo "CRATE_VERSION=${version%%-*}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Same step as in ci.yml.
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+      # No provenance: it would be pushed with the image without having been scanned.
+      - name: Build the image
+        run: docker build --platform linux/amd64 --provenance=false -t "$IMAGE:$VERSION" .
+      - name: Scan the image for secrets
+        run: scripts/scan-image.sh "$IMAGE:$VERSION"
+      - name: Smoke-test the image
+        run: scripts/smoke-test.sh "$IMAGE:$VERSION" "$CRATE_VERSION"
+      # Only now: nothing can be pushed before the scan and the smoke test pass.
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+      - name: Push the image
+        run: docker push "$IMAGE:$VERSION"
+      - name: Create the GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --generate-notes --title "$GITHUB_REF_NAME"
