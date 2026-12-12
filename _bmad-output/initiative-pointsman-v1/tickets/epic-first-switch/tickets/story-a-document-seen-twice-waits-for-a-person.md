@@ -13,7 +13,7 @@ context:
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/review-states.html
 after: [2]
-refined: false
+refined: true
 hitl: false
 risk: low
 ---
@@ -75,3 +75,4 @@ Verify: Drop the same PDF twice: the second is held and shows why, with a link t
 
 - Decision (2026-12-12, Sofia): E02-REQ-95, 96 and 97 (confirm, journal, person only) move from S5 to S3, because the confirmation travels in S3's route request (AD-40); S5 keeps the hold and the reappearance check, and S3 binds INV-3 as well.
 - The administrator stated on 2026-12-12 that the input is not, in principle, fed by Synology Drive; the reappearance check stays as a safeguard.
+- Decision (2026-12-12): the administrator approves this story, with risk low.
