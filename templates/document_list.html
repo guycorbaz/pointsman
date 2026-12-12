@@ -1,0 +1,5 @@
+<ul class="documents">
+  {% for document in documents %}
+  <li><a href="/documents/{{ document.id }}"{% if document.is_current %} aria-current="true"{% endif %}><span title="{{ document.name }}">{{ document.short_name }}</span> <span class="muted">{{ document.taken }}</span></a></li>
+  {% endfor %}
+</ul>

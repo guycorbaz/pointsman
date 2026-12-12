@@ -1,6 +1,5 @@
 app-name = Pointsman
 app-version = Version { $version }
-home-tagline = Pointsman envoie chaque fichier entrant dans les bons dossiers.
 nav-label = Navigation principale
 nav-configuration = Configuration
 request-cross-site-refused = Cette modification a été refusée, car elle ne venait pas d'une page de Pointsman. Rien n'a changé. Rechargez la page et réessayez.
@@ -23,3 +22,34 @@ date-time =
         [m11] nov.
        *[m12] déc.
     } { $year }, { $time }
+
+age-now = moins d'une minute
+age-minutes =
+    { $count ->
+        [one] { $count } minute
+       *[other] { $count } minutes
+    }
+age-hours =
+    { $count ->
+        [one] { $count } heure
+       *[other] { $count } heures
+    }
+age-days =
+    { $count ->
+        [one] { $count } jour
+       *[other] { $count } jours
+    }
+
+# $value already has the decimal mark of the language.
+size =
+    { $value } { $unit ->
+        [gib] Gio
+        [mib] Mio
+        [kib] Kio
+       *[b] o
+    }
+
+# ---- Notices of every page ----
+
+data-space-low = Le dossier de données de Pointsman n'a plus que { $free } de libre. En dessous de { $threshold }, Pointsman ne prend plus de nouveau fichier.
+data-space-paused = Le dossier de données de Pointsman n'a plus que { $free } de libre ; Pointsman ne prend donc plus de nouveau fichier. Les documents déjà en file peuvent encore être envoyés.

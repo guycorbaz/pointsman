@@ -11,6 +11,8 @@
     <p class="muted">{{ page.language.text("firstrun-import") }}</p>
     {% endmatch %}
 
+    {% include "input_notices.html" %}
+
     {# `autofocus` moves the focus, and a screen reader, to the outcome without a script. #}
     {% match outcome %}
     {% when Outcome::None %}
@@ -58,7 +60,7 @@
     </section>
     {% endif %}
 
-    {% if page.active.is_some() %}
+    {% if page.context.active.is_some() %}
     <section class="panel">
       <h2>{{ page.language.text("export-title") }}</h2>
       <p class="muted">{{ page.language.text("export-help") }}</p>

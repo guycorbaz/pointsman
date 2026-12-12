@@ -1,6 +1,5 @@
 app-name = Pointsman
 app-version = Version { $version }
-home-tagline = Pointsman sends each incoming file to the right folders.
 nav-label = Main navigation
 nav-configuration = Configuration
 request-cross-site-refused = This change was refused because it did not come from a Pointsman page. Nothing changed. Reload the page and try again.
@@ -23,3 +22,34 @@ date-time =
         [m11] Nov
        *[m12] Dec
     } { $year }, { $time }
+
+age-now = less than 1 minute
+age-minutes =
+    { $count ->
+        [one] 1 minute
+       *[other] { $count } minutes
+    }
+age-hours =
+    { $count ->
+        [one] 1 hour
+       *[other] { $count } hours
+    }
+age-days =
+    { $count ->
+        [one] 1 day
+       *[other] { $count } days
+    }
+
+# $value already has the decimal mark of the language.
+size =
+    { $value } { $unit ->
+        [gib] GiB
+        [mib] MiB
+        [kib] KiB
+       *[b] B
+    }
+
+# ---- Notices of every page ----
+
+data-space-low = Pointsman's data folder has { $free } left. Below { $threshold }, Pointsman takes no new file.
+data-space-paused = Pointsman's data folder has only { $free } left, so Pointsman takes no new file. Documents already in queues can still be routed.

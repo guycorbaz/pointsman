@@ -1,0 +1,311 @@
+//! The documents and what is counted about them.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use jiff::Timestamp;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde_json::json;
+
+use super::journal::{Event, record};
+use super::{Database, Error, Store, now, write};
+use crate::auth::Actor;
+use crate::config::{Code, Config, Finding};
+
+/// Folder of the document files in the data folder, each named after its document.
+const DOCUMENTS_FOLDER: &str = "documents";
+
+/// The states in which a document still needs its queue, as an SQL list.
+pub(super) const IN_QUEUE: &str = "('queued', 'held', 'routing')";
+
+/// A document in a queue.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Document {
+    pub id: String,
+    pub queue_id: String,
+    pub input_id: String,
+    pub original_name: String,
+    pub size: u64,
+    /// UTC, RFC 3339.
+    pub taken_at: String,
+}
+
+pub(super) const COLUMNS: &str = "id, queue_id, input_id, original_name, size, taken_at";
+
+impl Document {
+    pub(super) fn read(row: &Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            queue_id: row.get(1)?,
+            input_id: row.get(2)?,
+            original_name: row.get(3)?,
+            size: row.get::<_, i64>(4)?.unsigned_abs(),
+            taken_at: row.get(5)?,
+        })
+    }
+}
+
+/// Where a document is.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Place {
+    InQueue(Document),
+    /// It left the queue of this id.
+    Left(String),
+}
+
+/// How a source file looked: what tells a changed file from the same one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceVersion {
+    pub size: u64,
+    /// Nanoseconds since the Unix epoch.
+    pub modified_ns: i64,
+}
+
+/// A file whose verified copy is in place, ready to become a document.
+pub struct NewDocument<'a> {
+    pub id: &'a str,
+    /// The revision that gave the input and its queue.
+    pub revision: i64,
+    pub input_id: &'a str,
+    pub queue_id: &'a str,
+    pub original_name: &'a str,
+    pub source_path: &'a str,
+    pub source: SourceVersion,
+    pub fingerprint: &'a str,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Taking {
+    Taken,
+    /// Another revision became active: the queue may not exist any more.
+    RevisionChanged,
+}
+
+/// A document whose source was never seen deleted.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Pending {
+    pub id: String,
+    pub fingerprint: String,
+}
+
+/// What a queue holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub count: u64,
+    /// When the oldest document was taken.
+    pub oldest: Option<Timestamp>,
+}
+
+impl Store {
+    pub fn documents_folder(&self) -> PathBuf {
+        self.data_folder().join(DOCUMENTS_FOLDER)
+    }
+
+    /// Reserves the id of a document, whose file is named before its row exists.
+    pub fn new_document_id(&self) -> Result<String, Error> {
+        let mut database = self.database();
+        let Database { connection, ids } = &mut *database;
+        let transaction = write(connection)?;
+        Ok(ids.next(&transaction)?)
+    }
+
+    /// Adds a document to its queue, with its journal event.
+    pub fn take_document(&self, document: &NewDocument) -> Result<Taking, Error> {
+        let mut database = self.database();
+        let Database { connection, ids } = &mut *database;
+        let transaction = write(connection)?;
+        let revision_id: Option<String> = transaction
+            .query_row(
+                "SELECT id FROM config_revisions WHERE number = ?1
+                 AND number = (SELECT MAX(number) FROM config_revisions)",
+                [document.revision],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(revision_id) = revision_id else {
+            return Ok(Taking::RevisionChanged);
+        };
+        let at = now();
+        transaction.execute(
+            "INSERT INTO documents
+                 (id, state, queue_id, input_id, original_name, size, fingerprint, source_path,
+                  source_size, source_mtime_ns, revision_id, taken_at, state_changed_at)
+             VALUES (?1, 'queued', ?2, ?3, ?4, ?5, ?6, ?7, ?5, ?8, ?9, ?10, ?10)",
+            params![
+                document.id,
+                document.queue_id,
+                document.input_id,
+                document.original_name,
+                document.source.size.cast_signed(),
+                document.fingerprint,
+                document.source_path,
+                document.source.modified_ns,
+                revision_id,
+                at,
+            ],
+        )?;
+        let event = Event {
+            kind: "document.taken",
+            document_id: Some(document.id),
+            revision_id: Some(&revision_id),
+            data: json!({
+                "input_id": document.input_id,
+                "queue_id": document.queue_id,
+                "original_name": document.original_name,
+                "size": document.source.size,
+                "fingerprint": document.fingerprint,
+                "state": "queued",
+            }),
+        };
+        record(&transaction, ids, &at, &Actor::intake(), &event)?;
+        transaction.commit()?;
+        Ok(Taking::Taken)
+    }
+
+    /// The documents taken from this version of a source that is still to delete.
+    pub fn pending_sources(
+        &self,
+        source_path: &str,
+        source: SourceVersion,
+    ) -> Result<Vec<Pending>, Error> {
+        let database = self.database();
+        let mut statement = database.connection.prepare_cached(
+            "SELECT id, fingerprint FROM documents
+             WHERE source_path = ?1 AND source_size = ?2 AND source_mtime_ns = ?3
+               AND source_deleted_at IS NULL
+             ORDER BY id",
+        )?;
+        let pending = statement
+            .query_map(
+                params![source_path, source.size.cast_signed(), source.modified_ns],
+                |row| {
+                    Ok(Pending {
+                        id: row.get(0)?,
+                        fingerprint: row.get(1)?,
+                    })
+                },
+            )?
+            .collect::<Result<_, _>>()?;
+        Ok(pending)
+    }
+
+    pub fn record_source_deleted(&self, document_id: &str) -> Result<(), Error> {
+        self.database().connection.execute(
+            "UPDATE documents SET source_deleted_at = ?2
+             WHERE id = ?1 AND source_deleted_at IS NULL",
+            params![document_id, now()],
+        )?;
+        Ok(())
+    }
+
+    /// Records, once per document, that its source could not be deleted.
+    pub fn record_source_kept(
+        &self,
+        document_id: &str,
+        input_id: &str,
+        reason: &str,
+    ) -> Result<(), Error> {
+        let mut database = self.database();
+        let Database { connection, ids } = &mut *database;
+        let transaction = write(connection)?;
+        let recorded: bool = transaction.query_row(
+            "SELECT EXISTS (SELECT 1 FROM journal_events
+                 WHERE document_id = ?1 AND kind = 'document.source_kept')",
+            [document_id],
+            |row| row.get(0),
+        )?;
+        if recorded {
+            return Ok(());
+        }
+        let event = Event {
+            kind: "document.source_kept",
+            document_id: Some(document_id),
+            revision_id: None,
+            data: json!({"input_id": input_id, "reason": reason}),
+        };
+        record(&transaction, ids, &now(), &Actor::intake(), &event)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// What each queue holds; a queue without document is absent.
+    pub fn waiting(&self) -> Result<BTreeMap<String, Waiting>, Error> {
+        let database = self.database();
+        let mut statement = database.connection.prepare_cached(&format!(
+            "SELECT queue_id, COUNT(*), MIN(taken_at) FROM documents
+             WHERE state IN {IN_QUEUE} GROUP BY queue_id"
+        ))?;
+        let waiting = statement
+            .query_map([], |row| {
+                let oldest: String = row.get(2)?;
+                let waiting = Waiting {
+                    count: row.get::<_, i64>(1)?.unsigned_abs(),
+                    oldest: oldest.parse().ok(),
+                };
+                Ok((row.get(0)?, waiting))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(waiting)
+    }
+
+    /// The documents of a queue, oldest first.
+    pub fn documents(&self, queue_id: &str) -> Result<Vec<Document>, Error> {
+        let database = self.database();
+        let mut statement = database.connection.prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM documents
+             WHERE queue_id = ?1 AND state IN {IN_QUEUE} ORDER BY taken_at, id"
+        ))?;
+        let documents = statement
+            .query_map([queue_id], Document::read)?
+            .collect::<Result<_, _>>()?;
+        Ok(documents)
+    }
+
+    /// Where the document of this id is; `None` when there is no such document.
+    pub fn find_document(&self, id: &str) -> Result<Option<Place>, Error> {
+        let database = self.database();
+        let place = database
+            .connection
+            .query_row(
+                &format!("SELECT {COLUMNS}, state IN {IN_QUEUE} FROM documents WHERE id = ?1"),
+                [id],
+                |row| {
+                    let document = Document::read(row)?;
+                    Ok(if row.get(6)? {
+                        Place::InQueue(document)
+                    } else {
+                        Place::Left(document.queue_id)
+                    })
+                },
+            )
+            .optional()?;
+        Ok(place)
+    }
+
+    /// An error for each queue that holds documents and that `config` lacks.
+    pub fn removed_queues_in_use(&self, config: &Config) -> Result<Vec<Finding>, Error> {
+        Ok(removed_queues_in_use(&self.database().connection, config)?)
+    }
+}
+
+pub(super) fn removed_queues_in_use(
+    connection: &Connection,
+    config: &Config,
+) -> rusqlite::Result<Vec<Finding>> {
+    let mut statement = connection.prepare_cached(&format!(
+        "SELECT queue_id, COUNT(*) FROM documents
+         WHERE state IN {IN_QUEUE} GROUP BY queue_id ORDER BY queue_id"
+    ))?;
+    let used: Vec<(String, i64)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(used
+        .iter()
+        .filter(|(id, _)| config.queues.iter().all(|queue| queue.id != *id))
+        .map(|(id, count)| {
+            let count = count.to_string();
+            let args = [("kind", "queue"), ("id", id.as_str()), ("count", &count)];
+            Finding::new(Code::StateInUse, "", None, &args)
+        })
+        .collect())
+}

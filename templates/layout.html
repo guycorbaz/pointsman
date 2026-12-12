@@ -5,18 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %}{{ page.language.text("app-name") }}</title>
   <link rel="stylesheet" href="/assets/app.css">
+  {% block head %}{% endblock %}
 </head>
 <body>
   <nav class="nav-bar" aria-label="{{ page.language.text("nav-label") }}">
     <a class="brand" href="/">{{ page.language.text("app-name") }}</a>
     <span class="version">{{ page.version() }}</span>
-    {% if page.active.is_some() %}
+    {% for queue in page.context.queues %}
+    <a class="nav-queue" href="/queues/{{ queue.id }}"{% if page.is_current(queue) %} aria-current="page"{% endif %}>{{ queue.label }} <span class="badge">{{ queue.waiting.count }}</span></a>
+    {% endfor %}
+    {% if page.context.active.is_some() %}
     <a class="nav-right" href="/config">{{ page.language.text("nav-configuration") }}</a>
     {% endif %}
   </nav>
-  <main>
-    {% if page.is_invalid() %}
+  <main{% block main_class %}{% endblock %}>
+    {% if page.context.is_invalid() %}
     <p class="box box-warning"><span aria-hidden="true">⚠</span> {{ page.language.text("configurator-invalid-active") }} <a href="/config">{{ page.language.text("nav-configuration") }}</a></p>
+    {% endif %}
+    {% if let Some(notice) = page.space_paused() %}
+    <p class="box box-danger"><span aria-hidden="true">✗</span> {{ notice }}</p>
+    {% endif %}
+    {% if let Some(notice) = page.space_low() %}
+    <p class="box box-warning"><span aria-hidden="true">⚠</span> {{ notice }}</p>
     {% endif %}
     {% block main %}{% endblock %}
   </main>

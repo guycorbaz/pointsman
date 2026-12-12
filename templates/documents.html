@@ -1,0 +1,10 @@
+{% extends "layout.html" %}
+{% block title %}{{ title }} · {% endblock %}
+{% block main %}
+    <h1>{{ title }}</h1>
+    {% if documents.is_empty() %}
+    <p>{{ empty }}</p>
+    {% else %}
+    {% include "document_list.html" %}
+    {% endif %}
+{% endblock %}
