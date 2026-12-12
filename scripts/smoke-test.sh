@@ -28,8 +28,9 @@ fail() {
   exit 1
 }
 
+# Follows redirects: without configuration, `/` leads to `/config`.
 fetch() {
-  curl --silent --show-error --fail --noproxy '*' --max-time 3 "$address$1"
+  curl --silent --show-error --fail --location --noproxy '*' --max-time 3 "$address$1"
 }
 
 # Never pulled: the image under test is the local one. Docker picks a free port.

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use fluent_templates::fluent_bundle::FluentValue;
@@ -43,8 +44,15 @@ impl Language {
         LOCALES.lookup(&self.identifier(), key)
     }
 
-    pub fn text_with(self, key: &str, argument: &'static str, value: &str) -> String {
-        let arguments = HashMap::from([(argument.into(), FluentValue::from(value))]);
+    pub fn text_with<'a, V: Into<FluentValue<'a>>>(
+        self,
+        key: &str,
+        arguments: impl IntoIterator<Item = (&'static str, V)>,
+    ) -> String {
+        let arguments: HashMap<Cow<'static, str>, FluentValue> = arguments
+            .into_iter()
+            .map(|(name, value)| (name.into(), value.into()))
+            .collect();
         LOCALES.lookup_with_args(&self.identifier(), key, &arguments)
     }
 

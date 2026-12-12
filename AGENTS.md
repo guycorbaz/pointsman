@@ -24,7 +24,7 @@ CI (`.github/workflows/ci.yml`) runs these commands on every push and pull reque
 - Test: `cargo test --locked`
 - Image: `docker build -t pointsman:local .`
 
-Run it with `cargo run`, then open <http://localhost:8080>; `POINTSMAN_PORT` changes the port.
+Run it with `mkdir -p data && POINTSMAN_DATA=data cargo run`, then open <http://localhost:8080>; `POINTSMAN_PORT` changes the port. `POINTSMAN_DATA` names the folder of the database (default `/data`); it must exist, and git ignores `/data/`. `examples/pointsman.toml` is a configuration to import.
 
 The release workflow runs two more checks, which also run locally on any image:
 

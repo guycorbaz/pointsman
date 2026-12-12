@@ -1,0 +1,6 @@
+{% extends "layout.html" %}
+{% block title %}{{ page.language.text("error-title") }} · {% endblock %}
+{% block main %}
+    <h1>{{ page.language.text("error-title") }}</h1>
+    <p class="box box-danger" role="alert"><span aria-hidden="true">✗</span> {{ message }}</p>
+{% endblock %}

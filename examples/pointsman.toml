@@ -1,0 +1,58 @@
+schema = 1
+
+[store]
+min_free_mb = 1024
+
+[snapshot]
+enabled = true
+at = "02:30"
+
+[[destination]]
+id = "accounting-import"
+label = "Accounting import"
+path = "/nas/accounting/import"
+consumer = "keeps"
+allow_delete = false
+on_name_taken = "suffix"
+marker_in_parent = false
+staging = "/nas/accounting/import-staging"
+watches_subfolders = false
+copy_timeout = 300
+
+[[destination]]
+id = "archive-consume"
+label = "Archive consume folder"
+path = "/nas/archive/consume"
+consumer = "takes"
+allow_delete = false
+on_name_taken = "suffix"
+marker = ".mounted"
+marker_in_parent = true
+watches_subfolders = false
+copy_timeout = 300
+
+[[queue]]
+id = "inbox"
+label = "Inbox"
+
+[[input]]
+id = "scans"
+label = "Scanned documents"
+path = "/nas/shared/inbox"
+queue = "inbox"
+scan_interval = 10
+quiet_period = 60
+check_complete = true
+reappear_days = 7
+ignore = ["*.tmp"]
+
+[[entry]]
+id = "household-accounts"
+queue = "inbox"
+label = "Household accounts"
+description = "Invoice or receipt: accounting import and archive"
+route = [
+  { copy = "accounting-import" },
+  { copy = "archive-consume" },
+  { release = true },
+]

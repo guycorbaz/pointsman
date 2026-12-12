@@ -22,8 +22,8 @@ Planned features:
 - **MCP server** (later): an AI agent may propose routes, and — only for routes the
   configuration allows — execute them.
 
-Status: early development. The program only serves a page with its name and version; it
-routes no file yet.
+Status: early development. The program imports and exports its configuration
+([docs/configuration.md](docs/configuration.md)); it routes no file yet.
 
 ## License
 

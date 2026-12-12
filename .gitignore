@@ -3,5 +3,8 @@
 # LaTeX manual build output
 /docs/manual/build/
 
+# Data folder of `cargo run`
+/data/
+
 # Settings of compose.yaml
 .env
