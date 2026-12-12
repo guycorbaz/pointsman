@@ -277,3 +277,4 @@ Verbatim from the [E02 epic PRD](prd-epic-first-switch/prd-epic-first-switch.md#
 - Open question: E02-OQ-2 — do Paperless (inotify) and the NAS shares accept the publish method (rename without replace, hard link fallback) and ignore `.pointsman-*.part` files, and does Synology Drive bring deleted files back? Owner: administrator; NAS trial J2, 2026-12-12; blocks S3.
 - Decision (2026-12-12): the administrator approves the split of E02 into six stories, in order S4, S2, S5, S6, S3, S1.
 - Decision (2026-12-12): the administrator states hard links are not used at the destinations; Pointsman publishes by rename without replace only, and the hard-link fallback in AD-27 is for Winston to drop (NAS trial J2).
+- Decision (2026-12-12): the input folder is not, in principle, fed by Synology Drive, so trial F does not apply; the reappearance guard stays in S5 as a safeguard.
