@@ -15,7 +15,7 @@ context:
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/mockups/configurator.html
 after: ['1.2']
-refined: false
+refined: true
 hitl: false
 risk: medium
 ---
@@ -113,3 +113,4 @@ Verify: Import the example configuration on an empty database: it becomes revisi
 
 - Decision (2026-12-12, Sofia): E02-REQ-17 and E02-REQ-122 move out of S4 into S2 and S3, where documents and routings first exist, and stay in S1; E02-REQ-19 is also verified by S2 (no intake) and S3 (no routing) while the active revision is invalid.
 - The configuration core (validator, path check, revision store, journal writer, implicit actor, `auth::may` stub) is shared by every later story; S1 adds only forms on top of it.
+- Decision (2026-12-12): the administrator approves this story, with risk medium.
