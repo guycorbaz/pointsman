@@ -21,6 +21,7 @@ const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(3);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 
 fn main() -> ExitCode {
+    let unused = 1;
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
