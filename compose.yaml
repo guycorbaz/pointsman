@@ -1,0 +1,22 @@
+# Runs the published image. The settings come from `.env`: copy `.env.example` and fill it in.
+services:
+  pointsman:
+    image: gcorbaz/pointsman:${POINTSMAN_VERSION:?set it in .env}
+    restart: unless-stopped
+    user: "${POINTSMAN_UID:?set it in .env}:${POINTSMAN_GID:?set it in .env}"
+    ports:
+      - "${POINTSMAN_HOST_PORT:-8080}:8080"
+    # `create_host_path: false`: a missing folder stops the start, instead of becoming an
+    # empty folder that Pointsman would take for the real one.
+    volumes:
+      - type: bind
+        source: ${POINTSMAN_DATA_DIR:?set it in .env}
+        target: /data
+        bind:
+          create_host_path: false
+      # One such block per shared folder in use, each under /nas/.
+      - type: bind
+        source: ${POINTSMAN_NAS_DIR:?set it in .env}
+        target: /nas/documents
+        bind:
+          create_host_path: false

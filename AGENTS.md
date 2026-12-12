@@ -25,3 +25,18 @@ CI (`.github/workflows/ci.yml`) runs these commands on every push and pull reque
 - Image: `docker build -t pointsman:local .`
 
 Run it with `cargo run`, then open <http://localhost:8080>; `POINTSMAN_PORT` changes the port.
+
+The release workflow runs two more checks, which also run locally on any image:
+
+- Smoke test: `scripts/smoke-test.sh pointsman:local <crate version>`
+- Image secret scan: `scripts/scan-image.sh pointsman:local`; it needs `gitleaks`, in the version `ci.yml` pins
+
+`docker compose up` runs the published image, with the settings of an untracked `.env` copied from `.env.example`.
+
+## Releasing
+
+Pushing a tag `v0.Y.Z` or `v0.Y.Z-suffix` runs `.github/workflows/release.yml`: it builds the image, scans it, smoke-tests it, then pushes that same image to Docker Hub as `gcorbaz/pointsman:<tag without v>` and creates a GitHub pre-release.
+
+- `version` in `Cargo.toml` must equal the tag without its suffix, or the smoke test fails and nothing is pushed.
+- Only `0.x` versions are released, and `latest` is never pushed.
+- A pushed tag publishes publicly: push one only with the administrator's agreement.

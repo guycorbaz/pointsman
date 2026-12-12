@@ -2,3 +2,6 @@
 
 # LaTeX manual build output
 /docs/manual/build/
+
+# Settings of compose.yaml
+.env
