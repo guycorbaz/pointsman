@@ -161,6 +161,7 @@ Choices that the plan left open:
 | 8 | `routing.failed` differs from its description for `source_unreadable` and for a failed check | low | `failed_data` always writes the destination and the step (found while reading the code) | patch |
 | 9 | Changes of steps commit without a journal event | low | The events of the contract tell the outcome of every copy at the end of the routing. Only an `uncertain` step after a stop is not named: `routing.incomplete` gets it | patch |
 | 10 | `/health` does not count abandoned operations | low | Written in AD-27, absent from the code and from the body in `contract.yaml` | patch |
+| 11 | The success of a routing is not shown when the next document is being routed already | low | `told` prefers the routing of the document shown; found by a CI run that failed on `a_routing_that_takes_long_shows_that_it_runs` (E02-REQ-38) | patch |
 
 ## Verification
 

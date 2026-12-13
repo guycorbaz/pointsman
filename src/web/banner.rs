@@ -22,6 +22,8 @@ pub enum Tone {
 
 /// The model of `banner.html`.
 pub struct Banner {
+    /// The routing that it tells of.
+    pub routing_id: Option<String>,
     pub tone: Tone,
     pub text: String,
     /// The address that tells when a pending routing ends.
@@ -71,6 +73,7 @@ impl Removable {
 impl Banner {
     fn new(tone: Tone, text: String) -> Self {
         Self {
+            routing_id: None,
             tone,
             text,
             poll: None,
@@ -131,6 +134,19 @@ impl Banner {
     /// the person may not see. `waiting` is the document on the page, whose copies may
     /// be removed from there.
     pub fn of(
+        server: &Server,
+        page: &Page,
+        routing_id: &str,
+        waiting: Option<&str>,
+    ) -> Result<Option<Self>, Error> {
+        let banner = Self::find(server, page, routing_id, waiting)?;
+        Ok(banner.map(|banner| Self {
+            routing_id: Some(routing_id.to_owned()),
+            ..banner
+        }))
+    }
+
+    fn find(
         server: &Server,
         page: &Page,
         routing_id: &str,

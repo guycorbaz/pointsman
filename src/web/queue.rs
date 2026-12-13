@@ -31,6 +31,8 @@ struct QueuePage {
     shown: Option<Shown>,
     entries: Vec<EntryButton>,
     banner: Option<Banner>,
+    /// How the routing that the address names ended, while the banner tells of another.
+    ended: Option<Banner>,
     /// The query that keeps the banner when an empty queue asks again.
     query: String,
 }
@@ -216,6 +218,12 @@ fn queue_page(
     } else if view.routing.is_some() || view.notice.is_some() {
         banner = told(server, &page, view, None)?;
     }
+    let ended = match (&view.routing, &banner) {
+        (Some(asked), Some(banner)) if banner.routing_id.as_ref() != Some(asked) => {
+            Banner::of(server, &page, asked, None)?.filter(|ended| !ended.is_pending())
+        }
+        _ => None,
+    };
     let query = match (&view.routing, &banner) {
         (Some(routing), Some(_)) => format!("?routing={routing}"),
         _ => String::new(),
@@ -228,6 +236,7 @@ fn queue_page(
         shown: shown_document,
         entries,
         banner,
+        ended,
         query,
     };
     Ok(render(StatusCode::OK, &view))

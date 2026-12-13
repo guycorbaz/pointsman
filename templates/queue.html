@@ -13,6 +13,9 @@
     {% include "input_notices.html" %}
     <p class="box box-danger" id="server-unreachable" role="alert" hidden><span aria-hidden="true">✗</span> {{ page.language.text("server-unreachable") }}</p>
     <p class="box box-pending" id="routing-pending" role="status"><span aria-hidden="true">…</span> <span data-running></span></p>
+    {% if let Some(ended) = ended %}
+    <p class="box {{ ended.class() }}" role="{{ ended.role() }}"><span aria-hidden="true">{{ ended.mark() }}</span> {{ ended.text }}</p>
+    {% endif %}
     {% include "banner.html" %}
     {% match shown %}
     {% when None %}
