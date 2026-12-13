@@ -117,6 +117,14 @@ fn entry_fields<'f>(label: &'f str, copy: &'f str) -> [(&'f str, &'f str); 4] {
     ]
 }
 
+/// The item of the checklist marked as the next one; it says so in words too.
+fn next_object(page: &str) -> Option<&str> {
+    assert!(page.matches("aria-current=\"step\"").count() <= 1);
+    let (_, item) = page.split_once("aria-current=\"step\"")?;
+    let (_, text) = item.split_once("<strong>Next</strong> ").unwrap();
+    text.split('<').next()
+}
+
 #[tokio::test]
 async fn the_first_run_shows_the_checklist_every_add_button_and_the_import() {
     let app = App::empty();
@@ -137,6 +145,7 @@ async fn the_first_run_shows_the_checklist_every_add_button_and_the_import() {
         ],
     );
     assert!(!page.body.contains("class=\"done\""));
+    assert_eq!(next_object(&page.body), Some("Add a destination"));
     assert_eq!(app.number(), 0);
 }
 
@@ -186,6 +195,8 @@ async fn the_first_switch_is_set_with_four_saves() {
         assert!(!page.body.contains("data-object-form"), "{}", page.body);
         let done = page.body.matches("class=\"done\"").count();
         assert_eq!(done, if index == 3 { 0 } else { index + 1 });
+        let next = ["Add a queue", "Add an input", "Add an entry and its route"];
+        assert_eq!(next_object(&page.body), next.get(index).copied());
         let is_ready = page.body.contains("Pointsman is ready.");
         assert_eq!(is_ready, index == 3, "{}", page.body);
         if is_ready {
@@ -1048,4 +1059,185 @@ async fn the_marker_place_is_shown() {
     }
     let page = app.get("/config/destination/new").await.body;
     contains_all(field(&page, "field-marker-in-parent"), &[" hidden>"]);
+}
+
+/// The address of every form, with each kind of object new and existing.
+const FORMS: [&str; 9] = [
+    "/config/destination/new",
+    "/config/destination/first",
+    "/config/queue/new",
+    "/config/queue/inbox",
+    "/config/input/new",
+    "/config/input/scans",
+    "/config/entry/new",
+    "/config/entry/alpha",
+    "/config/settings",
+];
+
+/// The id of each field, whether a person types it, and the paragraphs of its long help.
+fn helps(page: &str) -> Vec<(&str, bool, Vec<&str>)> {
+    let fields = page.split(" class=\"field\"").skip(1);
+    let help = |field| {
+        let id = between(field, " popovertarget=\"", "-more\"");
+        let opens = format!("popovertarget=\"{id}-more\" aria-label=");
+        assert_eq!(field.matches(&opens).count(), 1, "{field}");
+        contains_all(field, &[&format!("id=\"{id}\"")]);
+        // A button without this type sends the form.
+        let buttons = field.matches("popovertarget=").count();
+        assert_eq!(buttons, field.matches("<button type=\"button\"").count());
+        let text = field.split(" popover role=").nth(1).unwrap();
+        let text = text.split("</div>").next().unwrap();
+        let paragraphs = text.split("<p").skip(2);
+        // Without the words that introduce the text.
+        let paragraphs = paragraphs.map(|it| between(it, ">", "</p>"));
+        let paragraphs = paragraphs.map(|it| it.rsplit("</strong>").next().unwrap());
+        let paragraphs = paragraphs.collect();
+        let is_typed = ["<input type=\"text\"", "<textarea", "class=\"mono fixed\""]
+            .iter()
+            .any(|control| field.contains(control));
+        (id, is_typed, paragraphs)
+    };
+    fields.map(help).collect()
+}
+
+fn between<'t>(text: &'t str, start: &str, end: &str) -> &'t str {
+    let (_, text) = text.split_once(start).unwrap();
+    text.split_once(end).unwrap().0
+}
+
+/// A new setting without its help fails here: the key of the help follows the one of
+/// the label. A text missing in French shows as the English one.
+#[tokio::test]
+async fn every_setting_has_a_long_help_in_both_languages() {
+    let (app, _root) = App::furnished();
+    for uri in FORMS {
+        let english = app.get_in(uri, "en").await.body;
+        let french = app.get_in(uri, "fr").await.body;
+        let (english, french) = (helps(&english), helps(&french));
+        assert!(!english.is_empty() && english.len() == french.len());
+        for ((id, is_typed, english), (_, _, french)) in english.iter().zip(&french) {
+            let parts = if *is_typed { 4 } else { 3 };
+            assert_eq!(english.len(), parts, "{uri}: {id}");
+            assert_eq!(french.len(), parts, "{uri}: {id}");
+            for (english, french) in english.iter().zip(french) {
+                assert_ne!(english, french, "{uri}: {id} has no French text");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_help_stands_beside_the_label_and_the_short_help_stays() {
+    let (app, _root) = App::furnished();
+    let page = app.get("/config/destination/first").await.body;
+    for text in [
+        "<label for=\"field-path\">Folder</label>",
+        "aria-label=\"Help: Folder\"",
+        "id=\"field-path-help\">The folder that receives the copies.",
+        "popovertarget=\"field-path-more\" popovertargetaction=\"hide\">Close<",
+    ] {
+        assert_eq!(page.matches(text).count(), 1, "{text}");
+    }
+    for label in page.split("<legend>").skip(1) {
+        assert!(!label.split("</legend>").next().unwrap().contains("<button"));
+    }
+    for label in page.split("<label").skip(1) {
+        assert!(!label.split("</label>").next().unwrap().contains("<button"));
+    }
+}
+
+#[tokio::test]
+async fn each_section_explains_its_objects_and_the_page_the_path_of_a_document() {
+    let (furnished, _root) = App::furnished();
+    for app in [App::empty(), furnished] {
+        for (language, intros, path) in [
+            (
+                "en",
+                [
+                    "A destination is a folder",
+                    "A queue holds",
+                    "An input is a folder",
+                    "An entry is a choice",
+                ],
+                ["Input", "Queue", "Entry", "Destination"],
+            ),
+            (
+                "fr",
+                [
+                    "Une destination est un dossier",
+                    "Une file contient",
+                    "Un dossier d'entrée est",
+                    "Une entrée est un choix",
+                ],
+                ["Dossier d'entrée", "File", "Entrée", "Destination"],
+            ),
+        ] {
+            let page = app.get_in("/config", language).await.body;
+            let page = page.replace("&#39;", "'");
+            for (kind, intro) in ["destination", "queue", "input", "entry"]
+                .iter()
+                .zip(intros)
+            {
+                let section = between(&page, &format!("id=\"{kind}\">"), "</section>");
+                contains_all(section, &[&format!("<p>{intro}")]);
+            }
+            let list = between(&page, "<ol class=\"path\"", "</ol>");
+            let steps = list.split("<strong>").skip(1);
+            let steps: Vec<_> = steps.map(|it| it.split('<').next().unwrap()).collect();
+            assert_eq!(steps, path);
+        }
+    }
+    let app = App::empty();
+    let page = app.get("/config/queue/new").await.body;
+    contains_all(&page, &["<p>A queue holds", "No queue yet."]);
+}
+
+#[tokio::test]
+async fn a_complete_configuration_has_no_next_object() {
+    let (app, _root) = App::furnished();
+    let page = app.get("/config").await.body;
+    assert!(!page.contains("class=\"checklist\""), "{page}");
+    assert_eq!(next_object(&page), None);
+}
+
+#[tokio::test]
+async fn the_form_of_a_destination_advises_for_three_situations() {
+    let (app, _root) = App::furnished();
+    for (uri, start) in [
+        (
+            "/config/destination/new",
+            "<details class=\"situations\" open>",
+        ),
+        (
+            "/config/destination/first",
+            "<details class=\"situations\">",
+        ),
+    ] {
+        for language in ["en", "fr"] {
+            let page = app.get_in(uri, language).await.body;
+            let advice = between(&page, start, "<form class=\"object-form\"");
+            assert!(position(&page, start) < position(&page, "<form class=\"object-form\""));
+            assert!(!advice.contains("<input") && !advice.contains("<button"));
+            assert!(!advice.contains("Unknown localization"), "{advice}");
+            let closed = advice.matches("<details>").count();
+            assert_eq!((closed, advice.matches("<summary><h3>").count()), (3, 3));
+            // Each advice names a field of the form, and a choice that it offers.
+            let form = &page[position(&page, "data-object-form")..];
+            for label in advice.split("<dt>").skip(1) {
+                contains_all(form, &[label.split('<').next().unwrap()]);
+            }
+            for choice in advice.split("<strong>").skip(1) {
+                let choice = choice.split(".</strong>").next().unwrap();
+                contains_all(form, &[&format!("> {choice}</label>")]);
+            }
+            assert_eq!(advice.matches("<dt>").count(), 10);
+            assert_eq!(advice.matches("<strong>").count(), 6);
+            contains_all(
+                field(&page, "field-consumer"),
+                &["value=\"unknown\" checked"],
+            );
+        }
+    }
+    let page = app.get("/config/input/new").await.body;
+    assert!(!page.contains("class=\"situations\""));
 }

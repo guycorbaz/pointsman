@@ -1165,6 +1165,10 @@ fn name_taken_refuse_policy() {
 #[test]
 fn ninety_nine_names_are_tried() {
     let mut world = World::new();
+    // Each name is recorded in the database: a slow machine needs more than 300 ms.
+    let text = world.configuration("", "", "");
+    let text = text.replace("copy_timeout = 10", "copy_timeout = 1000");
+    world.activate(&text).unwrap();
     let document = world.document();
     for number in 1..=99 {
         let name = super::fs::candidate(NAME, number);

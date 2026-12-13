@@ -105,7 +105,9 @@ impl App {
         };
         let content_type = answer.headers.get(CONTENT_TYPE);
         if content_type.is_some_and(|value| value.as_bytes().starts_with(b"text/html")) {
-            assert!(!answer.body.contains("Unknown localization"));
+            let missing = answer.body.split("Unknown localization").nth(1);
+            let missing = missing.map(|it| it.split('<').next());
+            assert_eq!(missing, None, "a key without a text");
             assert!(!answer.body.contains("{$"), "{}", answer.body);
         }
         answer

@@ -73,13 +73,17 @@ File Station.
    too: mount one parent folder that holds both. Otherwise every routing there is refused.
    If the application also looks into subfolders, the staging folder must not be inside the
    destination.
-3. **The application can read and remove the copies.** They belong to the user that Pointsman
-   runs as. When that is not enough, set `file_mode` and `file_group`; the container must be
-   a member of that group (`group_add` in Docker Compose).
+3. **The application can read the copies, and remove them if it takes files away.** The copies
+   belong to the user that Pointsman runs as. When the application cannot read or change them,
+   set `file_mode` and `file_group`; the container must be a member of that group (`group_add`
+   in Docker Compose). Whether it can remove them depends on the rights of the folder, which
+   Pointsman does not change.
 4. **A marker shows that the share is mounted.** Without one, Pointsman takes the empty
    folder below an unmounted share for the real one. Put the marker where the application
    does not touch it: for a folder that it empties, in the parent folder, with
-   `marker_in_parent = true`. With a marker, a copy that is absent from an unmounted share
+   `marker_in_parent = true`. That folder must be on the same share: when the share is mounted
+   exactly at the destination, mount the folder above it instead, or use a subfolder of the
+   share as the destination. With a marker, a copy that is absent from an unmounted share
    is not taken for a copy that is gone.
 5. **`consumer` says what the application does**: it decides the order of the copies and what
    the pages say of a copy that is gone.

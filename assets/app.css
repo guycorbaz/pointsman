@@ -493,6 +493,50 @@ main.configurator {
   background: var(--success-surface);
 }
 
+.checklist .next a {
+  border: 2px solid var(--primary);
+  background: var(--primary-surface);
+}
+
+.checklist strong {
+  display: block;
+  color: var(--primary);
+  font-size: 13px;
+}
+
+.path {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 32px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.path li {
+  position: relative;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.path strong {
+  display: block;
+}
+
+/* The empty text keeps a screen reader from reading the arrow. */
+.path li + li::before {
+  position: absolute;
+  top: 50%;
+  left: -32px;
+  width: 32px;
+  content: "→";
+  content: "→" / "";
+  text-align: center;
+  transform: translateY(-50%);
+}
+
 .checklist .mark {
   display: inline-flex;
   flex: none;
@@ -533,9 +577,12 @@ main.configurator {
   font-weight: 600;
 }
 
-.field > label:not(.choice),
 .steps label {
   margin-bottom: 6px;
+}
+
+.field-head:not(:has(.choice)) {
+  margin-bottom: 8px;
 }
 
 legend {
@@ -569,6 +616,139 @@ legend {
 
 .field :is(input, select, textarea)[aria-invalid] {
   border: 2px solid var(--danger);
+}
+
+/* ---- The long help of a setting ---- */
+
+.field-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* A legend in its usual place would have the button below it. */
+fieldset.field > legend {
+  float: left;
+  max-width: calc(100% - var(--touch-target) - 4px);
+  margin-right: 4px;
+  padding: 4px 0;
+}
+
+fieldset.field > .help-button {
+  float: left;
+}
+
+fieldset.field > .help + * {
+  clear: both;
+}
+
+/* As large as a finger, without the row growing as much. */
+.help-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  margin: -8px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.help-button > span {
+  width: 24px;
+  height: 24px;
+  border: 1px solid currentcolor;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.help-button:hover > span,
+.field:has(> .help:popover-open, > .field-head > .help:popover-open) .help-button > span {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+/* The browser centres it, unless it can place it near its button. */
+.help {
+  width: min(28rem, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.help p {
+  margin: 0 0 8px;
+}
+
+.help-title {
+  font-weight: 600;
+}
+
+@supports (position-area: bottom) and (anchor-scope: none) {
+  .field {
+    anchor-scope: --help-button;
+  }
+
+  .help-button {
+    anchor-name: --help-button;
+  }
+
+  .help {
+    position-anchor: --help-button;
+    position-area: bottom;
+    /* On the side with more room, it scrolls when that is not enough. */
+    position-try: most-height flip-block;
+    inset: auto;
+    max-height: calc(100% - 16px);
+    margin: 4px 16px;
+  }
+}
+
+/* ---- Typical situations of a destination ---- */
+
+.situations {
+  max-width: 40rem;
+  margin-bottom: 20px;
+  padding: 0 16px;
+  border-radius: 6px;
+  background: var(--primary-surface);
+}
+
+.situations details,
+.situations > dl {
+  padding-bottom: 8px;
+  border-top: 1px solid var(--border-strong);
+}
+
+.situations h3 {
+  display: inline;
+}
+
+.situations p {
+  margin: 0 0 8px;
+}
+
+.situations dl,
+.situations dd {
+  margin: 0;
+}
+
+.situations dt {
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 /* A box has no border of its own to colour, and a group of controls has one around it. */
@@ -650,6 +830,7 @@ fieldset.field[aria-invalid] {
   margin-bottom: 20px;
 }
 
+.situations summary,
 .advanced summary {
   align-content: center;
   min-height: var(--touch-target);
@@ -680,6 +861,18 @@ fieldset.field[aria-invalid] {
 
   .checklist {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .path {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .path li + li::before {
+    top: -12px;
+    left: 0;
+    content: "↓";
+    content: "↓" / "";
   }
 }
 

@@ -23,7 +23,8 @@ Planned features:
   configuration allows — execute them.
 
 Status: early development. The program is configured in the browser or with
-a TOML file ([docs/configuration.md](docs/configuration.md)), takes the files of its input folders into
+a TOML file ([docs/configuration.md](docs/configuration.md)); each setting has its own help on the
+page. Pointsman takes the files of its input folders into
 queues, and shows each document with a preview. A document whose content was taken before is
 held, with a link to the earlier one. Choosing an entry copies the document to every
 destination of its route: each copy is verified before it gets its name, no file is ever

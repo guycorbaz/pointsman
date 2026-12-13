@@ -21,7 +21,7 @@ import-help = Checks a TOML file first. Nothing changes until you confirm.
 import-file = Configuration file
 import-check = Check file
 import-no-file = Choose a configuration file first. Nothing was imported.
-import-too-large = This file is larger than 1 MiB and was not checked.
+import-too-large = This file is larger than 1 MiB and was not checked. Shorten it, then import it again.
 import-errors-title =
     { $count ->
         [one] The file has 1 error. Nothing was imported.
@@ -63,12 +63,12 @@ import-done = Imported. Active revision is now { $number }.
 
 # ---- Findings: config-<code>. The English text is the one of contract.yaml. ----
 
-config-toml-syntax = The file is not valid TOML: { $detail }.
-config-toml-not-utf8 = The file is not UTF-8 text.
-config-schema-missing = The key schema is missing.
-config-schema-unsupported = Schema { $found } is not supported; this version reads schema { $supported }.
-config-key-unknown = Unknown key { $key }.
-config-key-missing = The key { $key } is required.
+config-toml-syntax = The file is not valid TOML: { $detail }. Correct this line, then import the file again.
+config-toml-not-utf8 = The file is not UTF-8 text. Save it again with the encoding UTF-8.
+config-schema-missing = The key schema is missing. Add the line schema = 1 at the top of the file.
+config-schema-unsupported = Schema { $found } is not supported; this version reads schema { $supported }. Import a file written for schema { $supported }, or use a version of Pointsman that reads schema { $found }.
+config-key-unknown = Unknown key { $key }. Correct its spelling, or remove it.
+config-key-missing = The key { $key } is required. Add it with a value.
 config-value-type =
     { $key } must be { $expected ->
         [string] a text between quotes
@@ -78,34 +78,34 @@ config-value-type =
         [table] a table
         [tables] a list of tables
        *[other] { $expected }
-    }.
-config-value-allowed = { $key } must be one of: { $allowed }.
-config-id-invalid = The id { $id } must use lowercase letters, digits and single hyphens, 1 to 48 characters.
-config-id-duplicate = Another { $kind } already uses the id { $id }.
-config-label-duplicate = Another entry of queue { $queue } already uses the label { $label }.
-config-text-empty = { $key } must not be empty.
-config-text-too-long = { $key } is longer than { $max } characters.
-config-text-multiline = { $key } must fit on one line.
-config-number-range = { $key } must be between { $min } and { $max }.
-config-time-invalid = { $key } must be a time of day written HH:MM.
-config-file-mode-invalid = The file mode { $value } must be three or four octal digits that give the owner read and write.
-config-ref-queue = The queue { $id } does not exist.
-config-ref-destination = The destination { $id } does not exist.
-config-path-not-absolute = The path { $path } must start with /.
-config-path-not-normal = The path { $path } must not contain ., .. or repeated or trailing /.
-config-path-inside-data = The path { $path } is inside Pointsman's data folder.
-config-path-duplicate = The path { $path } is already used by { $kind } { $other }.
-config-path-loop = This creates a loop: { $path } and the input { $input } are the same folder, or one lies inside the other, so copies would come back as new documents.
-config-path-input-overlap = The input folder { $path } lies at or inside input { $other }.
+    }. Correct this value.
+config-value-allowed = { $key } must be one of: { $allowed }. Choose one of them.
+config-id-invalid = The id { $id } must use lowercase letters, digits and single hyphens, 1 to 48 characters. Choose another id, such as daily-mail.
+config-id-duplicate = Another { $kind } already uses the id { $id }. Choose another id.
+config-label-duplicate = Another entry of queue { $queue } already uses the label { $label }. Choose another label.
+config-text-empty = { $key } must not be empty. Enter or choose a value.
+config-text-too-long = { $key } is longer than { $max } characters. Shorten it.
+config-text-multiline = { $key } must fit on one line. Remove the line breaks and other control characters.
+config-number-range = { $key } must be between { $min } and { $max }. Choose a number in this range.
+config-time-invalid = { $key } must be a time of day written HH:MM. Correct it, for example to 02:30.
+config-file-mode-invalid = The file mode { $value } must be three or four octal digits that give the owner read and write. Correct it, for example to 0664.
+config-ref-queue = The queue { $id } does not exist. Choose an existing queue, or add this one first.
+config-ref-destination = The destination { $id } does not exist. Choose an existing destination, or add this one first.
+config-path-not-absolute = The path { $path } must start with /. Write the whole path, such as /nas/documents/scans.
+config-path-not-normal = The path { $path } must not contain ., .. or repeated or trailing /. Write the path without them.
+config-path-inside-data = The path { $path } is inside Pointsman's data folder. Choose a folder outside it.
+config-path-duplicate = The path { $path } is already used by { $kind } { $other }. Choose another folder.
+config-path-loop = This creates a loop: { $path } and the input { $input } are the same folder, or one lies inside the other. Copies would come back as new documents. Choose two separate folders.
+config-path-input-overlap = The input folder { $path } lies at or inside input { $other }. Choose a folder outside it.
 config-staging-inside-watched-destination = The staging folder { $path } lies inside the destination, and the application there also watches subfolders: it would pick up unfinished copies. Use a folder next to the destination.
-config-marker-invalid = The marker { $marker } must be a relative path without . or .. .
-config-glob-invalid = The ignore pattern { $pattern } is not valid: { $detail }.
-config-route-action = Each route step must be exactly one of copy or release.
-config-route-no-copy = The route must copy to at least one destination.
-config-route-copy-repeated = The route copies to { $id } more than once.
-config-route-release-missing = The route must end with release.
-config-route-release-position = Release must be the last step, and appear once.
-config-release-value = release must be true.
+config-marker-invalid = The marker { $marker } must be a relative path without . or .. . Correct it, for example to .mounted.
+config-glob-invalid = The ignore pattern { $pattern } is not valid: { $detail }. Correct it, or remove it.
+config-route-action = Each route step must be exactly one of copy or release. Give each step one action: copy with a destination, or release = true.
+config-route-no-copy = The route must copy to at least one destination. Add a copy step.
+config-route-copy-repeated = The route copies to { $id } more than once. Keep one of these steps, or choose another destination.
+config-route-release-missing = The route must end with release. Add release as the last step.
+config-route-release-position = Release must be the last step, and appear once. Move it to the end, and remove any other.
+config-release-value = release must be true. Write release = true.
 config-state-in-use =
     { $kind ->
         [queue] The queue
@@ -115,9 +115,9 @@ config-state-in-use =
     } { $id } cannot be removed or renamed: { $count ->
         [one] 1 document still needs it
        *[other] { $count } documents still need it
-    } (queued, held, routing, or partly delivered there).
-config-revision-stale = The configuration changed since this form was opened (revision { $base } → { $active }).
-config-path-missing-now = This folder does not exist now. Routes to it will be refused until it exists.
+    } (queued, held, routing, or partly delivered there). Keep it until these documents are routed and no undo waits to end.
+config-revision-stale = The configuration changed since this form was opened (revision { $base } → { $active }). Load the current revision, then make your change again.
+config-path-missing-now = This folder does not exist now. Create it, mount its share, or correct the path. Until it exists, Pointsman takes no file from it and refuses routes that use it.
 config-staging-other-mount = The staging folder is not under the same mount as the destination; routings to it will be refused. Mount one parent folder that holds both.
-config-staging-inside-destination = The staging folder lies inside the destination. An application that also watches subfolders may pick up unfinished copies. A folder next to the destination is safer.
-config-allow-delete-not-takes = Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing, or when a routing is undone, without asking anyone.
+config-staging-inside-destination = The staging folder lies inside the destination. An application that also watches subfolders may pick up unfinished copies. Choose a folder next to the destination: it is safer.
+config-allow-delete-not-takes = Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing, or when a routing is undone, without asking anyone. Turn this off if anybody relies on files here.

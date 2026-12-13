@@ -21,7 +21,7 @@ import-help = Vérifie d'abord un fichier TOML. Rien ne change avant votre confi
 import-file = Fichier de configuration
 import-check = Vérifier le fichier
 import-no-file = Choisissez d'abord un fichier de configuration. Rien n'a été importé.
-import-too-large = Ce fichier dépasse 1 Mio et n'a pas été vérifié.
+import-too-large = Ce fichier dépasse 1 Mio et n'a pas été vérifié. Raccourcissez-le, puis importez-le à nouveau.
 import-errors-title =
     { $count ->
         [one] Le fichier contient { $count } erreur. Rien n'a été importé.
@@ -63,12 +63,12 @@ import-done = Importé. La révision active est maintenant la { $number }.
 
 # ---- Findings: config-<code> ----
 
-config-toml-syntax = Le fichier n'est pas du TOML valide : { $detail }.
-config-toml-not-utf8 = Le fichier n'est pas un texte UTF-8.
-config-schema-missing = La clé schema manque.
-config-schema-unsupported = Le schéma { $found } n'est pas pris en charge ; cette version lit le schéma { $supported }.
-config-key-unknown = Clé inconnue : { $key }.
-config-key-missing = La clé { $key } est obligatoire.
+config-toml-syntax = Le fichier n'est pas du TOML valide : { $detail }. Corrigez cette ligne, puis importez à nouveau le fichier.
+config-toml-not-utf8 = Le fichier n'est pas un texte UTF-8. Enregistrez-le à nouveau avec l'encodage UTF-8.
+config-schema-missing = La clé schema manque. Ajoutez la ligne schema = 1 en haut du fichier.
+config-schema-unsupported = Le schéma { $found } n'est pas pris en charge ; cette version lit le schéma { $supported }. Importez un fichier écrit pour le schéma { $supported }, ou utilisez une version de Pointsman qui lit le schéma { $found }.
+config-key-unknown = Clé inconnue : { $key }. Corrigez son orthographe, ou supprimez-la.
+config-key-missing = La clé { $key } est obligatoire. Ajoutez-la avec une valeur.
 config-value-type =
     { $key } doit être { $expected ->
         [string] un texte entre guillemets
@@ -78,44 +78,44 @@ config-value-type =
         [table] une table
         [tables] une liste de tables
        *[other] { $expected }
-    }.
-config-value-allowed = { $key } doit valoir l'une de ces valeurs : { $allowed }.
-config-id-invalid = L'identifiant { $id } doit utiliser des lettres minuscules sans accent, des chiffres et des traits d'union simples, de 1 à 48 caractères.
+    }. Corrigez cette valeur.
+config-value-allowed = { $key } doit valoir l'une de ces valeurs : { $allowed }. Choisissez l'une d'elles.
+config-id-invalid = L'identifiant { $id } doit utiliser des lettres minuscules sans accent, des chiffres et des traits d'union simples, de 1 à 48 caractères. Choisissez un autre identifiant, par exemple courrier-du-jour.
 config-id-duplicate =
     Un autre élément de type { $kind ->
         [queue] file
         [input] dossier d'entrée
         [entry] entrée
        *[other] { $kind }
-    } utilise déjà l'identifiant { $id }.
-config-label-duplicate = Une autre entrée de la file { $queue } utilise déjà le libellé { $label }.
-config-text-empty = { $key } ne doit pas être vide.
-config-text-too-long = { $key } dépasse { $max } caractères.
-config-text-multiline = { $key } doit tenir sur une ligne.
-config-number-range = { $key } doit être compris entre { $min } et { $max }.
-config-time-invalid = { $key } doit être une heure écrite HH:MM.
-config-file-mode-invalid = Le mode de fichier { $value } doit compter trois ou quatre chiffres octaux qui donnent au propriétaire la lecture et l'écriture.
-config-ref-queue = La file { $id } n'existe pas.
-config-ref-destination = La destination { $id } n'existe pas.
-config-path-not-absolute = Le chemin { $path } doit commencer par /.
-config-path-not-normal = Le chemin { $path } ne doit contenir ni . ni .. ni / répété ou final.
-config-path-inside-data = Le chemin { $path } se trouve dans le dossier de données de Pointsman.
+    } utilise déjà l'identifiant { $id }. Choisissez un autre identifiant.
+config-label-duplicate = Une autre entrée de la file { $queue } utilise déjà le libellé { $label }. Choisissez un autre libellé.
+config-text-empty = { $key } ne doit pas être vide. Entrez ou choisissez une valeur.
+config-text-too-long = { $key } dépasse { $max } caractères. Raccourcissez ce texte.
+config-text-multiline = { $key } doit tenir sur une ligne. Supprimez les retours à la ligne et les autres caractères de contrôle.
+config-number-range = { $key } doit être compris entre { $min } et { $max }. Choisissez un nombre dans cet intervalle.
+config-time-invalid = { $key } doit être une heure écrite HH:MM. Corrigez-la, par exemple en 02:30.
+config-file-mode-invalid = Le mode de fichier { $value } doit compter trois ou quatre chiffres octaux qui donnent au propriétaire la lecture et l'écriture. Corrigez-le, par exemple en 0664.
+config-ref-queue = La file { $id } n'existe pas. Choisissez une file existante, ou ajoutez d'abord celle-ci.
+config-ref-destination = La destination { $id } n'existe pas. Choisissez une destination existante, ou ajoutez d'abord celle-ci.
+config-path-not-absolute = Le chemin { $path } doit commencer par /. Écrivez le chemin entier, par exemple /nas/documents/scans.
+config-path-not-normal = Le chemin { $path } ne doit contenir ni . ni .. ni / répété ou final. Écrivez le chemin sans eux.
+config-path-inside-data = Le chemin { $path } se trouve dans le dossier de données de Pointsman. Choisissez un dossier en dehors.
 config-path-duplicate =
     Le chemin { $path } est déjà utilisé par { $kind ->
         [input] le dossier d'entrée
        *[destination] la destination
-    } { $other }.
-config-path-loop = Ceci crée une boucle : { $path } et l'entrée { $input } sont le même dossier, ou l'un est dans l'autre ; les copies reviendraient comme nouveaux documents.
-config-path-input-overlap = Le dossier d'entrée { $path } est le même que celui de l'entrée { $other }, ou se trouve à l'intérieur.
+    } { $other }. Choisissez un autre dossier.
+config-path-loop = Ceci crée une boucle : { $path } et le dossier d'entrée { $input } sont identiques, ou l'un est dans l'autre. Les copies reviendraient comme nouveaux documents. Choisissez deux dossiers séparés.
+config-path-input-overlap = Le dossier d'entrée { $path } est le même que celui de l'entrée { $other }, ou se trouve à l'intérieur. Choisissez un dossier en dehors.
 config-staging-inside-watched-destination = Le dossier de préparation { $path } se trouve dans la destination, et l'application qui reçoit surveille aussi les sous-dossiers : elle prendrait des copies inachevées. Utilisez un dossier à côté de la destination.
-config-marker-invalid = Le fichier témoin { $marker } doit être un chemin relatif sans . ni .. .
-config-glob-invalid = Le motif à ignorer { $pattern } n'est pas valide : { $detail }.
-config-route-action = Chaque étape de l'envoi doit être soit copy, soit release.
-config-route-no-copy = L'envoi doit copier vers au moins une destination.
-config-route-copy-repeated = L'envoi copie plus d'une fois vers { $id }.
-config-route-release-missing = L'envoi doit se terminer par release.
-config-route-release-position = release doit être la dernière étape et n'apparaître qu'une fois.
-config-release-value = release doit valoir true.
+config-marker-invalid = Le fichier témoin { $marker } doit être un chemin relatif sans . ni .. . Corrigez-le, par exemple en .mounted.
+config-glob-invalid = Le motif à ignorer { $pattern } n'est pas valide : { $detail }. Corrigez-le, ou supprimez-le.
+config-route-action = Chaque étape de l'envoi doit être soit copy, soit release. Donnez à chaque étape une seule action : copy avec une destination, ou release = true.
+config-route-no-copy = L'envoi doit copier vers au moins une destination. Ajoutez une étape de copie.
+config-route-copy-repeated = L'envoi copie plus d'une fois vers { $id }. Gardez une seule de ces étapes, ou choisissez une autre destination.
+config-route-release-missing = L'envoi doit se terminer par release. Ajoutez release comme dernière étape.
+config-route-release-position = release doit être la dernière étape et n'apparaître qu'une fois. Placez cette étape à la fin et supprimez les autres.
+config-release-value = release doit valoir true. Écrivez release = true.
 config-state-in-use =
     { $kind ->
         [queue] La file
@@ -125,9 +125,9 @@ config-state-in-use =
     } { $id } ne peut pas être supprimée ni renommée : { $count ->
         [one] 1 document en a encore besoin
        *[other] { $count } documents en ont encore besoin
-    } (en file, retenus, en cours d'envoi, ou partiellement livrés là).
-config-revision-stale = La configuration a changé depuis l'ouverture de ce formulaire (révision { $base } → { $active }).
-config-path-missing-now = Ce dossier n'existe pas actuellement. Les envois vers lui seront refusés tant qu'il n'existe pas.
+    } (en file, retenus, en cours d'envoi, ou partiellement livrés là). Gardez cet élément jusqu'à ce que ces documents soient envoyés et que leurs annulations soient terminées.
+config-revision-stale = La configuration a changé depuis l'ouverture de ce formulaire (révision { $base } → { $active }). Chargez la révision actuelle, puis refaites votre modification.
+config-path-missing-now = Ce dossier n'existe pas actuellement. Créez-le, montez son partage, ou corrigez le chemin. Tant qu'il n'existe pas, Pointsman n'y prend aucun fichier et refuse les envois qui l'utilisent.
 config-staging-other-mount = Le dossier de préparation n'est pas sur le même montage que la destination ; les envois vers elle seront refusés. Montez un seul dossier parent qui contient les deux.
-config-staging-inside-destination = Le dossier de préparation se trouve dans la destination. Une application qui surveille aussi les sous-dossiers pourrait prendre des copies inachevées. Un dossier à côté de la destination est plus sûr.
-config-allow-delete-not-takes = Les fichiers d'ici peuvent servir de pièces à quelqu'un. Pointsman supprimera ses copies inchangées après un envoi échoué, ou quand un envoi est annulé, sans demander à personne.
+config-staging-inside-destination = Le dossier de préparation se trouve dans la destination. Une application qui surveille aussi les sous-dossiers pourrait prendre des copies inachevées. Choisissez un dossier à côté de la destination : c'est plus sûr.
+config-allow-delete-not-takes = Les fichiers d'ici peuvent servir de pièces à quelqu'un. Pointsman supprimera ses copies inchangées après un envoi échoué, ou quand un envoi est annulé, sans demander à personne. Désactivez ce réglage si quelqu'un s'appuie sur les fichiers d'ici.

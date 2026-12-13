@@ -26,6 +26,28 @@ It needs four things: a destination, a queue, an input, and an entry with its ro
   \item A warning never prevents a save.
 \end{itemize}
 
+\section{The help on the pages}
+\label{sec:help}
+
+\concept
+The round button with a question mark beside a setting opens its help.
+The help says what the setting does, when to change it and which value is safe when in doubt.
+
+\howto
+\begin{steps}
+  \item Press the question mark beside the setting.
+  \item Read the help.
+  \item Click \ui{Close}, press the Escape key, or press anywhere else on the page.
+\end{steps}
+\screenshot{help}{The help of a setting}
+
+\rules
+\begin{itemize}
+  \item The help changes no value and keeps what you typed.
+  \item Each section of the page \ui{Configuration} starts by saying what its elements are.
+  \item \ui{The path of a document} shows how inputs, queues, entries and destinations work together.
+\end{itemize}
+
 \section{A destination}
 \label{sec:destination}
 
@@ -37,6 +59,7 @@ Its settings say what the receiving application does with the files. Pointsman's
 \begin{steps}
   \item Open \ui{Configuration}.
   \item Click \ui{Add a destination}, or the name of one.
+  \item Open \ui{Which settings suit the receiving application?} and read the situation that looks like yours.
   \item Type the \ui{Folder}.
   \item Choose \ui{What happens to files here} with the table below.
   \item Click \ui{Save}.
@@ -81,6 +104,7 @@ A \term{staging folder} receives each copy while it is written, so that the appl
 \rules
 \begin{itemize}
   \item Use the folder above when the application picks up or removes unknown files.
+  \item The folder above must be on the same share. Otherwise the marker file stays visible when the share is not mounted.
   \item While the marker file is missing, Pointsman refuses every routing to this destination.
   \item The staging folder must be under the same mount as the destination, also in the container. Mount one folder that holds both.
   \item Without a staging folder, unfinished copies lie in the destination, under names such as \filepath{.pointsman-….part}.
@@ -96,7 +120,7 @@ Each copy belongs to the account that Pointsman runs as. The section \ui{Advance
 \howto
 \begin{steps}
   \item Open the destination, then \ui{Advanced}.
-  \item Type a \ui{File mode (optional)} such as \cmd{0664} if the application cannot read or remove the copies.
+  \item Type a \ui{File mode (optional)} such as \cmd{0664} if the application cannot read or change the copies.
   \item Type a \ui{File group (optional)} if the application works with another group.
   \item Click \ui{Save}.
 \end{steps}
@@ -104,6 +128,7 @@ Each copy belongs to the account that Pointsman runs as. The section \ui{Advance
 \rules
 \begin{itemize}
   \item The file mode has 3 or 4 octal digits and lets the owner read and write.
+  \item The rights of the folder, not those of the copy, decide who can remove a copy.
   \item The container must belong to the group: add it as \cmd{group\_add} in \filepath{compose.yaml}.
   \item The time limit is 10 to 3600 seconds, 300 at first. A slower copy fails and the routing stops.
 \end{itemize}

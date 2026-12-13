@@ -225,6 +225,7 @@ Telemetry hooks for the OKRs, all read from the database (no external telemetry,
 - **Rule:** a configuration starts with `schema = 1`. Every table rejects unknown keys.
 - **Rule:** the journal stores the `id` and the label of an entry at routing time, so the history stays readable after the entry is removed.
 - **Rule:** an epic that adds a setting adds it to the schema, to the validation, to the configurator, to `examples/pointsman.toml` and to `docs/configuration.md` in the same change.
+- **Rule:** a new setting ships with its help in the configurator, in English and in French: what it does, when to change it, which value is safe when in doubt, and an example for a text, a number or a path. The test suite fails without it.
 - **Note:** E02 owns the exact keys: [contract.yaml](../tickets/epic-first-switch/arch-epic-first-switch/contract.yaml) `configuration`; the example is [pointsman.example.toml](../tickets/epic-first-switch/arch-epic-first-switch/pointsman.example.toml), placeholders only (INV-12).
 
 ### AD-7 — Intake by polling, a quiet period and a completeness check (OQ-4)

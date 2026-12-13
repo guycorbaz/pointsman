@@ -25,3 +25,16 @@
                 <option value="{{ choice.value }}"{% if choice.is_selected %} selected{% endif %}>{{ choice.label }}</option>
                 {% endfor %}
 {% endmacro %}
+
+{# Beside the label, not inside: the name of the button must not join the one of the control. #}
+{% macro help(field, language) %}
+                <button type="button" class="help-button" popovertarget="{{ field.id }}-more" aria-label="{{ field.more.button }}"><span aria-hidden="true">?</span></button>
+                <div class="help" id="{{ field.id }}-more" popover role="dialog" aria-labelledby="{{ field.id }}-more-title">
+                  <p class="help-title" id="{{ field.id }}-more-title">{{ field.label }}</p>
+                  <p>{{ field.more.what }}</p>
+                  <p><strong>{{ language.text("configurator-help-when") }}</strong> {{ field.more.when }}</p>
+                  <p><strong>{{ language.text("configurator-help-safe") }}</strong> {{ field.more.safe }}</p>
+                  {% if let Some(example) = field.more.example %}<p><strong>{{ language.text("configurator-help-example") }}</strong> {{ example }}</p>{% endif %}
+                  <button type="button" class="button" popovertarget="{{ field.id }}-more" popovertargetaction="hide">{{ language.text("configurator-help-close") }}</button>
+                </div>
+{% endmacro %}

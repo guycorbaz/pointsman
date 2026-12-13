@@ -131,6 +131,39 @@ mod tests {
         }
     }
 
+    /// Each text of a file as it is written, with its key.
+    fn texts(language: &str, file: &str) -> Vec<(String, String)> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("locales")
+            .join(language)
+            .join(file);
+        let source = fs::read_to_string(path).unwrap();
+        let mut texts = Vec::new();
+        for line in source.lines().filter(|line| !line.starts_with('#')) {
+            if let Some((key, text)) = line.split_once(" = ") {
+                texts.push((key.trim().to_owned(), text.to_owned()));
+            }
+        }
+        texts
+    }
+
+    #[test]
+    fn the_sentences_of_the_help_are_short() {
+        for language in ["en", "fr"] {
+            let texts = texts(language, "help.ftl");
+            assert!(!texts.is_empty());
+            for (key, text) in texts {
+                for sentence in text.split(". ") {
+                    let words = sentence
+                        .split_whitespace()
+                        .filter(|word| word.contains(char::is_alphanumeric))
+                        .count();
+                    assert!(words <= 25, "{language} {key}: {words} words: {sentence}");
+                }
+            }
+        }
+    }
+
     /// Every message (`key`) and attribute (`key.attribute`) of one language.
     fn keys(language: &str) -> BTreeSet<String> {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -20,7 +20,7 @@
       <p class="muted">{{ page.language.text("firstrun-help") }}</p>
       <ol class="checklist">
         {% for item in checklist %}
-        <li{% if item.is_done %} class="done"{% endif %}><a href="/config#{{ item.kind.name() }}"><span class="mark" aria-hidden="true">{% if item.is_done %}✓{% else %}{{ loop.index }}{% endif %}</span> {{ item.text }}{% if item.is_done %} <span class="visually-hidden">{{ page.language.text("firstrun-done") }}</span>{% endif %}</a></li>
+        <li{% if item.is_done %} class="done"{% endif %}{% if item.is_next %} class="next"{% endif %}><a href="/config#{{ item.kind.name() }}"{% if item.is_next %} aria-current="step"{% endif %}><span class="mark" aria-hidden="true">{% if item.is_done %}✓{% else %}{{ loop.index }}{% endif %}</span> <span>{% if item.is_next %}<strong>{{ page.language.text("firstrun-next") }}</strong> {% endif %}{{ item.text }}</span>{% if item.is_done %} <span class="visually-hidden">{{ page.language.text("firstrun-done") }}</span>{% endif %}</a></li>
         {% endfor %}
       </ol>
       <p><a href="/config#import">{{ page.language.text("firstrun-or-import") }}</a></p>
@@ -89,6 +89,17 @@
       <h2>{{ title }}</h2>
       <p class="muted">{{ page.language.text("configurator-invalid-help") }}</p>
       {% call findings::list(&invalid) %}{% endcall %}
+    </section>
+    {% endif %}
+
+    {% if form.is_none() %}
+    <section class="panel">
+      <h2>{{ page.language.text("configurator-path") }}</h2>
+      <ol class="path" role="list">
+        {% for step in path %}
+        <li><strong>{{ step.title }}</strong> {{ step.text }}</li>
+        {% endfor %}
+      </ol>
     </section>
     {% endif %}
 

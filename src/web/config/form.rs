@@ -106,6 +106,8 @@ pub struct ObjectForm {
     /// Where the form sends the removal of its object.
     pub remove: Option<String>,
     pub base_revision: i64,
+    /// The typical situations of a destination.
+    pub situations: Option<Situations>,
     /// Holds values that are not saved.
     pub is_unsaved: bool,
     pub fields: Vec<Field>,
@@ -119,9 +121,44 @@ pub struct Field {
     pub id: String,
     pub label: String,
     pub help: Option<String>,
+    /// What the help button opens.
+    pub more: Help,
     pub control: Control,
     pub errors: Vec<Note>,
     pub warnings: Vec<Note>,
+}
+
+/// The long help of a setting.
+pub struct Help {
+    /// The accessible name of its button.
+    pub button: String,
+    pub what: String,
+    pub when: String,
+    pub safe: String,
+    /// For a setting that a person types.
+    pub example: Option<String>,
+}
+
+/// The typical situations, then the advice that is the same in all of them.
+pub struct Situations {
+    pub list: Vec<Situation>,
+    pub staging: Advice,
+}
+
+/// What a receiving application does, and the settings that suit it. Only a text: the
+/// person sets the fields.
+pub struct Situation {
+    pub title: String,
+    pub sign: String,
+    pub advice: Vec<Advice>,
+}
+
+/// The advice for one setting, which its label on the form names.
+pub struct Advice {
+    pub label: String,
+    /// The choice to make, as the form names it.
+    pub choice: Option<String>,
+    pub reason: String,
 }
 
 pub struct Note {
@@ -237,6 +274,10 @@ impl ObjectForm {
                 _ => None,
             },
             base_revision,
+            situations: match target.kind() {
+                Some(Kind::Destination) => Some(situations(language)),
+                _ => None,
+            },
             is_unsaved: false,
             fields,
             advanced,
@@ -247,6 +288,10 @@ impl ObjectForm {
 
     pub fn kind(&self) -> Option<Kind> {
         self.target.kind()
+    }
+
+    pub fn is_new(&self) -> bool {
+        matches!(self.target, Target::New(_))
     }
 
     pub fn is_settings(&self) -> bool {
@@ -291,6 +336,41 @@ impl ObjectForm {
             code: report.code,
             href: Some(format!("#{id}")),
         }
+    }
+}
+
+/// The advice is for the fields of a destination: their labels and choices come from there.
+fn situations(language: Language) -> Situations {
+    let form = |key: &str| language.text(&format!("configurator-destination-{key}"));
+    let situation = |(name, marker_place): (&str, &str)| {
+        let own = |key: &str| language.text(&format!("situation-{name}.{key}"));
+        let advice = |key: &str, choice: Option<String>| Advice {
+            label: form(key),
+            choice,
+            reason: own(key),
+        };
+        Situation {
+            title: language.text(&format!("situation-{name}")),
+            sign: own("sign"),
+            advice: vec![
+                advice("consumer", Some(form(&format!("consumer-{name}")))),
+                advice("allow-delete", None),
+                advice("marker-place", Some(form(marker_place))),
+            ],
+        }
+    };
+    let list = [
+        ("takes", "marker-parent"),
+        ("keeps", "marker-inside"),
+        ("unknown", "marker-parent"),
+    ];
+    Situations {
+        list: list.map(situation).into(),
+        staging: Advice {
+            label: form("staging"),
+            choice: None,
+            reason: language.text("situation-staging"),
+        },
     }
 }
 
@@ -507,7 +587,8 @@ impl Builder<'_> {
 
     // ---- controls ----
 
-    /// `key` is the end of the Fluent key of the label; the one of the help adds `-help`.
+    /// `key` is the end of the Fluent key of the label; the one of the short help adds
+    /// `-help`, and the long help is `help-` and the same end.
     fn field(&self, name: &str, key: &str, control: Control) -> Field {
         let notes = |is_error: bool| {
             let is_own = |report: &&Report| {
@@ -515,10 +596,12 @@ impl Builder<'_> {
             };
             self.reports.iter().filter(is_own).map(note).collect()
         };
+        let label = self.language.text(&format!("configurator-{key}"));
         Field {
             name: name.to_owned(),
             id: dom_id(name),
-            label: self.language.text(&format!("configurator-{key}")),
+            more: self.more(key, &label, &control),
+            label,
             help: match control {
                 Control::MarkerPlace { .. } => None,
                 _ => Some(self.language.text(&format!("configurator-{key}-help"))),
@@ -526,6 +609,28 @@ impl Builder<'_> {
             control,
             errors: notes(true),
             warnings: notes(false),
+        }
+    }
+
+    fn more(&self, key: &str, label: &str, control: &Control) -> Help {
+        // The same setting under two labels.
+        let key = match key {
+            "label-optional" => "label",
+            "id-fixed" => "id",
+            key => key,
+        };
+        let text = |part: &str| self.language.text(&format!("help-{key}.{part}"));
+        let is_typed = matches!(
+            control,
+            Control::Text { .. } | Control::NewId(_) | Control::FixedId(_) | Control::Lines(_)
+        );
+        let label = [("label", label)];
+        Help {
+            button: self.language.text_with("configurator-help-button", label),
+            what: text("what"),
+            when: text("when"),
+            safe: text("safe"),
+            example: is_typed.then(|| text("example")),
         }
     }
 
