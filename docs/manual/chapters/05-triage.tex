@@ -1,6 +1,177 @@
-\chapter{Triage}
+\chapter{Daily use}
 \label{chap:triage}
 
-\begin{placeholder}[ (E07)]
-The queue view and its preview, choosing an entry, nested queues and option lists, held duplicates, the history and undo, the trash entry.
-\end{placeholder}
+\section{Route a document}
+\label{sec:route}
+
+\concept
+A queue shows one document at a time, with its preview and the entries you can choose.
+One click on an entry sends the document to every destination of its route.
+
+\howto
+\begin{steps}
+  \item Click the queue at the top of the page.
+  \item Look at the preview. Click \ui{Open in new tab} to see it larger.
+  \item Click the entry that fits.
+  \item Read the result at the top. The next document is already there.
+\end{steps}
+\screenshot{queue}{A document and the entries of its queue}
+
+\rules
+\begin{itemize}
+  \item Documents show from the oldest to the newest. \ui{Skip to next document} leaves one for later.
+  \item PDF, JPEG, PNG, GIF and WebP files have a preview. Download the others to look at them.
+  \item Pointsman checks every destination first. If one is not ready, it copies nothing and names the reason.
+  \item Documents are routed one after the other.
+  \item A document that is open on another screen cannot be routed from yours. It becomes free five minutes after that screen closed.
+\end{itemize}
+
+\section{A partly delivered document}
+\label{sec:partial}
+
+\concept
+A copy can fail after another one was delivered. The document then stays in its queue as \ui{Partly delivered}.
+The page lists what was delivered and what is missing.
+
+\howto
+\begin{steps}
+  \item Remove the cause that the page names, for example a full disk.
+  \item Choose the same entry again. Pointsman delivers only the missing copies.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item Choosing another entry is possible. Pointsman first asks what to do with each copy that the new route leaves out.
+  \item \ui{Leave it} keeps the copy and opens an incident. \ui{Remove it if unchanged} deletes it.
+  \item A copy that was taken still counts as delivered.
+\end{itemize}
+
+\section{A held document}
+\label{sec:held}
+
+\concept
+Pointsman holds a document when it took the same content before, under any name.
+It also holds every waiting document after a restore. A held document waits for your confirmation.
+
+\howto
+\begin{steps}
+  \item Read why the document is held.
+  \item Follow the link to the earlier document or routing.
+  \item If the document must be sent all the same, choose its entry.
+  \item Click \ui{Route anyway}.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item No setting turns this off.
+  \item After a restore, check in the destinations whether the document is there already.
+  \item A routing of the same content may deliver the document twice.
+\end{itemize}
+
+\section{The history}
+\label{sec:history}
+
+\concept
+The page \ui{History} lists the routings, the latest first, with their outcome and the person who chose.
+
+\howto
+\begin{steps}
+  \item Click \ui{History} at the top of the page.
+  \item Click a document to see what became of each copy.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item \enquote{interrupted by a restart} means that Pointsman stopped during the routing. The document is back in its queue.
+  \item \enquote{undone} means that somebody took the routing back.
+\end{itemize}
+
+\section{Undo a routing}
+\label{sec:undo}
+
+\concept
+An \term{undo} takes back a routing that was a mistake. Pointsman removes the copies that it may remove.
+Then it returns the document to its queue, where you can choose another entry.
+
+\howto
+\begin{steps}
+  \item Open \ui{History} and click \ui{Undo} beside the routing.
+  \item Read what will happen to each copy.
+  \item Where Pointsman asks, choose \ui{Leave it} or \ui{Remove it}.
+  \item Click \ui{Undo this routing}.
+  \item Settle the incidents that the undo opened (section~\ref{sec:incidents}).
+\end{steps}
+\screenshot{undo}{The confirmation of an undo}
+
+\rules
+\begin{itemize}
+  \item Only the latest completed routing of a document can be undone.
+  \item Pointsman must reach every destination that received a copy. Otherwise it changes nothing and names the one that is not ready.
+  \item If a copy or a setting changed since the page was shown, Pointsman changes nothing and asks again.
+  \item The document returns to its queue. If that queue is gone, it returns to the queue of its input.
+  \item If Pointsman stops during an undo, the document stays routed. Click \ui{Start the undo again} on the page of the routing.
+\end{itemize}
+
+\begin{tabularx}{\linewidth}{@{}XX@{}}
+  \toprule
+  \tablehead{The copy} & \tablehead{What Pointsman does} \\
+  \midrule
+  is unchanged & Removes it, or asks, as the destination is set \\
+  was taken, or has other content & Leaves it and opens an incident \\
+  was there before the routing & Leaves it, without an incident \\
+  is also the copy of another document that was sent & Leaves it and opens an incident \\
+  is at a destination that was removed or moved & Leaves it and opens an incident \\
+  \bottomrule
+\end{tabularx}
+
+\begin{warning}
+Pointsman never changes the records of a receiving application.
+If the application already imported the document, its owner corrects it there.
+\end{warning}
+
+\section{Settle an incident}
+\label{sec:incidents}
+
+\concept
+The page \ui{Incidents} lists what a person must look at. Its number shows at the top of every page.
+
+\begin{description}
+  \item[\ui{Correction needed}] A copy stayed in a destination or was taken, although its routing was undone or changed.
+  \item[\ui{Undo not finished}] An undo stopped before its end.
+\end{description}
+
+\howto
+\begin{steps}
+  \item Open the receiving application and correct its records.
+  \item Open \ui{Incidents} in Pointsman and click \ui{Settle…} beside the copy.
+  \item Click \ui{Removed there} if the document is no longer in the application.
+  \item Click \ui{Kept there} if it stays in the application.
+  \item For an unfinished undo, click \ui{Start the undo again} instead.
+\end{steps}
+\screenshot{incidents}{An incident and its two answers}
+
+\rules
+\begin{itemize}
+  \item After \ui{Removed there}, the next routing delivers the document there again.
+  \item After \ui{Kept there}, the copy goes on counting as delivered. Pointsman does not copy it again.
+  \item Pointsman cannot check your answer, and an answer cannot be changed.
+  \item Pointsman closes an incident by itself when it removes the copy, or when a new routing counts on it.
+\end{itemize}
+
+\section{Deliver a copy again}
+\label{sec:again}
+
+\concept
+Pointsman never delivers the same copy twice by itself, even when the file is gone. Two ways remain.
+
+\howto
+\begin{steps}
+  \item If an incident asks about the copy, answer \ui{Removed there}, then route the document again.
+  \item Otherwise, undo the routing first (section~\ref{sec:undo}).
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item While the document waits in a queue, you can also download it and place it in the folder yourself.
+  \item First check in the application that the document is not there, or it will have it twice.
+\end{itemize}

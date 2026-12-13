@@ -107,7 +107,8 @@ routing-copy-remove-keep = Keep it
 routing-copy-removed-by-person = { $destination }: copy removed by { $actor }
 routing-copy-not-removed = Pointsman could not check or remove the copy { $file } in { $destination }: its folder is not available, or the deletion failed. The copy stays recorded. Try again later.
 routing-copy-not-ours = Pointsman did not create the file { $file } in { $destination }, so it left the file in place.
-routing-copy-busy = Nothing was removed: this document is being routed, or another copy of it is being removed. Look at the document again.
+routing-copy-busy = Nothing was removed: this document is being routed, or another action on it is running. Look at the document again.
+routing-copy-shared = Nothing was removed: another document that was sent uses the same file. Pointsman leaves it in place.
 
 # ---- A document that is partly delivered, held, or chosen before ----
 
@@ -144,9 +145,9 @@ document-badge-failed = Last routing failed
 document-badge-incomplete = Last routing interrupted
 document-badge-routing = Being routed
 
-# ---- Recent routings ----
+# ---- History ----
 
-history-title = Recent routings
+history-title = History
 history-empty = No routing yet.
 history-outcome-partial = partly delivered
 history-outcome-remaining = remaining copies
@@ -156,10 +157,14 @@ history-document = Document
 history-entry = Entry
 history-outcome = Outcome
 history-actor = By
+history-action = Action
 history-outcome-running = running
 history-outcome-done = done
 history-outcome-refused = refused
 history-outcome-failed = failed
 history-outcome-incomplete = interrupted by a restart
+history-outcome-undone = undone
+history-outcome-undo-incomplete = undo not finished
+history-outcome-undo-running = undo running
 history-older = Older
 history-routing-line = { $entry } · { $time } · by { $actor }

@@ -1,6 +1,240 @@
 \chapter{Configuration}
 \label{chap:configuration}
 
-\begin{placeholder}[ (E07)]
-The configuration page of the web UI; configuration revisions, the active revision and going back to an earlier one; TOML import and export; inputs and their quiet period, entries, routes, destinations, option lists and their exclusions, retention and fingerprint periods, alert settings; repair with \cmd{pointsman config import} as a last resort. Source: architecture spine, AD-5, AD-6, AD-7, AD-20.
-\end{placeholder}
+\section{Set up Pointsman for the first time}
+\label{sec:first}
+
+\concept
+A new installation has no configuration, and every page leads to \ui{Set up Pointsman}.
+It needs four things: a destination, a queue, an input, and an entry with its route.
+
+\howto
+\begin{steps}
+  \item Click \ui{Add a destination}, fill in the form and click \ui{Save}.
+  \item Click \ui{Add a queue} and give it a label.
+  \item Click \ui{Add an input} and choose the queue that its documents enter.
+  \item Click \ui{Add an entry and its route} and choose where its documents go.
+  \item Put a test file into the input. It appears in the queue after about one minute.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item An \ui{Id} has lowercase letters, digits and single hyphens, 48 characters at most. It cannot change after the first save.
+  \item A \ui{Label} has 80 characters at most.
+  \item A folder is written as an absolute path of the container, outside the data folder.
+  \item A form with an error changes nothing. It keeps what you typed and names each error.
+  \item A warning never prevents a save.
+\end{itemize}
+
+\section{A destination}
+\label{sec:destination}
+
+\concept
+A destination is a folder that receives copies.
+Its settings say what the receiving application does with the files. Pointsman's behaviour depends only on them.
+
+\howto
+\begin{steps}
+  \item Open \ui{Configuration}.
+  \item Click \ui{Add a destination}, or the name of one.
+  \item Type the \ui{Folder}.
+  \item Choose \ui{What happens to files here} with the table below.
+  \item Click \ui{Save}.
+\end{steps}
+\screenshot{destination}{The form of a destination}
+
+\rules
+\begin{tabularx}{\linewidth}{@{}XX@{}}
+  \toprule
+  \tablehead{The application} & \tablehead{Choose} \\
+  \midrule
+  imports each file and removes it from the folder & \ui{The receiving application takes each file away} \\
+  reads the files where they are, or is a filing folder & \ui{Files stay in the folder} \\
+  does something that you do not know & \ui{Not known} \\
+  \bottomrule
+\end{tabularx}
+
+\begin{itemize}
+  \item Two destinations cannot share a folder.
+  \item An input and a destination cannot be the same folder, nor lie inside each other.
+  \item \ui{Pointsman may remove its own unchanged copies here without asking} applies after a failed routing and in an undo. When it is off, Pointsman asks.
+  \item A deleted file is gone. The recycle bin of a NAS usually catches only what is deleted over the network.
+  \item When another file has the same name, Pointsman adds a number, or refuses to deliver if you chose so.
+\end{itemize}
+
+\section{The marker file and the staging folder}
+\label{sec:marker}
+
+\concept
+A \term{marker file} shows that a network folder is mounted. Without it, Pointsman can mistake the empty folder below for the real one.
+A \term{staging folder} receives each copy while it is written, so that the application never sees an unfinished file.
+
+\howto
+\begin{steps}
+  \item Create an empty file, for example \filepath{.mounted}, in the folder of the destination or the one above.
+  \item Type its name in \ui{Marker file (optional)}.
+  \item Choose \ui{In this folder} or \ui{In the folder above it}.
+  \item If the application reads files whose name starts with a dot, create a folder beside the destination.
+  \item Type the path of this folder in \ui{Staging folder (optional)}.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item Use the folder above when the application picks up or removes unknown files.
+  \item While the marker file is missing, Pointsman refuses every routing to this destination.
+  \item The staging folder must be under the same mount as the destination, also in the container. Mount one folder that holds both.
+  \item Without a staging folder, unfinished copies lie in the destination, under names such as \filepath{.pointsman-….part}.
+  \item Keep the staging folder outside the destination if the application also looks into subfolders.
+\end{itemize}
+
+\section{The rights and the time limit of a copy}
+\label{sec:copy-rights}
+
+\concept
+Each copy belongs to the account that Pointsman runs as. The section \ui{Advanced} adapts its rights and its time limit.
+
+\howto
+\begin{steps}
+  \item Open the destination, then \ui{Advanced}.
+  \item Type a \ui{File mode (optional)} such as \cmd{0664} if the application cannot read or remove the copies.
+  \item Type a \ui{File group (optional)} if the application works with another group.
+  \item Click \ui{Save}.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item The file mode has 3 or 4 octal digits and lets the owner read and write.
+  \item The container must belong to the group: add it as \cmd{group\_add} in \filepath{compose.yaml}.
+  \item The time limit is 10 to 3600 seconds, 300 at first. A slower copy fails and the routing stops.
+\end{itemize}
+
+\section{A queue}
+\label{sec:queue-config}
+
+\concept
+A queue holds the documents that wait for a choice. One queue is enough for most uses.
+A second one keeps a large batch of old scans away from the daily mail.
+
+\howto
+\begin{steps}
+  \item Open \ui{Configuration} and click \ui{Add a queue}.
+  \item Type a \ui{Label} and click \ui{Save}.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item A queue that still holds documents cannot be removed.
+  \item Neither can a queue that an input or an entry uses.
+  \item Neither can the queue where an unfinished undo returns its document.
+\end{itemize}
+
+\section{An input}
+\label{sec:input-config}
+
+\concept
+An input is a folder that Pointsman takes files from. Pointsman waits until a file no longer changes, then takes it.
+
+\howto
+\begin{steps}
+  \item Open \ui{Configuration} and click \ui{Add an input}.
+  \item Type the \ui{Folder} and choose the \ui{Queue}.
+  \item Raise \ui{Time without change before a file is taken (seconds)} if a synchronisation tool fills the folder.
+  \item Click \ui{Save}.
+\end{steps}
+
+\rules
+\begin{tabularx}{\linewidth}{@{}Xll@{}}
+  \toprule
+  \tablehead{Setting} & \tablehead{At first} & \tablehead{Range} \\
+  \midrule
+  \ui{Time between two looks at the folder (seconds)} & 10 & 2 to 3600 \\
+  \ui{Time without change before a file is taken (seconds)} & 60 & 5 to 86400 \\
+  \ui{Delete again a file that comes back within (days)} & 7 & 0 to 90; 0 turns it off \\
+  \bottomrule
+\end{tabularx}
+
+\begin{itemize}
+  \item Pointsman watches the folder itself, not its subfolders.
+  \item It leaves alone empty files, hidden files, links, and the names that you list in \ui{File names to leave alone (optional)}.
+  \item It leaves a PDF or JPEG file that is not complete, unless you turn this check off.
+  \item If Pointsman cannot delete a file of the input, it takes the document and the page says so.
+\end{itemize}
+
+\begin{warning}
+Some synchronisation tools do not notice that Pointsman removed a file.
+The file then stays on the computers, and a change there brings it back as a new document.
+Prefer a network share for such a folder.
+\end{warning}
+
+\section{An entry and its route}
+\label{sec:entry-config}
+
+\concept
+An entry is a choice that a queue offers. Its route says where the document goes.
+
+\howto
+\begin{steps}
+  \item Open \ui{Configuration} and click \ui{Add an entry}.
+  \item Type a \ui{Label} and a \ui{One-line description} that tell when to choose it.
+  \item Choose the \ui{Queue} that offers it.
+  \item Choose the first destination. Click \ui{Add a copy step} for each further one.
+  \item Click \ui{Save}.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item A route has at least one destination, and each one at most once.
+  \item \ui{Release the original} always ends the route. The original stays in Pointsman's data folder.
+  \item Two entries of a queue cannot have the same label.
+  \item The arrows change the order in which the queue offers its entries.
+  \item An entry or a destination cannot be removed while a document still needs it.
+\end{itemize}
+
+\section{The settings}
+\label{sec:settings}
+
+\concept
+The settings cover the free space to keep and the nightly snapshot (section~\ref{sec:snapshot}).
+
+\howto
+\begin{steps}
+  \item Open \ui{Configuration} and click \ui{Change the settings}.
+  \item Change a value and click \ui{Save}.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item Below the minimum free space, Pointsman takes no new file and writes no snapshot. It can still route documents.
+  \item A warning shows below twice this value.
+  \item The minimum is 100 to 1048576 MiB, 1024 at first.
+  \item The snapshot is written at 02:30 unless you choose another time.
+\end{itemize}
+
+\section{Import and export}
+\label{sec:exchange}
+
+\concept
+The whole configuration fits into one text file, in the format TOML. Export it to keep a readable copy, and import it to replace everything at once.
+
+\howto
+\begin{steps}
+  \item Open \ui{Configuration}, then \ui{Import and export}.
+  \item Click \ui{Export the active configuration} and keep the file.
+  \item To import, choose a \ui{Configuration file} and click \ui{Check file}.
+  \item Read the errors or the warnings.
+  \item Click \ui{Replace the active configuration}.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item An import replaces the whole configuration. A file with an error changes nothing.
+  \item The file has at most 1 MiB, in UTF-8. Its comments are not kept.
+  \item Each save and each import adds a \term{revision}. An earlier one never changes.
+  \item If somebody else saved in between, Pointsman refuses your change. Click \ui{Reload} and start again.
+  \item The file \filepath{docs/configuration.md} of the project describes every key.
+\end{itemize}
+
+When the page cannot be used, the same import runs in the container, without a confirmation:
+\begin{lstlisting}
+docker exec -i <container> pointsman config import - < pointsman.toml
+\end{lstlisting}

@@ -1,5 +1,5 @@
-//! What the start does with the routings that a stop cut short: their documents go back
-//! to their queues, and nothing is resumed.
+//! What the start does with what a stop cut short: the documents of the routings go back
+//! to their queues, those of the undos stay routed, and nothing is resumed.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -7,8 +7,9 @@ use std::time::Instant;
 use super::fs::Place;
 use super::place;
 use super::tools::Tools;
+use crate::auth::Actor;
 use crate::config::Config;
-use crate::store::{Error, Recovered, Settled, Step, StepState};
+use crate::store::{Error, Recovered, Settled, Step, StepState, UndoStop};
 
 /// The deadline of each destination, whatever the number of steps there: a share that
 /// hangs delays the start, and never prevents it.
@@ -18,16 +19,17 @@ struct Deadlines<'t> {
 }
 
 impl Deadlines<'_> {
-    fn of(&mut self, step: &Step) -> Instant {
+    fn of(&mut self, folder: &str) -> Instant {
         let short = self.tools.timing.short;
         *self
             .by_folder
-            .entry(step.folder.clone())
+            .entry(folder.to_owned())
             .or_insert_with(|| Instant::now() + short)
     }
 }
 
-pub fn run(tools: &Tools) -> Result<(), Error> {
+/// Ends the routings that are recorded as running. Must not run while one does.
+pub fn routings(tools: &Tools) -> Result<(), Error> {
     let store = &tools.store;
     let active = store.active()?;
     let config = active
@@ -55,7 +57,7 @@ pub fn run(tools: &Tools) -> Result<(), Error> {
             }
             let settled = match at(config, &step) {
                 Some(place) => {
-                    let until = deadlines.of(&step);
+                    let until = deadlines.of(&step.folder);
                     tools.settle(&step, place, &fingerprint, until, &|| {})
                 }
                 None => Settled::Unknown,
@@ -70,7 +72,7 @@ pub fn run(tools: &Tools) -> Result<(), Error> {
                 StepState::Planned | StepState::Staged | StepState::Failed
             ) && let Some(place) = at(config, &step)
             {
-                let until = deadlines.of(&step);
+                let until = deadlines.of(&step.folder);
                 recovered.parts_removed += tools.discard(&step, place, until, &|| {})?;
             }
         }
@@ -87,13 +89,35 @@ pub fn run(tools: &Tools) -> Result<(), Error> {
     let mut left = 0;
     for step in store.leftover_parts()? {
         if let Some(place) = at(config, &step) {
-            let until = deadlines.of(&step);
+            let until = deadlines.of(&step.folder);
             tools.discard(&step, place, until, &|| {})?;
         }
         left += u64::from(step.staging.is_some());
     }
     if left > 0 {
         tracing::info!(steps = left, "cleaned up after routings that did not end");
+    }
+    Ok(())
+}
+
+/// Closes the undos that are recorded as running, once the removal that each was at is
+/// settled. Only for the start: later, one may run for a page.
+pub fn undos(tools: &Tools) -> Result<(), Error> {
+    let actor = Actor::startup();
+    let mut deadlines = Deadlines {
+        tools,
+        by_folder: HashMap::new(),
+    };
+    for undo in tools.store.running_undos()? {
+        let mut until = |folder: &str| deadlines.of(folder);
+        tools.settle_removals(&undo.document_id, &mut until, &actor)?;
+        let why = UndoStop::Restarted;
+        tools.store.stop_undo(&undo, why, None, &actor)?;
+        tracing::warn!(
+            undo_id = undo.id,
+            document_id = undo.document_id,
+            "an undo was cut short by a stop"
+        );
     }
     Ok(())
 }

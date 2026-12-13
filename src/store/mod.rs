@@ -6,10 +6,12 @@ mod claims;
 mod documents;
 mod history;
 mod ids;
+mod incidents;
 mod journal;
 mod migrations;
 mod routings;
 mod snapshot;
+mod undos;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -31,6 +33,7 @@ pub use documents::{
 };
 pub use history::{Detail, Line, LineCopy, Routing};
 use ids::IdGenerator;
+pub use incidents::{Incident, IncidentKind, SettledAs, Settling};
 use journal::Event;
 pub use journal::Pause;
 pub use routings::{
@@ -41,6 +44,7 @@ pub use routings::{
 #[cfg(test)]
 pub use snapshot::SnapshotHistory;
 pub use snapshot::{SnapshotFailure, SnapshotOutcome, check_copy};
+pub use undos::{CopyOutcome, Undo, UndoBeginning, UndoState, UndoStop, Undoable, UndoneCopy};
 
 use documents::removed_in_use;
 use routings::Reservations;

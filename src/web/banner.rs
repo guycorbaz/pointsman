@@ -8,7 +8,8 @@ use super::words;
 use crate::i18n::{FluentValue, Language};
 use crate::routing::{Outcome, Ticket};
 use crate::store::{
-    CopyState, Detail, Error, Line, LineCopy, NotStarted, Place, Routing, RoutingState, StepState,
+    CopyOutcome, CopyState, Detail, Error, Line, LineCopy, NotStarted, Place, Routing,
+    RoutingState, StepState, UndoneCopy,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -101,7 +102,7 @@ impl Banner {
 
     /// Whether a person has to see the lines at once.
     pub fn is_open(&self) -> bool {
-        self.tone == Tone::Danger
+        matches!(self.tone, Tone::Danger | Tone::Neutral)
     }
 
     pub fn class(&self) -> &'static str {
@@ -258,6 +259,7 @@ fn ended(page: &Page, detail: &Detail, removable: bool) -> Banner {
             }
         }
         RoutingState::Refused => refused(page, end),
+        RoutingState::Undone => return undone(page, detail),
         RoutingState::Failed => Banner::danger(failure(page, detail)),
         RoutingState::Incomplete => {
             let copies = detail.lines.iter().filter_map(|line| {
@@ -294,6 +296,55 @@ fn ended(page: &Page, detail: &Detail, removable: bool) -> Banner {
             text,
             removal: None,
         });
+    }
+    banner
+}
+
+/// What an undo did with each copy of the document.
+fn undone(page: &Page, Detail { routing, undo, .. }: &Detail) -> Banner {
+    let language = page.language;
+    let args = |time: String, actor: String| {
+        [
+            ("file", words::short_name(&routing.document_name)),
+            ("entry", routing.entry_label.clone()),
+            ("time", time),
+            ("actor", actor),
+        ]
+    };
+    let Some(undo) = undo else {
+        let text = language.text_with("undo-done", args(String::new(), String::new()));
+        return Banner::neutral(text);
+    };
+    let time = words::time(language, &undo.started_at);
+    let text = language.text_with("undo-done", args(time, undo.actor_id.clone()));
+    let mut banner = Banner::neutral(text);
+    for copy in &undo.copies {
+        let (mark, key) = match copy.outcome {
+            CopyOutcome::Removed => ('✓', "undo-outcome-removed"),
+            CopyOutcome::Left => ('–', "undo-outcome-left"),
+            CopyOutcome::Gone => ('–', "undo-outcome-gone"),
+            CopyOutcome::Changed => ('–', "undo-outcome-changed"),
+            CopyOutcome::AlreadyPresent => ('–', "undo-outcome-already-present"),
+        };
+        let args = [
+            ("destination", page.destination(&copy.destination_id)),
+            ("consumer", copy.consumer.clone()),
+            ("file", words::short_name(&copy.final_name)),
+        ];
+        banner.lines.push(BannerLine {
+            mark,
+            text: language.text_with(key, args),
+            removal: None,
+        });
+    }
+    let is_left = |copy: &UndoneCopy| {
+        !matches!(
+            copy.outcome,
+            CopyOutcome::Removed | CopyOutcome::AlreadyPresent
+        )
+    };
+    if undo.copies.iter().any(is_left) {
+        banner.meaning = Some(language.text("undo-done-meaning"));
     }
     banner
 }
@@ -399,7 +450,9 @@ fn of_destination(
             }),
             _,
         ) => ('–', "routing-copy-removed-by-person"),
-        (Some(_), _) if is_removed => ('–', "routing-copy-removed"),
+        (Some(copy), _) if is_removed || copy.state == CopyState::Removed => {
+            ('–', "routing-copy-removed")
+        }
         (Some(copy), _) if copy.already_present => ('✓', "routing-copy-already-there"),
         (Some(copy), _) if has_failed && copy.state == CopyState::Gone => {
             ('–', "routing-failed-copy-left-missing")

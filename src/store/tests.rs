@@ -47,7 +47,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap()
     };
-    assert_eq!(version(), 3);
+    assert_eq!(version(), 4);
 
     let store = Store::open(folder.path()).unwrap();
     store
@@ -55,7 +55,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
         .unwrap();
     drop(store);
     let store = Store::open(folder.path()).unwrap();
-    assert_eq!(version(), 3);
+    assert_eq!(version(), 4);
     assert_eq!(store.active().unwrap().unwrap().number, 1);
 }
 
@@ -83,15 +83,15 @@ fn a_database_of_a_newer_version_is_left_alone() {
     let (folder, store) = open();
     drop(store);
     raw(folder.path())
-        .pragma_update(None, "user_version", 4)
+        .pragma_update(None, "user_version", 5)
         .unwrap();
     let error = Store::open(folder.path()).err().unwrap();
     assert!(
         matches!(
             error,
             Error::NewerDatabase {
-                found: 4,
-                supported: 3
+                found: 5,
+                supported: 4
             }
         ),
         "{error}"
@@ -309,6 +309,63 @@ fn a_database_of_version_0_2_0_keeps_its_revision() {
     assert_eq!(count(folder.path(), "journal_events"), 1);
     assert_eq!(count(folder.path(), "documents"), 0);
     assert_eq!(count(folder.path(), "claims"), 0);
+}
+
+#[test]
+fn a_database_of_version_0_5_0_keeps_its_routings_and_offers_their_undo() {
+    let folder = tempfile::tempdir().unwrap();
+    let routing = |number: u32, document: u32, state: &str| {
+        format!(
+            "INSERT INTO routings VALUES ('r{number}', 'd{document}', 'c', 'inbox', 'both', 'Both',
+                 '{state}', NULL, NULL, 'person', 'local', '2026-12-12T08:00:0{number}.000Z', NULL);
+             INSERT INTO steps (id, routing_id, position, action, destination_id, consumer, state)
+                 VALUES ('s{number}', 'r{number}', 0, 'copy', 'one', 'takes', 'published');
+             INSERT INTO copies VALUES ('k{number}', 'd{document}', 'r{number}', 's{number}', 'one',
+                 '/one', 'a.pdf', 0, 'left', '2026-12-12T08:00:00.000Z', '2026-12-12T08:00:00.000Z');"
+        )
+    };
+    let document = |number: u32, state: &str| {
+        format!(
+            "INSERT INTO documents VALUES ('d{number}', '{state}', NULL, NULL, 'inbox', 'scans',
+                 'a.pdf', 1, '{number:064}', '/a', 1, 1, NULL, 'c', '2026-12-12T08:00:00.000Z',
+                 '2026-12-12T08:00:00.000Z');"
+        )
+    };
+    let data = [
+        document(1, "routed"),
+        document(2, "queued"),
+        routing(1, 1, "failed"),
+        routing(2, 1, "done"),
+        routing(3, 2, "incomplete"),
+    ];
+    raw(folder.path())
+        .execute_batch(&format!(
+            "{}{}{}
+             INSERT INTO config_revisions VALUES ('c', 1, 1, 'schema = 1', 'import',
+                  'person', 'local', '2026-12-12T08:00:00.000Z');
+             {}
+             PRAGMA user_version = 3;",
+            include_str!("../../migrations/0001_config_and_journal.sql"),
+            include_str!("../../migrations/0002_documents_and_claims.sql"),
+            include_str!("../../migrations/0003_routings_steps_copies.sql"),
+            data.concat(),
+        ))
+        .unwrap();
+
+    let store = Store::open(folder.path()).unwrap();
+    let routings = store.routings(None, 10).unwrap();
+    let offered: Vec<_> = routings
+        .iter()
+        .map(|routing| (routing.id.as_str(), routing.can_undo, routing.undo))
+        .collect();
+    assert_eq!(
+        offered,
+        [("r3", false, None), ("r2", true, None), ("r1", false, None)]
+    );
+    assert!(store.undoable("r2").unwrap().is_some());
+    assert!(store.undoable("r1").unwrap().is_none());
+    assert_eq!(store.copies("d1").unwrap().len(), 2);
+    assert!(store.open_incidents().unwrap().is_empty());
 }
 
 const WITH_QUEUE: &str = "schema = 1\n[[queue]]\nid = \"inbox\"\nlabel = \"Inbox\"\n";

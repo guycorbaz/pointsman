@@ -2,10 +2,11 @@ app-name = Pointsman
 app-version = Version { $version }
 nav-label = Navigation principale
 nav-configuration = Configuration
-nav-recent-routings = Envois récents
+nav-history = Historique
+nav-incidents = Incidents
 nav-needs-attention = demande votre attention
 request-cross-site-refused = Cette modification a été refusée, car elle ne venait pas d'une page de Pointsman. Rien n'a changé. Rechargez la page et réessayez.
-server-unreachable = Pointsman ne répond pas. Vérifiez le réseau, puis regardez dans « Envois récents » si le document a été envoyé.
+server-unreachable = Pointsman ne répond pas. Vérifiez le réseau, puis regardez dans « Historique » si le document a été envoyé.
 error-title = Erreur
 error-internal = Pointsman n'a pas pu traiter cette demande à cause d'une erreur interne. Le journal du conteneur en dit plus.
 

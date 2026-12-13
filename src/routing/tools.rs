@@ -21,6 +21,8 @@ pub enum Removal {
     NotAllowed,
     /// The same file was there before Pointsman.
     NotOurs,
+    /// Another document that was sent counts on the same file.
+    Shared,
     Gone,
     Changed,
     /// It may still be there.
@@ -190,11 +192,10 @@ impl Tools {
         (actor, right): (&Actor, Right),
     ) -> Result<Removal, Error> {
         match copy.state {
-            CopyState::Present => {}
+            CopyState::Present | CopyState::Left => {}
             CopyState::Removed => return Ok(Removal::Removed),
             CopyState::Gone => return Ok(Removal::Gone),
             CopyState::Changed => return Ok(Removal::Changed),
-            CopyState::Left => return Ok(Removal::NotAllowed),
         }
         let Some(place) = place else {
             return Ok(Removal::Failed);
@@ -217,6 +218,7 @@ impl Tools {
             Look::Same if copy.already_present => return Ok(Removal::NotOurs),
             _ if right == Right::None => return Ok(Removal::NotAllowed),
             Look::Unknown => return Ok(Removal::Failed),
+            Look::Same if self.store.is_shared(copy)? => return Ok(Removal::Shared),
             Look::Same => {}
         }
 

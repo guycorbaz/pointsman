@@ -66,7 +66,7 @@ struct EntryButton {
     id: String,
     label: String,
     description: String,
-    /// How many copies are missing, for a partly delivered document.
+    /// How many copies are missing, when some count as delivered.
     remaining: Option<String>,
     /// What the page says while the routing runs.
     running: String,
@@ -283,6 +283,7 @@ fn told(
         Some("hold-unconfirmed") => danger("routing-refused-hold-unconfirmed"),
         Some("copy-undecided") => danger("routing-refused-copy-undecided"),
         Some("copy-busy") => danger("routing-copy-busy"),
+        Some("copy-shared") => danger("routing-copy-shared"),
         _ => None,
     })
 }
@@ -316,7 +317,7 @@ fn entry_button(
     entry: &Entry,
 ) -> EntryButton {
     let language = page.language;
-    let remaining = if document.partly_delivered {
+    let remaining = if document.partly_delivered || document.undone {
         condition::missing_copies(copies, entry)
     } else {
         None
@@ -359,6 +360,7 @@ fn last_outcome(page: &Page, last: &Routing) -> Option<String> {
             [time, ("reason", reason("failed"))],
         ),
         (RoutingState::Incomplete, _) => language.text_with("document-last-incomplete", [time]),
+        (RoutingState::Undone, _) => language.text_with("document-last-undone", [time]),
         _ => return None,
     })
 }
@@ -415,7 +417,8 @@ fn shown(
         is_readable: file::is_readable(&server.store, document),
         last_outcome: last
             .as_ref()
-            .filter(|_| !is_told)
+            // With copies left, its condition tells of the undo.
+            .filter(|last| !(is_told || document.undone && last.state == RoutingState::Undone))
             .and_then(|last| last_outcome(page, last)),
         conditions: condition::conditions(server, page, document, copies)?,
         confirmation: None,
@@ -431,6 +434,7 @@ fn badges(server: &Server, page: &Page, document: &Document) -> Result<Vec<Strin
         Some(RoutingState::Refused) => Some("refused"),
         Some(RoutingState::Failed) => Some("failed"),
         Some(RoutingState::Incomplete) => Some("incomplete"),
+        Some(RoutingState::Undone) => Some("undone"),
         _ => None,
     };
     let outcome = outcome.map(|name| page.language.text(&format!("document-badge-{name}")));

@@ -15,6 +15,8 @@ use crate::intake::tests::Log;
 use crate::store::tests::{add_file, raw};
 use crate::store::{ActivationError, CopyChoice, Detail, RoutingState, Source};
 
+mod undo;
+
 const CONTENT: &[u8] = b"the content of a document";
 const NAME: &str = "secret scan.pdf";
 

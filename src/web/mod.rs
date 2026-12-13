@@ -5,10 +5,12 @@ mod condition;
 mod config;
 mod file;
 mod guard;
+mod incidents;
 mod overview;
 mod page;
 mod queue;
 mod routing;
+mod undo;
 mod words;
 
 use std::sync::Arc;
@@ -76,7 +78,10 @@ pub fn router(store: Arc<Store>, monitor: Monitor, desk: Desk) -> Router {
             post(routing::remove_copy),
         )
         .route("/routings/{id}", get(routing::show))
+        .route("/routings/{id}/undo", get(undo::ask).post(undo::confirm))
         .route("/history", get(routing::history))
+        .route("/incidents", get(incidents::list))
+        .route("/incidents/{id}/settle", post(incidents::settle))
         .route("/config", get(config::show))
         .route("/config/export", get(config::export))
         .route(

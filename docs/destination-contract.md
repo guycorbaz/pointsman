@@ -21,11 +21,15 @@ what you must check before you name its folder as a destination.
   goes through the same place under such a name; only when the destination has another
   folder since it received the copy, it stays in the folder where it is.
 - **Pointsman deletes only its own copies, and only unchanged ones**: after a failed
-  routing where `allow_delete` is on, or when a person confirms it on the page.
+  routing or when a routing is undone where `allow_delete` is on, or when a person confirms
+  it on the page.
 - **Pointsman never delivers twice by itself.** A copy that was delivered and is no longer
   there, or has changed, still counts as delivered: the application may have taken it.
-  Pointsman says so and does not copy it again. To deliver it again, download the document
-  from its page and place it yourself.
+  Pointsman says so and does not copy it again. Only a person can change that: after an
+  undo, or a routing that left a copy, the page "Incidents" asks what became of the document
+  there. With the answer "Removed there", the next routing delivers it again. Pointsman
+  cannot check that answer. Where no incident asks, download the document from its page and
+  place it yourself.
 - **Pointsman writes no test file and creates no folder** in a destination.
 
 ## What it does not tell
@@ -37,6 +41,23 @@ what you must check before you name its folder as a destination.
 - A file that is gone from a folder may have been taken by the application, or by somebody
   else. Pointsman says "taken" only for `consumer = "takes"`, and "may already have been
   taken" otherwise.
+
+## What an undo does to your folder
+
+When a person undoes a routing, Pointsman first checks every destination that holds a copy.
+If one is not ready, nothing is undone. Then, for each copy:
+
+- unchanged and in its place: removed where `allow_delete` is on, otherwise as the person
+  chooses;
+- taken, moved or changed: left as it is;
+- there before the routing: left, and nothing is asked of anybody;
+- the same file as the copy of another document that was sent: left, since that document
+  counts on it;
+- at a destination that is no longer in the configuration: left.
+
+**Pointsman never changes what your application recorded.** The owner of the application
+corrects its records there. Until a person says that this is settled, an incident stays open
+for each copy that was left, taken or changed.
 
 ## A deletion is final
 

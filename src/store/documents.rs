@@ -22,6 +22,19 @@ macro_rules! in_queue {
     };
 }
 
+/// Whether a document in a queue has a copy that a routing later than its latest undone
+/// one delivered, as an SQL condition: an undo already told of the earlier copies.
+macro_rules! partly_delivered {
+    () => {
+        "state IN ('queued', 'held') AND EXISTS (SELECT 1 FROM copies
+             JOIN routings AS maker ON maker.id = copies.routing_id
+             WHERE copies.document_id = documents.id AND copies.state <> 'removed'
+               AND NOT EXISTS (SELECT 1 FROM routings AS undone
+                   WHERE undone.document_id = documents.id AND undone.state = 'undone'
+                     AND (undone.started_at, undone.id) >= (maker.started_at, maker.id)))"
+    };
+}
+
 /// The states in which a document still needs its queue, as an SQL list.
 pub(super) const IN_QUEUE: &str = in_queue!();
 
@@ -40,8 +53,10 @@ pub struct Document {
     /// Whether a routing sends it now.
     pub routing: bool,
     /// Whether a destination received it, or had it already, although no routing of it
-    /// is done.
+    /// is done. Copies that stayed after an undo do not count.
     pub partly_delivered: bool,
+    /// Whether copies stayed after an undo, and none was delivered since.
+    pub undone: bool,
     /// How its last routing ended.
     pub last_outcome: Option<RoutingState>,
 }
@@ -88,14 +103,21 @@ pub(super) const COLUMNS: &str = concat!(
           ORDER BY id DESC LIMIT 1),
          state_changed_at), NULL),
      state = 'routing',
-     state IN ('queued', 'held') AND EXISTS (SELECT 1 FROM copies
-         WHERE copies.document_id = documents.id AND copies.state <> 'removed'),
+     ",
+    partly_delivered!(),
+    ",
      (SELECT routings.state FROM routings WHERE routings.document_id = documents.id
-      ORDER BY started_at DESC, id DESC LIMIT 1)"
+      ORDER BY started_at DESC, id DESC LIMIT 1),
+     state IN ('queued', 'held')
+     AND EXISTS (SELECT 1 FROM copies
+         WHERE copies.document_id = documents.id AND copies.state <> 'removed')
+     AND EXISTS (SELECT 1 FROM routings
+         WHERE routings.document_id = documents.id AND routings.state = 'undone')"
 );
 
 impl Document {
     pub(super) fn read(row: &Row) -> rusqlite::Result<Self> {
+        let partly_delivered = row.get(11)?;
         Ok(Self {
             id: row.get(0)?,
             queue_id: row.get(1)?,
@@ -113,7 +135,8 @@ impl Document {
                 (None, None) => None,
             },
             routing: row.get(10)?,
-            partly_delivered: row.get(11)?,
+            partly_delivered,
+            undone: row.get::<_, bool>(13)? && !partly_delivered,
             last_outcome: row.get(12)?,
         })
     }
@@ -390,11 +413,10 @@ impl Store {
         let mut statement = database.connection.prepare_cached(&format!(
             "SELECT queue_id, COUNT(*), MIN(taken_at), SUM(state = 'held'),
                  COUNT(*) FILTER (WHERE held_reason = 'restored'),
-                 COUNT(*) FILTER (WHERE state IN ('queued', 'held')
-                     AND EXISTS (SELECT 1 FROM copies
-                     WHERE copies.document_id = documents.id AND copies.state <> 'removed'))
+                 COUNT(*) FILTER (WHERE {})
              FROM documents
-             WHERE state IN {IN_QUEUE} GROUP BY queue_id"
+             WHERE state IN {IN_QUEUE} GROUP BY queue_id",
+            partly_delivered!()
         ))?;
         let waiting = statement
             .query_map([], |row| {

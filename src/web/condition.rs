@@ -34,6 +34,10 @@ pub fn badge(server: &Server, page: &Page, document: &Document) -> Result<Option
     Ok(match &document.hold {
         Some(hold) => Some(held(server, page, hold)?.title),
         None if document.partly_delivered => Some(page.language.text("document-partial-title")),
+        // The list tells by itself that the last routing was undone.
+        None if document.undone && document.last_outcome != Some(RoutingState::Undone) => {
+            Some(page.language.text("document-undone-title"))
+        }
         None => None,
     })
 }
@@ -51,6 +55,8 @@ pub fn conditions(
     }
     if document.partly_delivered {
         conditions.push(partial(server, page, document, copies)?);
+    } else if document.undone {
+        conditions.push(undone(server, page, document, copies)?);
     }
     Ok(conditions)
 }
@@ -137,6 +143,54 @@ fn earlier_routing(
     }))
 }
 
+/// The document is back after an undo, and some copies still count as delivered.
+fn undone(
+    server: &Server,
+    page: &Page,
+    document: &Document,
+    copies: &[Delivered],
+) -> Result<Condition, Error> {
+    let language = page.language;
+    let last = server.store.last_undone_routing(&document.id)?;
+    let (entry, time) = last.map_or_else(Default::default, |last| {
+        (last.entry_label, words::time(language, &last.started_at))
+    });
+    let args = [("entry", entry), ("time", time)];
+    Ok(Condition {
+        title: language.text("document-undone-title"),
+        text: language.text_with("document-undone", args),
+        link: Some(Link {
+            address: "/incidents".to_owned(),
+            text: language.text("document-undone-incidents-link"),
+        }),
+        copies: copy_lines(page, document, copies),
+    })
+}
+
+/// One line per copy that counts as delivered.
+fn copy_lines(page: &Page, document: &Document, copies: &[Delivered]) -> Vec<CopyLine> {
+    let delivered = copies
+        .iter()
+        .filter(|copy| copy.state != CopyState::Removed);
+    delivered
+        .map(|copy| {
+            let is_there = matches!(copy.state, CopyState::Present | CopyState::Left);
+            CopyLine {
+                text: delivered_copy(page, copy),
+                removal: (is_there && !copy.already_present).then(|| {
+                    Removable::new(
+                        page,
+                        &document.id,
+                        &copy.id,
+                        &copy.final_name,
+                        &copy.destination_id,
+                    )
+                }),
+            }
+        })
+        .collect()
+}
+
 fn partial(
     server: &Server,
     page: &Page,
@@ -180,20 +234,7 @@ fn partial(
         title: language.text("document-partial-title"),
         text: language.text_with("document-partial", args),
         link: None,
-        copies: delivered()
-            .map(|copy| CopyLine {
-                text: delivered_copy(page, copy),
-                removal: (copy.state == CopyState::Present && !copy.already_present).then(|| {
-                    Removable::new(
-                        page,
-                        &document.id,
-                        &copy.id,
-                        &copy.final_name,
-                        &copy.destination_id,
-                    )
-                }),
-            })
-            .collect(),
+        copies: copy_lines(page, document, copies),
     })
 }
 
@@ -203,6 +244,7 @@ pub fn delivered_copy(page: &Page, copy: &Delivered) -> String {
         CopyState::Gone => "routing-failed-copy-left-missing",
         CopyState::Changed => "routing-failed-copy-left-changed",
         _ if copy.already_present => "routing-copy-already-there",
+        CopyState::Left => "routing-copy-left",
         _ => "routing-copy-delivered",
     };
     let args = [
@@ -279,13 +321,15 @@ pub fn confirmation(
 }
 
 /// How many copies a partly delivered document still needs from an entry whose route
-/// covers every copy it already has.
+/// counts on a copy that it already has, and asks for no decision about the others.
 pub fn missing_copies(copies: &[Delivered], entry: &Entry) -> Option<usize> {
     let is_delivered = |id: &str| {
         copies
             .iter()
             .any(|copy| copy.state != CopyState::Removed && copy.destination_id == id)
     };
-    let covers_all = left_out(copies, entry).next().is_none();
-    covers_all.then(|| destinations(entry).filter(|id| !is_delivered(id)).count())
+    let counts_on_one = destinations(entry).any(is_delivered);
+    let asks_nothing = left_out(copies, entry).next().is_none();
+    (counts_on_one && asks_nothing)
+        .then(|| destinations(entry).filter(|id| !is_delivered(id)).count())
 }

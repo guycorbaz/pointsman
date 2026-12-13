@@ -1,0 +1,50 @@
+{% extends "layout.html" %}
+{% block title %}{{ page.language.text("incidents-title") }} · {% endblock %}
+{% block main_class %} class="configurator"{% endblock %}
+{% block main %}
+    <h1>{{ page.language.text("incidents-title") }}</h1>
+    {% if let Some(notice) = notice %}
+    <p class="box box-neutral" role="status"><span aria-hidden="true">ℹ</span> {{ notice }}</p>
+    {% endif %}
+    {% if rows.is_empty() %}
+    <p>{{ page.language.text("incidents-empty") }}</p>
+    {% else %}
+    <p>{{ page.language.text("incidents-help") }}</p>
+    <div class="table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{{ page.language.text("incidents-opened") }}</th>
+            <th scope="col">{{ page.language.text("incidents-kind") }}</th>
+            <th scope="col">{{ page.language.text("incidents-document") }}</th>
+            <th scope="col">{{ page.language.text("incidents-destination") }}</th>
+            <th scope="col">{{ page.language.text("incidents-action") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            <td>{{ row.opened }}</td>
+            <td>{{ row.kind }}</td>
+            <td>{% if let Some(address) = row.address %}<a href="{{ address }}" title="{{ row.name }}">{{ row.short_name }}</a>{% else %}<span title="{{ row.name }}">{{ row.short_name }}</span>{% endif %}</td>
+            <td>{% if let Some(destination) = row.destination %}{{ destination }}{% else %}–{% endif %}{% if let Some(copy) = row.copy %}<p class="muted">{{ copy }}</p>{% endif %}</td>
+            <td>
+              {% if row.can_settle %}
+              <details class="confirm" data-confirm>
+                <summary class="button">{{ page.language.text("incident-settle") }}</summary>
+                <form method="post" action="/incidents/{{ row.id }}/settle">
+                  <p>{{ page.language.text("incident-settle-prompt") }}</p>
+                  <p><button class="button" name="answer" value="removed_there">{{ page.language.text("incident-removed-there") }}</button> {{ page.language.text("incident-removed-there-help") }}</p>
+                  <p><button class="button" name="answer" value="kept_there">{{ page.language.text("incident-kept-there") }}</button> {{ page.language.text("incident-kept-there-help") }}</p>
+                </form>
+              </details>
+              {% endif %}
+              {% if let Some(address) = row.start_again %}<a href="{{ address }}">{{ page.language.text("undo-again") }}</a>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+{% endblock %}

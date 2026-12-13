@@ -4,6 +4,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use serde_json::Value;
 
 use super::routings::{CopyState, RoutingState, StepState};
+use super::undos::{CAN_UNDO, LastUndo, UndoState, last_undo};
 use super::{Error, Store};
 
 /// A routing, as a list shows it.
@@ -28,6 +29,10 @@ pub struct Routing {
     pub left_copies: bool,
     /// Whether a destination already had its copy from an earlier routing.
     pub only_missing: bool,
+    /// Whether it is the latest completed routing of a document that is still routed.
+    pub can_undo: bool,
+    /// How its last undo ended, or that it runs.
+    pub undo: Option<UndoState>,
 }
 
 /// A routing with all that is known about it.
@@ -37,6 +42,7 @@ pub struct Detail {
     pub lines: Vec<Line>,
     /// The earlier copies that the person left or had removed with this choice.
     pub decided: Vec<Decided>,
+    pub undo: Option<LastUndo>,
     /// The data of the journal event that ended it, or null.
     pub end: Value,
 }
@@ -70,6 +76,11 @@ pub struct Decided {
     pub is_removed: bool,
 }
 
+/// What `Routing::read` reads, in its order.
+fn columns() -> String {
+    format!("{COLUMNS}, {CAN_UNDO}")
+}
+
 const COLUMNS: &str = "routings.id, routings.document_id,
     (SELECT original_name FROM documents WHERE documents.id = routings.document_id),
     queue_id, entry_label, state, reason, reason_destination_id, actor_id, started_at, ended_at,
@@ -79,7 +90,9 @@ const COLUMNS: &str = "routings.id, routings.document_id,
     EXISTS (SELECT 1 FROM copies WHERE copies.routing_id = routings.id
         AND copies.state <> 'removed'),
     EXISTS (SELECT 1 FROM steps WHERE steps.routing_id = routings.id
-        AND steps.state = 'skipped')";
+        AND steps.state = 'skipped'),
+    (SELECT undos.state FROM undos WHERE undos.routing_id = routings.id
+     ORDER BY undos.id DESC LIMIT 1)";
 
 impl Routing {
     fn read(row: &Row) -> rusqlite::Result<Self> {
@@ -98,6 +111,8 @@ impl Routing {
             confirmed_by: row.get(11)?,
             left_copies: row.get(12)?,
             only_missing: row.get(13)?,
+            undo: row.get(14)?,
+            can_undo: row.get(15)?,
         })
     }
 }
@@ -108,7 +123,7 @@ impl Store {
         let connection = &database.connection;
         let routing = connection
             .query_row(
-                &format!("SELECT {COLUMNS} FROM routings WHERE id = ?1"),
+                &format!("SELECT {} FROM routings WHERE id = ?1", columns()),
                 [id],
                 Routing::read,
             )
@@ -187,6 +202,7 @@ impl Store {
             )?
             .collect::<Result<_, _>>()?;
         Ok(Some(Detail {
+            undo: last_undo(connection, id)?,
             routing,
             lines,
             decided,
@@ -198,13 +214,27 @@ impl Store {
 
     /// The last routing of a document.
     pub fn last_routing(&self, document_id: &str) -> Result<Option<Routing>, Error> {
+        self.last_routing_where(document_id, "TRUE")
+    }
+
+    /// The last routing of a document that was undone.
+    pub fn last_undone_routing(&self, document_id: &str) -> Result<Option<Routing>, Error> {
+        self.last_routing_where(document_id, "state = 'undone'")
+    }
+
+    fn last_routing_where(
+        &self,
+        document_id: &str,
+        condition: &str,
+    ) -> Result<Option<Routing>, Error> {
         let database = self.database();
         let routing = database
             .connection
             .query_row(
                 &format!(
-                    "SELECT {COLUMNS} FROM routings WHERE document_id = ?1
-                     ORDER BY started_at DESC, id DESC LIMIT 1"
+                    "SELECT {} FROM routings WHERE document_id = ?1 AND {condition}
+                     ORDER BY started_at DESC, id DESC LIMIT 1",
+                    columns()
                 ),
                 [document_id],
                 Routing::read,
@@ -218,10 +248,11 @@ impl Store {
     pub fn routings(&self, before: Option<&str>, limit: usize) -> Result<Vec<Routing>, Error> {
         let database = self.database();
         let mut statement = database.connection.prepare_cached(&format!(
-            "SELECT {COLUMNS} FROM routings
+            "SELECT {} FROM routings
              WHERE ?1 IS NULL OR (started_at, id) <
                  (SELECT before.started_at, before.id FROM routings AS before WHERE before.id = ?1)
-             ORDER BY started_at DESC, id DESC LIMIT ?2"
+             ORDER BY started_at DESC, id DESC LIMIT ?2",
+            columns()
         ))?;
         let routings = statement
             .query_map(params![before, limit as i64], Routing::read)?

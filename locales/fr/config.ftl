@@ -130,4 +130,4 @@ config-revision-stale = La configuration a changé depuis l'ouverture de ce form
 config-path-missing-now = Ce dossier n'existe pas actuellement. Les envois vers lui seront refusés tant qu'il n'existe pas.
 config-staging-other-mount = Le dossier de préparation n'est pas sur le même montage que la destination ; les envois vers elle seront refusés. Montez un seul dossier parent qui contient les deux.
 config-staging-inside-destination = Le dossier de préparation se trouve dans la destination. Une application qui surveille aussi les sous-dossiers pourrait prendre des copies inachevées. Un dossier à côté de la destination est plus sûr.
-config-allow-delete-not-takes = Les fichiers d'ici peuvent servir de pièces à quelqu'un. Pointsman supprimera ses copies inchangées après un envoi échoué sans demander à personne.
+config-allow-delete-not-takes = Les fichiers d'ici peuvent servir de pièces à quelqu'un. Pointsman supprimera ses copies inchangées après un envoi échoué, ou quand un envoi est annulé, sans demander à personne.

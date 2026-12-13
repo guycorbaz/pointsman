@@ -1,2 +1,7 @@
-% Replaced from Cargo.toml once the Cargo project exists (E01).
-\newcommand{\pmversion}{unreleased}
+% The version of the crate, read from Cargo.toml.
+\directlua{
+  for line in io.lines("../../Cargo.toml") do
+    local version = line:match('^version = "(.-)"')
+    if version then token.set_macro("pmversion", version, "global") break end
+  end
+}

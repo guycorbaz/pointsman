@@ -1,0 +1,67 @@
+# Stories of E03: Safe routing, in build order.
+# next_id = 5
+
+[[entry]]
+id = 1
+type = "story"
+title = "A wrong routing is undone from the history"
+description = "From the history a person undoes a routing: the document returns to its queue, Pointsman removes the copies it may remove, and each copy that stays downstream waits on an incident page until a person marks it settled."
+verify = "On the NAS, undo a routing whose copy Paperless has taken: the document is back in its queue and the incident page asks to correct Paperless; settle it as removed there, the counter goes down and the document can be routed to Paperless again. Undo a routing to an ordinary folder and choose to remove the copy: the file is gone. Make a destination unreachable: the undo is refused and nothing changes."
+covers = ["E03-REQ-01", "E03-REQ-02", "E03-REQ-03", "E03-REQ-04", "E03-REQ-05", "E03-REQ-06", "E03-REQ-07", "E03-REQ-08", "E03-REQ-09", "E03-REQ-10", "E03-REQ-11", "E03-REQ-12", "E03-REQ-13", "E03-REQ-14", "E03-REQ-15", "E03-REQ-16", "E03-REQ-17", "E03-REQ-18", "E03-REQ-19", "E03-REQ-20", "E03-REQ-21", "E03-REQ-60", "E03-REQ-61", "E03-REQ-62", "E03-REQ-70", "E03-REQ-71", "E03-REQ-72", "E03-REQ-73"]
+okrs = ["OKR-3"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-8", "INV-9"]
+after = ["2.1", "2.3", "2.6"]
+hitl = true
+risk = "high"
+context = ["_bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md"]
+references = ["design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#routing-result-and-refusal", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#removing-a-copy-left-downstream", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#reserved-for-later-epics", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md", "architecture — _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A document dropped by mistake is discarded and can come back"
+description = "Any person discards a waiting or held document after a confirmation, nothing is copied, and the document can return to its queue from the history as long as its original is kept."
+verify = "Discard a waiting document: the confirmation names it, it leaves the queue and the history shows who discarded it and when; return it to its queue and route it. Discard a held duplicate: it leaves the queue without being routed. Drop the discarded file again under another name: it is held and says the earlier one was discarded."
+covers = ["E03-REQ-22", "E03-REQ-23", "E03-REQ-24", "E03-REQ-25", "E03-REQ-26", "E03-REQ-27", "E03-REQ-28", "E03-REQ-29", "E03-REQ-63", "E03-REQ-64", "E03-REQ-65", "E03-REQ-66"]
+okrs = ["OKR-3"]
+invariants = ["INV-3", "INV-8"]
+after = [1]
+hitl = false
+risk = "medium"
+context = ["_bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md"]
+references = ["design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#held-duplicate-minimal-guard-in-e02", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#reserved-for-later-epics", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md", "architecture — _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "What went wrong waits on one page"
+description = "Routes that did not complete, a routing that does not end, a failed snapshot and copies not taken within the delay of their destination join the incident page, and leave it by themselves once the cause is gone."
+verify = "Refuse a routing by making a destination unreachable: an incident opens, and closes when the document is routed. Set a short delay on a destination that takes files and leave a copy there: an incident opens and nothing is deleted; remove the file by hand: the incident closes. Make a snapshot fail: an incident opens, and closes at the next successful one."
+covers = ["E03-REQ-30", "E03-REQ-31", "E03-REQ-32", "E03-REQ-33", "E03-REQ-34", "E03-REQ-35", "E03-REQ-36", "E03-REQ-37", "E03-REQ-38", "E03-REQ-39", "E03-REQ-40", "E03-REQ-69"]
+okrs = ["OKR-2"]
+invariants = ["INV-8", "INV-9"]
+after = [1, 2]
+hitl = false
+risk = "medium"
+context = ["_bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md"]
+references = ["design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#destination-form", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#reserved-for-later-epics", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md", "architecture — _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Originals, fingerprints and journal are kept as long as decided"
+description = "Each night Pointsman deletes the originals, fingerprints and journal events whose period is over, with the three periods set in the configurator, and keeps everything a waiting document or an open incident still needs."
+verify = "With shortened periods in a test, the original of a routed document is deleted on time, the history shows it as expired without an undo, and the same file dropped again is still held; a waiting document keeps its original. In the configurator, a journal period shorter than the retention of originals is refused at its field."
+covers = ["E03-REQ-41", "E03-REQ-42", "E03-REQ-43", "E03-REQ-44", "E03-REQ-45", "E03-REQ-46", "E03-REQ-47", "E03-REQ-48", "E03-REQ-49", "E03-REQ-50", "E03-REQ-51", "E03-REQ-52", "E03-REQ-53", "E03-REQ-54", "E03-REQ-55", "E03-REQ-56", "E03-REQ-57", "E03-REQ-58", "E03-REQ-59", "E03-REQ-67", "E03-REQ-68", "E03-REQ-74"]
+okrs = ["OKR-2"]
+invariants = ["INV-3", "INV-10"]
+after = [2, 3]
+hitl = false
+risk = "high"
+context = ["_bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/arch-epic-first-switch.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md"]
+references = ["design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#settings", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md", "architecture — _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml"]
+refine = true
+notes = ["S1 leaves to this story: the purge of originals must skip a document whose undo is running or incomplete (E03-REQ-60, table undos)."]

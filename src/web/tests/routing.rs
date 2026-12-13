@@ -54,12 +54,12 @@ impl App {
         self
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub fn path(&self, name: &str) -> PathBuf {
         self.shares.path().join(name)
     }
 
     /// Lets the routings run from now on.
-    fn start(&self) {
+    pub fn start(&self) {
         let (executor, bell) = self.executor.borrow_mut().take().unwrap();
         Task::start_with(executor, bell).unwrap();
     }
@@ -68,7 +68,7 @@ impl App {
         add_file(&self.store, name, name.as_bytes())
     }
 
-    async fn form(&self, uri: &str, fields: &[(&str, &str)]) -> Answer {
+    pub async fn form(&self, uri: &str, fields: &[(&str, &str)]) -> Answer {
         let fields = fields.iter().map(|(name, value)| format!("{name}={value}"));
         let body = fields.collect::<Vec<_>>().join("&");
         let request = Request::post(uri)
@@ -79,19 +79,19 @@ impl App {
     }
 
     /// Sends a form and returns the address it leads to.
-    async fn leads(&self, uri: &str, fields: &[(&str, &str)]) -> String {
+    pub async fn leads(&self, uri: &str, fields: &[(&str, &str)]) -> String {
         let answer = self.form(uri, fields).await;
         assert_eq!(answer.status, StatusCode::SEE_OTHER, "{}", answer.body);
         answer.headers[LOCATION].to_str().unwrap().to_owned()
     }
 
     /// Chooses an entry and returns the page that tells the outcome.
-    async fn choose(&self, id: &str, fields: &[(&str, &str)]) -> String {
+    pub async fn choose(&self, id: &str, fields: &[(&str, &str)]) -> String {
         let address = self.leads(&format!("/documents/{id}/route"), fields).await;
         self.get(&address).await.body
     }
 
-    fn last(&self, id: &str) -> crate::store::Routing {
+    pub fn last(&self, id: &str) -> crate::store::Routing {
         self.store.last_routing(id).unwrap().unwrap()
     }
 
@@ -359,10 +359,7 @@ async fn a_held_document_routes_after_one_confirmation() {
 
     let page = app.get("/history").await.body;
     assert!(position(&page, "Third") < position(&page, "Both"));
-    contains_all(
-        &page,
-        &["confirmed by local", "✓</span> done", "Recent routings"],
-    );
+    contains_all(&page, &["confirmed by local", "✓</span> done", "History"]);
     assert_eq!(page.matches("<tr>").count(), 3);
     let held_routing = app.last(&held).id;
     let older = app

@@ -4,6 +4,7 @@
 # Prose and rationale: arch-epic-first-switch.md (AD-21..AD-33, AD-40..AD-42) and the spine (AD-34..AD-39).
 # Status: final 0.4.0 (2026-12-12, decisions on E02-OQ-21..29 and the NAS trial J2 results applied: rename-only publish). Owner: E02; later epics
 # 2026-12-13: the administrator decided that Pointsman never delivers twice by itself; code `uncertain` and kind `routing.settled` added with S3.
+# 2026-12-13: E03 (undo story) adds the kinds routing.undone, routing.undo_incomplete, incident.opened and incident.resolved, the undo and incident routes, and names the undo in allow_delete.not_takes.
 # extend it in the change that adds a key, a kind or a route (spine AD-6). Ids, codes and kinds
 # listed here are stable once released. Every example value is a placeholder (INV-12).
 
@@ -164,7 +165,7 @@ validation:
     path.missing_now:           "This folder does not exist now. Routes to it will be refused until it exists."
     staging.other_mount:        "The staging folder is not under the same mount as the destination; routings to it will be refused. Mount one parent folder that holds both."   # NAS trial J2: EXDEV between bind mounts
     staging.inside_destination: "The staging folder lies inside the destination. An application that also watches subfolders may pick up unfinished copies. A folder next to the destination is safer."
-    allow_delete.not_takes:     "Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing without asking anyone."   # E02-REQ-124
+    allow_delete.not_takes:     "Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing, or when a routing is undone, without asking anyone."   # E02-REQ-124
   floors_reserved_for_e03:
     status: "decided 2026-12-12 (RM-M2, E02-OQ-29); built by E03 with the keys"
     note: "spine AD-5, AD-13 (RM-M2): every retention ≥ 7 days; journal retention ≥ store.retention_days; codes retention.floor and retention.journal_shorter arrive with the keys."
@@ -248,12 +249,29 @@ journal:
       when: a step that an ended routing left uncertain is settled, before the next routing of the document plans
       refs: [document_id, routing_id]
       data: { destination_id: str, final_name: str, state: "not_published|present|gone|changed|removed" }
+    routing.undone:
+      when: an undo ends (E03); the same transaction queues the document
+      refs: [document_id, routing_id]
+      data: { undo_id: str, queue_id: "str, where the document returned", copies: "[{ copy_id, destination_id, final_name, outcome: removed|left|gone|changed|already_present }]" }
+      state_change: "routed → queued"
+    routing.undo_incomplete:
+      when: an undo began and did not end (E03); the document stays routed
+      refs: [document_id, routing_id]
+      data: { undo_id: str, code: "restarted|removal_failed|internal_error", destination_id: "str (removal_failed), or null" }
+    incident.opened:
+      when: something needs a person (E03)
+      refs: [document_id, routing_id]
+      data: { incident_id: str, kind: "correction_needed|undo_incomplete", copy_id: "str or null", destination_id: "str or null" }
+    incident.resolved:
+      when: a person settles an incident about a copy, or Pointsman closes one that it can check (E03)
+      refs: [document_id, routing_id]
+      data: { incident_id: str, kind: str, copy_id: "str or null", destination_id: "str or null", answer: "removed_there|kept_there, or null when Pointsman closed it" }
     copy.removed:
-      when: a person confirms the removal of a copy, or a failed publish removes one where allow_delete is true
+      when: a person confirms the removal of a copy, or a failed publish or an undo removes one where allow_delete is true
       refs: [document_id, routing_id]
       data: { copy_id: str, destination_id: str, final_name: str, confirmed_by_person: bool }
     copy.left:
-      when: a person routes with another entry and leaves a delivered copy downstream (spine AD-35)
+      when: a person routes with another entry, or undoes a routing, and a delivered copy stays downstream (spine AD-35)
       refs: [document_id, routing_id]
       data: { copy_id: str, destination_id: str, final_name: str }
     copy.gone:
@@ -278,7 +296,7 @@ journal:
       data: { snapshot_at: str, held: int }
   reserved_names:
     note: "Names only; the owning epic settles data and may rename before first use."
-    E03: [routing.undone, document.expired, document.trashed, incident.opened, incident.resolved, fingerprint.purged]
+    E03: [document.expired, document.trashed, fingerprint.purged]
     E04: [document.moved]
     E06: [user.created, user.role_changed, user.password_reset, session.opened, session.refused, original.opened]
     E10: [alert.sent]
@@ -346,8 +364,12 @@ web:
     - { method: POST, path: "/documents/{document_id}/skip", story: S2, does: "release the claim; respond with the next unclaimed document of the queue, wrapping (E02-REQ-70)" }
     - { method: POST, path: "/documents/{document_id}/route",story: S3, form: { entry: "entry id", confirm_hold: "true when the person confirmed a held document (AD-40)", "copy.<copy_id>": "remove|leave, one per delivered copy the route leaves out, leave preselected, one confirmation (spine AD-35, E02-REQ-126); a gone or changed copy sends leave", confirmed: "yes when the form is the confirmation", last_routing: "id of the document's last routing when the page was made, or empty: a late second tap shows how the first ended and starts nothing" }, does: "submit a routing; await the outcome up to 30 s; always 303, to the page that tells: done → next document or empty queue with ?routing=<id>, banner kept until the next action (E02-REQ-135); refused/failed → same document with ?routing=<id>, entries enabled (E02-REQ-72); still running → same page with a pending banner polling /routings/{id}; confirmation missing → ?entry=<entry_id>, the panel with the question; a repeat on a document no longer queued → routing-already-routed" }
     - { method: POST, path: "/documents/{document_id}/copies/{copy_id}/remove", story: S3, form: { confirm: "yes" }, does: "person-confirmed removal of a present copy (spine AD-34, AD-35): deletes it only if it still matches and is not already_present; journals copy.removed or copy.gone / copy.changed; 303 to the document with ?copy=<copy_id>, which says what became of it" }
-    - { method: GET,  path: "/routings/{routing_id}",       story: S3, does: "page of one routing with its destinations (Recent routings, earlier routing of a duplicate); for htmx (pending poll): the pending banner while it runs, then HX-Redirect to the page that tells the outcome" }
+    - { method: GET,  path: "/routings/{routing_id}",       story: S3, does: "page of one routing with its destinations (History, earlier routing of a duplicate); for htmx (pending poll): the pending banner while it runs, then HX-Redirect to the page that tells the outcome" }
     - { method: GET,  path: /history,                       story: S3, does: "read-only list of routings, newest first, ?before=<routing_id> paging, 50 per page (E02-REQ-68, kept by E02-OQ-8)" }
+    - { method: GET,  path: "/routings/{routing_id}/undo",  story: "E03 undo", does: "look at each copy without writing, then show the confirmation, or why the undo is refused; 303 to the routing when it may not be undone" }
+    - { method: POST, path: "/routings/{routing_id}/undo",  story: "E03 undo", form: { confirm: "yes", "copy.<copy_id>": "leave|remove, one per copy that needs a choice", announced: "copy id, one per copy that the page said will be removed" }, does: "person-only undo; 303 to the routing, which tells the outcome; the confirmation again, with nothing changed, when it is refused or a choice is missing" }
+    - { method: GET,  path: /incidents,                     story: "E03 undo", does: "open incidents of the queues that the person may see" }
+    - { method: POST, path: "/incidents/{incident_id}/settle", story: "E03 undo", form: { answer: "removed_there|kept_there" }, does: "person-only answer to an incident about a copy; 303 to /incidents with a notice" }
     - { method: GET,  path: /config,                        story: S4, does: "configurator page: active revision line, errors of an invalid active revision, export and import (S4); sections and first-run checklist added by S1" }
     - { method: GET,  path: "/config/{kind}/new",           story: S1, kinds: [destination, queue, input, entry], does: "the /config page with an empty object form open; with ?existing, the form of the object whose id is new" }
     - { method: GET,  path: "/config/{kind}/{id}",          story: S1, does: "the /config page with the form of the object open, filled from the active revision; 404 for an unknown id" }

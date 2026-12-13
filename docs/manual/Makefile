@@ -5,9 +5,9 @@ MAIN := pointsman-manual
 pdf:
 	latexmk $(MAIN).tex
 
-# Fails while any section is still a placeholder; run before a release.
+# Measures the rules of writing-guide.md; needs Python 3 only. CI runs it.
 check:
-	@! grep -rn 'begin{placeholder}' chapters/ || { echo "Placeholders remain."; exit 1; }
+	@python3 -I check.py
 
 clean:
 	latexmk -C $(MAIN).tex

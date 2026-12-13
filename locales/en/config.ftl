@@ -120,4 +120,4 @@ config-revision-stale = The configuration changed since this form was opened (re
 config-path-missing-now = This folder does not exist now. Routes to it will be refused until it exists.
 config-staging-other-mount = The staging folder is not under the same mount as the destination; routings to it will be refused. Mount one parent folder that holds both.
 config-staging-inside-destination = The staging folder lies inside the destination. An application that also watches subfolders may pick up unfinished copies. A folder next to the destination is safer.
-config-allow-delete-not-takes = Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing without asking anyone.
+config-allow-delete-not-takes = Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing, or when a routing is undone, without asking anyone.

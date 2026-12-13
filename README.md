@@ -28,12 +28,22 @@ queues, and shows each document with a preview. A document whose content was tak
 held, with a link to the earlier one. Choosing an entry copies the document to every
 destination of its route: each copy is verified before it gets its name, no file is ever
 overwritten, and a routing that fails can be finished later without a second delivery.
+A wrong routing can be undone from the history; a copy that stays with a receiving
+application is followed as an incident until somebody settles it.
 [docs/destination-contract.md](docs/destination-contract.md) says what the receiving
 applications can rely on, and what to check first. The original stays in Pointsman's data
 folder.
 
 Each night Pointsman writes a consistent snapshot of its data, for your own backup to copy:
 [docs/backup-and-restore.md](docs/backup-and-restore.md) says how, and how to restore it.
+
+## Documentation
+
+- The [user manual](docs/manual/README.md), in LaTeX: daily use, installation, configuration,
+  administration and troubleshooting. Its PDF is attached to each release from 0.6.0 on.
+- Reference: [configuration](docs/configuration.md),
+  [destination contract](docs/destination-contract.md),
+  [backup and restore](docs/backup-and-restore.md), [journal](docs/journal.md).
 
 ## License
 

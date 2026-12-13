@@ -1,6 +1,55 @@
 \chapter{Troubleshooting}
 \label{chap:troubleshooting}
 
-\begin{placeholder}[ (E07)]
-A missing destination, a route reported incomplete after a restart, a file that is not taken, restoring from backup.
-\end{placeholder}
+The page names the reason of each problem. The log of the container tells a little more:
+\begin{lstlisting}
+docker compose logs pointsman
+\end{lstlisting}
+
+\section{A file does not appear in its queue}
+
+The page of the queues counts the files that Pointsman left in an input, by reason.
+
+\begin{refusals}
+  The file waits & it changed less than one minute ago & wait, or check that the scan has ended \\
+  It is possibly incomplete & the end of the PDF or JPEG file is missing & send the file again, or turn the check off for this input \\
+  It is empty, hidden or a link & Pointsman does not take such files & replace it with a normal file \\
+  It is in a subfolder & only the folder itself is watched & move it up \\
+  The input is unavailable & the folder is missing or may not be read & mount the folder, or correct its rights \\
+  The free space is too low & Pointsman keeps space for its own data & free space, or lower the limit in the settings \\
+\end{refusals}
+
+\section{A document was not routed}
+
+Nothing is lost: the document stays in its queue. Correct the cause, then choose the entry again.
+
+\begin{refusals}
+  The marker file is missing & the network folder is not mounted & mount it, or create the marker file again \\
+  The folder is missing & it was moved, renamed or not mounted & restore it, or correct the destination \\
+  Pointsman cannot write & the account has no right to write there & give the right to the account of the container \\
+  The staging folder cannot be used & it is missing, or under another mount & create it, and mount one folder that holds both \\
+  The copy took too long & the network or the disk is slow & raise the time limit of the destination \\
+  The name is already taken & this destination refuses a changed name & move the other file, or allow a number \\
+  An earlier copy is not checked yet & its folder was not available & make the folder available again \\
+  The document is open elsewhere & another screen shows it & close it there, or wait five minutes \\
+\end{refusals}
+
+\section{An undo does not work}
+
+\begin{refusals}
+  \ui{Undo} is missing & the routing did not end well, was undone, or a later one exists & undo the latest routing of the document \\
+  A destination is not ready & Pointsman must reach every copy first & make its folder available, then click \ui{Try again} \\
+  The page asks again & a copy or a setting changed meanwhile & read the new choices and confirm \\
+  The undo is not finished & Pointsman stopped, or could not remove a copy & click \ui{Start the undo again} \\
+  There is no queue to return to & the queues of the routing and of the input were removed & add the queue again, with the same id \\
+\end{refusals}
+
+\section{Pointsman itself}
+
+\begin{refusals}
+  The page does not open & the container is stopped, or a folder is missing at its start & read the log, then start it again \\
+  The database is newer than Pointsman & an older version was started & write the newer version in \filepath{.env} \\
+  A change is refused as cross-site & the proxy changes the \cmd{Host} header & pass the original header on, with its port \\
+  The snapshot failed & no space, missing rights or a missing original & follow \filepath{docs/backup-and-restore.md} \\
+  The configuration has errors & a rule changed with an update & import a corrected file \\
+\end{refusals}

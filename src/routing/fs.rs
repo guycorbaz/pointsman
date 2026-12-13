@@ -122,6 +122,11 @@ impl Place {
         }
     }
 
+    /// The folder of the temporary files, when it is not the destination itself.
+    pub fn own_staging(&self) -> Option<&Path> {
+        self.staging.as_deref()
+    }
+
     /// The folder of the temporary files.
     pub fn staging_folder(&self) -> &Path {
         self.staging.as_ref().unwrap_or(&self.folder)
