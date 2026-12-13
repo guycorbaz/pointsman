@@ -20,6 +20,8 @@ changes.
 | `person:local` | Whoever uses the web page, as long as Pointsman has no login |
 | `system:cli` | The command `pointsman config import -` |
 | `system:intake` | The task that takes files from the inputs |
+| `system:jobs` | The task that writes the nightly snapshot |
+| `system:startup` | What Pointsman does at its start, before anything else |
 
 ## Kinds
 
@@ -51,12 +53,14 @@ was active.
 ### `document.held`
 
 A document waits for a person before it can be routed. For a duplicate, it follows
-`document.taken` in the same transaction. Refers to `document_id`.
+`document.taken` in the same transaction. After a restore, there is one for each document
+that was waiting to be routed, in the same transaction as `system.restored`. Refers to
+`document_id`.
 
 | Key | Content |
 | --- | --- |
-| `reason` | `duplicate` |
-| `duplicate_of` | The latest document taken before with the same content |
+| `reason` | `duplicate`, or `restored` |
+| `duplicate_of` | With `duplicate`: the latest document taken before with the same content |
 
 ### `document.source_kept`
 
@@ -100,3 +104,28 @@ No input takes files any more. Written once, until the same cause ends.
 ### `intake.resumed`
 
 The cause of a pause is gone. Its only key is `reason`, as above.
+
+### `snapshot.written`
+
+A snapshot is complete and in its place, see [Backup and restore](backup-and-restore.md).
+
+| Key | Content |
+| --- | --- |
+| `documents` | Number of document files in it |
+| `seconds` | How long it took |
+
+### `snapshot.failed`
+
+No snapshot was written; the last complete one is still there. Its only key is `reason`:
+`low_space` (also when it was skipped because of `min_free_mb`), `io_error`,
+`document_missing` (the stored file of a document is missing, or has another size) or
+`other`.
+
+### `system.restored`
+
+Pointsman started on the data of a snapshot.
+
+| Key | Content |
+| --- | --- |
+| `snapshot_at` | Time of the snapshot, written like `at` |
+| `held` | Number of documents it now holds for that reason |

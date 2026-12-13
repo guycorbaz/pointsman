@@ -2,6 +2,7 @@ use axum::body::Body;
 use axum::http::HeaderMap;
 use axum::http::header::{ACCEPT_LANGUAGE, CONTENT_DISPOSITION, HOST, LOCATION, ORIGIN, VARY};
 use http_body_util::BodyExt;
+use jiff::SignedDuration;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -11,7 +12,7 @@ use crate::config::IMPORT_LIMIT;
 use crate::intake::tests::Fake;
 use crate::intake::{InputStatus, Reason, SourceKept, Unavailable};
 use crate::store::tests::{MINIMAL, add_document, add_duplicate, configuration, leave_queue, raw};
-use crate::store::{Activation, Source};
+use crate::store::{Activation, SnapshotFailure, SnapshotOutcome, Source};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -289,7 +290,7 @@ async fn health_reports_ok_and_the_version() {
         assert_eq!(health.headers[CONTENT_TYPE], "application/json");
         assert_eq!(
             health.body,
-            format!(r#"{{"status":"ok","version":"{VERSION}"}}"#)
+            format!(r#"{{"status":"ok","version":"{VERSION}","snapshot_last_ok_at":null}}"#)
         );
     }
 }
@@ -1270,4 +1271,140 @@ async fn an_earlier_document_in_a_queue_out_of_sight_is_not_revealed() {
             assert!(!body.contains(text), "{text}: {body}");
         }
     }
+}
+
+/// What the job does at the end of a snapshot.
+fn record(app: &App, outcome: SnapshotOutcome, hours_ago: i64) {
+    let at = Timestamp::now() - SignedDuration::from_hours(hours_ago);
+    app.store.record_snapshot(outcome, at).unwrap();
+}
+
+const WRITTEN: SnapshotOutcome = SnapshotOutcome::Written {
+    documents: 1,
+    seconds: 0,
+};
+
+#[tokio::test]
+async fn a_failed_snapshot_shows_on_every_page_until_the_next_success() {
+    let mut app = App::with_queue();
+    let document = format!("/documents/{}", app.add("a.pdf", b"x"));
+    assert_eq!(app.get("/").await.status, StatusCode::SEE_OTHER);
+    let pages = ["/", "/queues/inbox", &document, "/config", "/queues/none"];
+
+    let failed = SnapshotOutcome::Failed(SnapshotFailure::LowSpace);
+    record(&app, failed, 1);
+    for uri in pages {
+        let notice = "The snapshot failed (not enough space). There is no good snapshot yet.";
+        contains_all(&app.get(uri).await.body, &[notice]);
+    }
+    record(&app, WRITTEN, 1);
+    for uri in pages {
+        assert!(!app.get(uri).await.body.contains("snapshot"), "{uri}");
+    }
+    for failure in SnapshotFailure::ALL {
+        record(&app, SnapshotOutcome::Failed(failure), 0);
+        // `send` refuses a page with a missing text.
+        app.get("/config").await;
+        app.get_in("/config", "fr").await;
+    }
+    record(&app, failed, 0);
+    app.store = Arc::new(Store::open(app.folder.path()).unwrap());
+    for uri in pages {
+        contains_all(
+            &app.get(uri).await.body.replace("&#39;", "'"),
+            &["Last night's snapshot failed (not enough space). The last good snapshot is from "],
+        );
+        contains_all(
+            &app.get_in(uri, "fr").await.body.replace("&#39;", "'"),
+            &["L'instantané de cette nuit a échoué (espace insuffisant). Le dernier"],
+        );
+    }
+
+    app.activate(&format!("{}[snapshot]\nenabled = false\n", with_entries()));
+    assert!(!app.get("/config").await.body.contains("snapshot failed"));
+    assert_eq!(app.get("/").await.status, StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn health_is_degraded_without_a_recent_snapshot() {
+    let app = App::configured();
+    let health = async || -> (u16, serde_json::Value) {
+        let answer = app.get("/health").await;
+        let body = serde_json::from_str(&answer.body).unwrap();
+        (answer.status.as_u16(), body)
+    };
+    let shift = |sql: &str| raw(app.folder.path()).execute(sql, []).unwrap();
+    let (_, body) = health().await;
+    assert_eq!(body["status"], "ok");
+    assert_eq!(body["snapshot_last_ok_at"], serde_json::Value::Null);
+
+    // Since the first event, as long as there is no success.
+    shift("UPDATE journal_events SET at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-37 hours')");
+    let (status, body) = health().await;
+    assert_eq!((status, &body["status"]), (200, &"degraded".into()));
+
+    record(&app, WRITTEN, 37);
+    record(&app, SnapshotOutcome::Failed(SnapshotFailure::Other), 1);
+    let (status, body) = health().await;
+    assert_eq!((status, &body["status"]), (200, &"degraded".into()));
+    assert!(body["snapshot_last_ok_at"].is_string());
+    record(&app, WRITTEN, 35);
+    assert_eq!(health().await.1["status"], "ok");
+    record(&app, WRITTEN, 37);
+    app.activate("schema = 1\nsnapshot.enabled = false");
+    assert_eq!(health().await.1["status"], "ok");
+
+    shift("DROP TABLE config_revisions");
+    let (status, body) = health().await;
+    assert_eq!((status, &body["status"]), (503, &"degraded".into()));
+    assert_eq!(body["version"], VERSION);
+}
+
+#[tokio::test]
+async fn documents_held_after_a_restore_say_so() {
+    let app = App::with_queue();
+    let first = app.add("a.pdf", b"x");
+    raw(app.folder.path())
+        .execute(
+            "INSERT INTO meta VALUES ('restored_mark', '2026-12-10T02:00:00.000Z')",
+            [],
+        )
+        .unwrap();
+    assert_eq!(app.store.hold_after_restore().unwrap(), Some(1));
+    let notice = "1 document is held after a restore. It needs a check before routing.";
+    contains_all(&app.get("/config").await.body, &[notice]);
+
+    let uri = format!("/documents/{first}");
+    let page = app.get(&uri).await.body;
+    let title = "Verify before routing";
+    assert_eq!(page.matches(title).count(), 2, "badge and panel: {page}");
+    contains_all(
+        &page,
+        &[
+            notice,
+            "Pointsman was restored from a backup taken on ",
+            " Dec 2026, ",
+            "Check its destinations before you route it.",
+            "<iframe",
+        ],
+    );
+    contains_all(
+        &app.get_in(&uri, "fr").await.body.replace("&#39;", "'"),
+        &[
+            "1 document est retenu après une restauration.",
+            "À vérifier avant l'envoi",
+            "restauré à partir d'une sauvegarde du ",
+        ],
+    );
+    let list = app.get("/queues/inbox/documents").await.body;
+    assert_eq!(list.matches(title).count(), 1);
+    contains_all(&app.get("/").await.body, &[notice, ">1 held<"]);
+
+    raw(app.folder.path())
+        .execute(
+            "UPDATE documents SET state = 'queued', held_reason = NULL",
+            [],
+        )
+        .unwrap();
+    assert!(!app.get("/config").await.body.contains("after a restore"));
 }

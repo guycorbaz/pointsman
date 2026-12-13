@@ -3,7 +3,9 @@ use std::fs::{File, Permissions};
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
+use std::thread;
 
 use rusqlite::types::FromSql;
 use serde_json::{Value, json};
@@ -14,6 +16,7 @@ use super::*;
 use crate::auth::{ConfigActor, PersonActor};
 use crate::store::Source;
 use crate::store::tests::raw;
+use crate::task::Task;
 
 /// In every path and file name of these tests: no log may hold it.
 const SECRET: &str = "SECRET";
@@ -130,8 +133,27 @@ impl Files for Fake {
     }
 }
 
+/// What is logged on this thread.
 #[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
+pub struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Log {
+    /// Until the guard is dropped.
+    pub fn capture() -> (Self, DefaultGuard) {
+        let log = Self::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        (log, tracing::subscriber::set_default(subscriber))
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
 
 impl Write for Log {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -169,15 +191,7 @@ impl Drop for World {
 
 impl World {
     fn new() -> Self {
-        let log = Log::default();
-        let writer = log.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::TRACE)
-            .with_ansi(false)
-            .with_writer(move || writer.clone())
-            .finish();
-        let guard = tracing::subscriber::set_default(subscriber);
-
+        let (log, guard) = Log::capture();
         let root = tempfile::Builder::new().prefix(SECRET).tempdir().unwrap();
         for folder in ["data", "one", "two"] {
             fs::create_dir(root.path().join(folder)).unwrap();
@@ -313,7 +327,7 @@ impl World {
     }
 
     fn log(&self) -> String {
-        String::from_utf8(self.log.0.lock().unwrap().clone()).unwrap()
+        self.log.text()
     }
 }
 
@@ -1234,14 +1248,14 @@ fn the_task_runs_until_it_is_stopped() {
     let intake = Intake::with_files(world.store.clone(), world.files.clone(), clock).unwrap();
     assert!(monitor.status().is_empty());
     let monitor = intake.monitor();
-    let task = intake.start().unwrap();
+    let task = Task::start(intake).unwrap();
     let deadline = Instant::now() + Duration::from_secs(8);
     while monitor.status().len() < 2 && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(monitor.status().len(), 2);
     let stopping = Instant::now();
-    task.stop(Duration::from_secs(8));
+    Task::stop_all([task], Duration::from_secs(8));
     assert!(stopping.elapsed() < Duration::from_secs(8));
 }
 

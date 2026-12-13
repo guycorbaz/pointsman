@@ -29,6 +29,9 @@ held, with a link to the earlier one. It does not route documents yet. A file th
 taken leaves its input folder and stays in Pointsman's data folder: use test folders, or
 copies of your files, until routing is available.
 
+Each night Pointsman writes a consistent snapshot of its data, for your own backup to copy:
+[docs/backup-and-restore.md](docs/backup-and-restore.md) says how, and how to restore it.
+
 ## License
 
 Licensed under either of

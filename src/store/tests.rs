@@ -381,11 +381,11 @@ fn a_duplicate_is_held_in_its_place_in_the_queue() {
 
     let documents = store.documents("inbox").unwrap();
     let held = |earlier: &String, name: &str| {
-        Some(Hold {
+        Some(Hold::Duplicate(Duplicate {
             earlier_id: earlier.clone(),
             earlier_name: name.to_owned(),
             earlier_queue_id: Some("inbox".to_owned()),
-        })
+        }))
     };
     let listed: Vec<_> = documents
         .iter()
@@ -413,7 +413,10 @@ fn a_duplicate_is_held_in_its_place_in_the_queue() {
     leave_queue(folder.path(), &ids[0]);
     let opened = store.open_oldest("inbox", person.actor()).unwrap().unwrap();
     assert_eq!(opened.id, second);
-    assert_eq!(opened.hold.unwrap().earlier_queue_id, None);
+    let Some(Hold::Duplicate(duplicate)) = opened.hold else {
+        panic!("not held as a duplicate");
+    };
+    assert_eq!(duplicate.earlier_queue_id, None);
     drop(store);
     Store::open(folder.path()).unwrap();
     for id in [&second, &third] {

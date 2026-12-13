@@ -28,6 +28,12 @@
     {% if let Some(notice) = page.space_low() %}
     <p class="box box-warning"><span aria-hidden="true">⚠</span> {{ notice }}</p>
     {% endif %}
+    {% if let Some(notice) = page.snapshot_failed() %}
+    <p class="box box-warning"><span aria-hidden="true">⚠</span> {{ notice }}</p>
+    {% endif %}
+    {% if let Some(notice) = page.restore_held() %}
+    <p class="box box-warning"><span aria-hidden="true">⚠</span> {{ notice }}</p>
+    {% endif %}
     {% block main %}{% endblock %}
   </main>
 </body>

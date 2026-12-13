@@ -13,7 +13,7 @@ use crate::auth::Actor;
 use crate::config::{Code, Config, Finding};
 
 /// Folder of the document files in the data folder, each named after its document.
-const DOCUMENTS_FOLDER: &str = "documents";
+pub const DOCUMENTS_FOLDER: &str = "documents";
 
 macro_rules! in_queue {
     () => {
@@ -38,9 +38,21 @@ pub struct Document {
     pub hold: Option<Hold>,
 }
 
-/// A document is held because an earlier one has the same content.
+/// Why a document is held.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hold {
+pub enum Hold {
+    Duplicate(Duplicate),
+    /// Pointsman came back from a snapshot taken at this time, and may have routed the
+    /// document since.
+    Restored {
+        /// UTC, RFC 3339.
+        snapshot_at: String,
+    },
+}
+
+/// The earlier document that has the same content.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Duplicate {
     pub earlier_id: String,
     pub earlier_name: String,
     /// The queue of the earlier document, while it is in one.
@@ -48,8 +60,11 @@ pub struct Hold {
 }
 
 const DUPLICATE: &str = "duplicate";
+pub(super) const RESTORED: &str = "restored";
 
-/// What `Document::read` reads, in its order.
+/// What `Document::read` reads, in its order. A restore changes the state of its
+/// documents and writes its event at the same time; that event holds the time of the
+/// snapshot.
 pub(super) const COLUMNS: &str = concat!(
     "id, queue_id, input_id, original_name, size, taken_at,
      iif(held_reason = 'duplicate', duplicate_of, NULL),
@@ -58,7 +73,12 @@ pub(super) const COLUMNS: &str = concat!(
      (SELECT earlier.queue_id FROM documents AS earlier
       WHERE earlier.id = documents.duplicate_of AND earlier.state IN ",
     in_queue!(),
-    ")"
+    "),
+     iif(held_reason = 'restored', coalesce(
+         (SELECT json_extract(data, '$.snapshot_at') FROM journal_events
+          WHERE kind = 'system.restored' AND at = documents.state_changed_at
+          ORDER BY id DESC LIMIT 1),
+         state_changed_at), NULL)"
 );
 
 impl Document {
@@ -70,13 +90,14 @@ impl Document {
             original_name: row.get(3)?,
             size: row.get::<_, i64>(4)?.unsigned_abs(),
             taken_at: row.get(5)?,
-            hold: match row.get(6)? {
-                Some(earlier_id) => Some(Hold {
+            hold: match (row.get(6)?, row.get(9)?) {
+                (Some(earlier_id), _) => Some(Hold::Duplicate(Duplicate {
                     earlier_id,
                     earlier_name: row.get(7)?,
                     earlier_queue_id: row.get(8)?,
-                }),
-                None => None,
+                })),
+                (None, Some(snapshot_at)) => Some(Hold::Restored { snapshot_at }),
+                (None, None) => None,
             },
         })
     }
@@ -145,6 +166,8 @@ pub struct Waiting {
     pub count: u64,
     /// How many of them are held.
     pub held: u64,
+    /// How many of these are held since a restore.
+    pub restored: u64,
     /// When the oldest document was taken.
     pub oldest: Option<Timestamp>,
 }
@@ -343,7 +366,8 @@ impl Store {
     pub fn waiting(&self) -> Result<BTreeMap<String, Waiting>, Error> {
         let database = self.database();
         let mut statement = database.connection.prepare_cached(&format!(
-            "SELECT queue_id, COUNT(*), MIN(taken_at), SUM(state = 'held') FROM documents
+            "SELECT queue_id, COUNT(*), MIN(taken_at), SUM(state = 'held'),
+                 COUNT(*) FILTER (WHERE held_reason = 'restored') FROM documents
              WHERE state IN {IN_QUEUE} GROUP BY queue_id"
         ))?;
         let waiting = statement
@@ -352,6 +376,7 @@ impl Store {
                 let waiting = Waiting {
                     count: row.get::<_, i64>(1)?.unsigned_abs(),
                     held: row.get::<_, i64>(3)?.unsigned_abs(),
+                    restored: row.get::<_, i64>(4)?.unsigned_abs(),
                     oldest: oldest.parse().ok(),
                 };
                 Ok((row.get(0)?, waiting))

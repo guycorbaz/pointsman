@@ -9,24 +9,20 @@ mod status;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
-use std::{fs, io, thread};
+use std::{fs, io};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use jiff::{SignedDuration, Timestamp};
 
 use crate::config::{Config, Input};
 use crate::store::{Earlier, Error, NewDocument, Pause, SourceVersion, Store, Taking};
+use crate::task::Work;
 use files::{CopyError, Files, Found, Identity, Kind, System};
-pub use status::{InputStatus, MIB, Monitor, Reason, SourceKept, Space, Unavailable};
-
-/// How often the task looks for an input whose scan is due.
-const TICK: Duration = Duration::from_secs(1);
+pub use status::{InputStatus, MIB, Monitor, Reason, SourceKept, Space, Unavailable, floor};
 
 /// Folder of the unfinished copies in the data folder.
 const COPIES_FOLDER: &str = "tmp";
@@ -131,6 +127,30 @@ impl Observation {
     }
 }
 
+impl Work for Intake {
+    const NAME: &'static str = "intake";
+
+    /// Scans each input whose scan is due.
+    fn tick(&mut self) {
+        let result = self.try_tick();
+        match &result {
+            // Once, not at each tick.
+            Err(error) if !self.failing => tracing::error!(%error, "intake failed"),
+            Ok(()) if self.failing => tracing::info!("intake works again"),
+            _ => {}
+        }
+        self.failing = result.is_err();
+    }
+
+    fn reset(&mut self) {
+        self.inputs.clear();
+    }
+
+    fn stopping(&self) -> &Arc<AtomicBool> {
+        &self.stopping
+    }
+}
+
 /// One scan: what does not change while it runs.
 struct Scan<'a> {
     revision: i64,
@@ -180,45 +200,6 @@ impl Intake {
 
     pub fn monitor(&self) -> Monitor {
         self.monitor.clone()
-    }
-
-    /// Runs on its own thread until the returned handle stops it.
-    pub fn start(mut self) -> io::Result<Task> {
-        let stopping = self.stopping.clone();
-        let (stop, stopped) = mpsc::channel();
-        let (end, ended) = mpsc::channel();
-        thread::Builder::new()
-            .name("intake".to_owned())
-            .spawn(move || {
-                // Dropped with the thread, which tells the other end.
-                let _end: Sender<()> = end;
-                loop {
-                    if catch_unwind(AssertUnwindSafe(|| self.tick())).is_err() {
-                        tracing::error!("intake panicked and starts again");
-                        self.inputs.clear();
-                    }
-                    if stopped.recv_timeout(TICK) != Err(RecvTimeoutError::Timeout) {
-                        return;
-                    }
-                }
-            })?;
-        Ok(Task {
-            stopping,
-            stop,
-            ended,
-        })
-    }
-
-    /// Scans each input whose scan is due.
-    fn tick(&mut self) {
-        let result = self.try_tick();
-        match &result {
-            // Once, not at each tick.
-            Err(error) if !self.failing => tracing::error!(%error, "intake failed"),
-            Ok(()) if self.failing => tracing::info!("intake works again"),
-            _ => {}
-        }
-        self.failing = result.is_err();
     }
 
     fn try_tick(&mut self) -> Result<(), Error> {
@@ -271,7 +252,7 @@ impl Intake {
         let scan = Scan {
             revision,
             input,
-            floor: status::floor(config),
+            floor: status::floor(&config.store),
             now,
         };
         // Taken out, so that the methods below can borrow the rest.
@@ -833,23 +814,6 @@ impl Refusal {
             io::ErrorKind::NotFound => Self::Changed,
             kind => Self::Source(kind),
         }
-    }
-}
-
-/// The running intake task.
-pub struct Task {
-    stopping: Arc<AtomicBool>,
-    stop: Sender<()>,
-    ended: Receiver<()>,
-}
-
-impl Task {
-    /// Asks the task to stop, and gives it this long to finish the file at hand. The
-    /// end of the process may cut it short at any point without loss.
-    pub fn stop(self, grace: Duration) {
-        self.stopping.store(true, Ordering::Relaxed);
-        drop(self.stop);
-        let _ = self.ended.recv_timeout(grace);
     }
 }
 

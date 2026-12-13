@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::files::Files;
-use crate::config::Config;
+use crate::config::{Config, StoreSettings};
 
 pub const MIB: u64 = 1024 * 1024;
 
@@ -167,8 +167,8 @@ impl Monitor {
 
     /// Reads the free space, so it may block.
     pub fn space(&self, config: &Config) -> Space {
-        let floor = floor(config);
-        let Ok(free) = self.files.free_space(&self.data_folder) else {
+        let floor = floor(&config.store);
+        let Ok(free) = self.free_space() else {
             return Space::Enough;
         };
         // The files that wait may need more than the floor.
@@ -179,6 +179,11 @@ impl Monitor {
         } else {
             Space::Enough
         }
+    }
+
+    /// Bytes that Pointsman may still write in the data folder.
+    pub fn free_space(&self) -> io::Result<u64> {
+        self.files.free_space(&self.data_folder)
     }
 
     #[cfg(test)]
@@ -192,6 +197,6 @@ impl Monitor {
 }
 
 /// The free space to keep, in bytes.
-pub fn floor(config: &Config) -> u64 {
-    config.store.min_free_mb.unsigned_abs().saturating_mul(MIB)
+pub fn floor(settings: &StoreSettings) -> u64 {
+    settings.min_free_mb.unsigned_abs().saturating_mul(MIB)
 }

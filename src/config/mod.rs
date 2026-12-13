@@ -35,11 +35,26 @@ pub struct StoreSettings {
     pub min_free_mb: i64,
 }
 
+impl Default for StoreSettings {
+    fn default() -> Self {
+        Self { min_free_mb: 1024 }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnapshotSettings {
     pub enabled: bool,
     /// `HH:MM`, local time.
     pub at: String,
+}
+
+impl Default for SnapshotSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            at: "02:30".to_owned(),
+        }
+    }
 }
 
 /// What the application behind a destination does with the files it finds there.

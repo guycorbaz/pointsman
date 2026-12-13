@@ -205,8 +205,9 @@ impl Check<'_> {
         let empty = DeTable::new();
         let table = self.section(top, "store", &empty);
         self.known_keys(&table, &["min_free_mb"]);
+        let StoreSettings { min_free_mb } = StoreSettings::default();
         StoreSettings {
-            min_free_mb: self.integer(&table, "min_free_mb", 1024, 100, 1_048_576),
+            min_free_mb: self.integer(&table, "min_free_mb", min_free_mb, 100, 1_048_576),
         }
     }
 
@@ -214,9 +215,10 @@ impl Check<'_> {
         let empty = DeTable::new();
         let table = self.section(top, "snapshot", &empty);
         self.known_keys(&table, &["enabled", "at"]);
-        let enabled = self.boolean(&table, "enabled", true);
+        let default = SnapshotSettings::default();
+        let enabled = self.boolean(&table, "enabled", default.enabled);
         let at = match self.string(&table, "at") {
-            None => "02:30".to_owned(),
+            None => default.at,
             Some(at) => {
                 if !is_time_of_day(&at) {
                     self.report_key(Code::TimeInvalid, &table.key_path("at"), &[("key", "at")]);

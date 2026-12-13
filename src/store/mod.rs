@@ -7,6 +7,7 @@ mod documents;
 mod ids;
 mod journal;
 mod migrations;
+mod snapshot;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -21,15 +22,21 @@ use rusqlite::{
 use serde_json::json;
 
 use crate::auth::{Actor, ConfigActor};
-use crate::config::{self, Code, Config, Finding};
-pub use documents::{Document, Earlier, Hold, NewDocument, Place, SourceVersion, Taking, Waiting};
+use crate::config::{self, Code, Config, Finding, SnapshotSettings, StoreSettings};
+pub use documents::{
+    DOCUMENTS_FOLDER, Document, Duplicate, Earlier, Hold, NewDocument, Place, SourceVersion,
+    Taking, Waiting,
+};
 use ids::IdGenerator;
 use journal::Event;
 pub use journal::Pause;
+#[cfg(test)]
+pub use snapshot::SnapshotHistory;
+pub use snapshot::{SnapshotFailure, SnapshotOutcome, check_copy};
 
 use documents::removed_queues_in_use;
 
-const DATABASE_FILE: &str = "pointsman.db";
+pub const DATABASE_FILE: &str = "pointsman.db";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Messages carry no path: they end up in the log.
@@ -43,6 +50,8 @@ pub enum Error {
     NewerDatabase { found: i64, supported: i64 },
     #[error("the database failed: {}", database_error_kind(.0))]
     Database(#[from] rusqlite::Error),
+    #[error("a copy of the database failed its check")]
+    DamagedCopy,
 }
 
 /// The kind of a database error, without the path some messages hold.
@@ -81,6 +90,17 @@ pub struct Revision {
     pub created_at: String,
     /// The configuration, or why this version cannot use it.
     pub config: Result<Config, Vec<Finding>>,
+}
+
+impl Revision {
+    /// The settings of the whole installation. An unusable configuration has the
+    /// defaults: documents may be waiting all the same.
+    pub fn settings(&self) -> (StoreSettings, SnapshotSettings) {
+        match &self.config {
+            Ok(config) => (config.store.clone(), config.snapshot.clone()),
+            Err(_) => Default::default(),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -10,13 +10,14 @@ use axum::http::header::{ACCEPT_LANGUAGE, VARY};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
+use jiff::Timestamp;
 
 use super::{Server, words};
 use crate::auth::{self, Action, Actor, PersonActor, Scope};
 use crate::config::Config;
 use crate::i18n::{FluentValue, Language};
 use crate::intake::{InputStatus, Reason, Space};
-use crate::store::{Error, Revision, Waiting};
+use crate::store::{Error, Revision, SnapshotFailure, Waiting};
 
 /// The state of Pointsman that a request runs with.
 pub struct Context {
@@ -26,6 +27,14 @@ pub struct Context {
     /// The inputs, in the order of the configuration.
     pub inputs: Vec<InputLine>,
     pub space: Space,
+    /// The last snapshot failed.
+    pub snapshot: Option<SnapshotNotice>,
+}
+
+#[derive(Clone, Copy)]
+pub struct SnapshotNotice {
+    failure: SnapshotFailure,
+    last_ok: Option<Timestamp>,
 }
 
 #[derive(Debug)]
@@ -56,6 +65,7 @@ impl Context {
             queues: Vec::new(),
             inputs: Vec::new(),
             space: Space::Enough,
+            snapshot: None,
         }
     }
 
@@ -69,6 +79,7 @@ impl Context {
         let nothing = Waiting {
             count: 0,
             held: 0,
+            restored: 0,
             oldest: None,
         };
         let (mut queues, inputs, space) = match &revision.config {
@@ -91,12 +102,22 @@ impl Context {
                 (queues.collect(), Vec::new(), Space::Enough)
             }
         };
+        let snapshot = if revision.settings().1.enabled {
+            let history = server.store.snapshot_history()?;
+            history.failure.map(|failure| SnapshotNotice {
+                failure,
+                last_ok: history.last_ok,
+            })
+        } else {
+            None
+        };
         queues.retain(|queue| auth::may(actor, Action::View, Scope::Queue(&queue.id)));
         Ok(Self {
             active: Some(revision),
             queues,
             inputs,
             space,
+            snapshot,
         })
     }
 
@@ -170,6 +191,33 @@ impl Page {
         };
         let free = [("free", words::size(self.language, free))];
         Some(self.language.text_with("data-space-paused", free))
+    }
+
+    /// The warning that the last snapshot failed.
+    pub fn snapshot_failed(&self) -> Option<String> {
+        let SnapshotNotice { failure, last_ok } = self.context.snapshot?;
+        let reason = failure.as_str().replace('_', "-");
+        let reason = self.language.text(&format!("snapshot-failed-{reason}"));
+        Some(match last_ok {
+            Some(time) => {
+                let time = words::time(self.language, &time.to_string());
+                let args = [("reason", reason), ("time", time)];
+                self.language.text_with("snapshot-failed", args)
+            }
+            None => self
+                .language
+                .text_with("snapshot-failed-none-yet", [("reason", reason)]),
+        })
+    }
+
+    /// The notice that documents are held since a restore.
+    pub fn restore_held(&self) -> Option<String> {
+        let queues = self.context.queues.iter();
+        let count: u64 = queues.map(|queue| queue.waiting.restored).sum();
+        (count > 0).then(|| {
+            self.language
+                .text_with("restore-held-notice", [("count", count)])
+        })
     }
 
     /// One sentence per problem of an input.

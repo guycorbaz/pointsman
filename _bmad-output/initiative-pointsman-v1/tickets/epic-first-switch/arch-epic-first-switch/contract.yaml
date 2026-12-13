@@ -266,7 +266,7 @@ journal:
     snapshot.failed:
       when: the snapshot fails or is skipped
       actor: "system:jobs"
-      data: { reason: "low_space|io_error|other" }
+      data: { reason: "low_space|io_error|document_missing|other" }
     system.restored:
       when: Pointsman starts on a database marked restored (AD-42)
       actor: "system:startup"

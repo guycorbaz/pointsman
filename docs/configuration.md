@@ -67,7 +67,7 @@ Rules used below:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `min_free_mb` | `1024` | Free space to keep on the data volume, in MiB, 100 to 1048576. Below it, Pointsman takes no new file |
+| `min_free_mb` | `1024` | Free space to keep on the data volume, in MiB, 100 to 1048576. Below it, Pointsman takes no new file and writes no snapshot |
 
 ### `[snapshot]`
 
@@ -75,6 +75,10 @@ Rules used below:
 | --- | --- | --- |
 | `enabled` | `true` | Write a consistent copy of the data each night |
 | `at` | `"02:30"` | Time of the snapshot, `HH:MM`, local time of the container |
+
+A change applies at once. When the clocks skip this time, the snapshot is written as much
+later; when they repeat it, only once. [Backup and restore](backup-and-restore.md) says what
+your own backup must copy, and how to come back from a snapshot.
 
 ### `[[destination]]`
 
@@ -221,8 +225,8 @@ JPEG files.
 Before it deletes a source, Pointsman syncs its copy, asks the system to drop the copy from
 its cache (`fadvise`), and compares what it then reads with the source. This is a request,
 which the system may ignore; and a disk has a cache of its own. The comparison finds a copy
-that was written wrongly, not every failure of a disk. It does not replace a backup of the
-data folder.
+that was written wrongly, not every failure of a disk. It does not replace a
+[backup](backup-and-restore.md).
 
 ### Free space
 

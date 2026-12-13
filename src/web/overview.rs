@@ -94,6 +94,7 @@ pub async fn show(language: Language, Extension(context): Extension<Arc<Context>
 fn needs_attention(context: &Context) -> bool {
     context.is_invalid()
         || context.space != Space::Enough
+        || context.snapshot.is_some()
         || context.queues.iter().any(QueueLine::needs_attention)
         || context
             .inputs

@@ -17,7 +17,7 @@ use super::{Server, words};
 use crate::auth::{self, Action, PersonActor, Scope};
 use crate::config::quote;
 use crate::i18n::{FluentValue, Language};
-use crate::store::{Document, Error, Hold, Place};
+use crate::store::{Document, Duplicate, Error, Hold, Place};
 
 #[derive(Template)]
 #[template(path = "queue.html")]
@@ -224,11 +224,26 @@ fn shown(server: &Server, page: &Page, document: &Document) -> Shown {
     }
 }
 
-/// What the panel and the badges say. The earlier document is named only while it waits
-/// in a queue that the person may see.
+/// What the panel and the badges say.
 fn condition(page: &Page, hold: &Hold) -> Condition {
     let language = page.language;
-    let queue = hold
+    match hold {
+        Hold::Duplicate(duplicate) => duplicate_condition(page, duplicate),
+        Hold::Restored { snapshot_at } => Condition {
+            title: language.text("document-held-restore-title"),
+            text: language.text_with(
+                "document-held-restore",
+                [("time", words::time(language, snapshot_at))],
+            ),
+            earlier_id: None,
+        },
+    }
+}
+
+/// The earlier document is named only while it waits in a queue that the person may see.
+fn duplicate_condition(page: &Page, duplicate: &Duplicate) -> Condition {
+    let language = page.language;
+    let queue = duplicate
         .earlier_queue_id
         .as_ref()
         .and_then(|id| page.context.queue(id));
@@ -239,10 +254,10 @@ fn condition(page: &Page, hold: &Hold) -> Condition {
                 "document-held-duplicate-queued",
                 [
                     ("queue", queue.label.clone()),
-                    ("file", words::short_name(&hold.earlier_name)),
+                    ("file", words::short_name(&duplicate.earlier_name)),
                 ],
             ),
-            earlier_id: Some(hold.earlier_id.clone()),
+            earlier_id: Some(duplicate.earlier_id.clone()),
         },
         None => Condition {
             title: language.text("document-held-duplicate-taken-title"),
