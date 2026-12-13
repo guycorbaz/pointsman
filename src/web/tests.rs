@@ -7,22 +7,33 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 mod configurator;
+mod routing;
+
+use std::cell::RefCell;
+use std::time::Duration;
 
 use super::*;
 use crate::auth::PersonActor;
 use crate::config::IMPORT_LIMIT;
 use crate::intake::tests::Fake;
 use crate::intake::{InputStatus, Reason, SourceKept, Unavailable};
+use crate::routing::Executor;
 use crate::store::tests::{MINIMAL, add_document, add_duplicate, configuration, leave_queue, raw};
 use crate::store::{Activation, SnapshotFailure, SnapshotOutcome, Source};
+use crate::task::Bell;
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
 struct App {
     folder: TempDir,
+    /// Where destinations may be.
+    shares: TempDir,
     store: Arc<Store>,
     files: Fake,
     monitor: Monitor,
+    /// Runs nothing until `start` is called.
+    executor: RefCell<Option<(Executor, Bell)>>,
+    desk: Desk,
 }
 
 struct Answer {
@@ -34,15 +45,23 @@ struct Answer {
 impl App {
     /// On a database without revision.
     fn empty() -> Self {
+        Self::answering_within(Duration::from_secs(30))
+    }
+
+    fn answering_within(answer: Duration) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(folder.path()).unwrap());
         let files = Fake::with_free_space(100 * GIB);
         let monitor = Monitor::new(folder.path().to_owned(), files.clone());
+        let executor = Executor::answering_within(store.clone(), answer);
         Self {
             folder,
+            shares: tempfile::tempdir().unwrap(),
             store,
             files,
             monitor,
+            desk: executor.0.desk(),
+            executor: RefCell::new(Some(executor)),
         }
     }
 
@@ -72,7 +91,7 @@ impl App {
     }
 
     async fn send(&self, request: Request) -> Answer {
-        let response = router(self.store.clone(), self.monitor.clone())
+        let response = router(self.store.clone(), self.monitor.clone(), self.desk.clone())
             .oneshot(request)
             .await
             .unwrap();
@@ -286,13 +305,18 @@ async fn stylesheet_is_embedded_and_linked() {
 
 #[tokio::test]
 async fn health_reports_ok_and_the_version() {
-    for app in [App::empty(), App::configured()] {
+    for (app, config, intake) in [
+        (App::empty(), "none", "paused_config"),
+        (App::configured(), "valid", "running"),
+    ] {
         let health = app.get("/health").await;
         assert_eq!(health.status, StatusCode::OK);
         assert_eq!(health.headers[CONTENT_TYPE], "application/json");
         assert_eq!(
             health.body,
-            format!(r#"{{"status":"ok","version":"{VERSION}","snapshot_last_ok_at":null}}"#)
+            format!(
+                r#"{{"status":"ok","version":"{VERSION}","executor":"idle","oldest_running_routing_s":null,"config":"{config}","intake":"{intake}","snapshot_last_ok_at":null,"free_mb":102400,"abandoned_operations":0}}"#
+            )
         );
     }
 }
@@ -869,16 +893,15 @@ async fn a_queue_opens_on_its_oldest_document_with_its_preview_and_entries() {
             &format!("hx-post=\"/documents/{first}/claim\" hx-trigger=\"every 60s\""),
             "Zèbre &#38; Cie",
             "Première &#60;description&#62;",
-            "Routing is not available yet",
             "aria-current=\"page\"",
             "<span class=\"badge\">2</span>",
         ],
     );
-    // In the order of the configuration, none chosen, none to act.
+    // In the order of the configuration, and none chosen.
     assert!(position(&body, "Zèbre") < position(&body, "Archive"));
-    assert_eq!(body.matches("class=\"entry\" disabled").count(), 2);
+    assert_eq!(body.matches("class=\"entry\" name=\"entry\"").count(), 2);
     assert!(!body.contains("autofocus") && !body.contains("checked"));
-    assert_eq!(body.matches("<form").count(), 1, "only Skip");
+    assert_eq!(body.matches("<form").count(), 2, "the entries and Skip");
 
     let claims: i64 = raw(app.folder.path())
         .query_row(
@@ -1157,8 +1180,8 @@ async fn a_held_document_says_why_and_leads_to_the_earlier_one() {
     let panel = position(&page, "class=\"condition-panel\"");
     assert!(position(&page, "class=\"entry-column\"") < panel);
     assert!(panel < position(&page, "class=\"entry\""));
-    // No way out but the skip, the file and the other documents.
-    assert_eq!(page.matches("<form").count(), 1);
+    // No way out but the entries, the skip, the file and the other documents.
+    assert_eq!(page.matches("<form").count(), 2);
     for text in ["Discard", "discard", "Delete", "delete", "Trash", "trash"] {
         assert!(!page.contains(text), "{text}: {page}");
     }
@@ -1234,7 +1257,8 @@ async fn no_request_releases_a_held_document() {
     }
     for (action, expected) in [
         ("claim", 204),
-        ("route", 404),
+        // Without the form of a page.
+        ("route", 415),
         ("confirm", 404),
         ("discard", 404),
     ] {

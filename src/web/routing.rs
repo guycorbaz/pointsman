@@ -1,0 +1,413 @@
+//! The choice of an entry, what became of it, and the list of the routings.
+
+use std::sync::Arc;
+
+use askama::Template;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, HeaderName, StatusCode};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::{Extension, Form};
+use serde::Deserialize;
+
+use super::banner::Banner;
+use super::page::{Context, Failure, Page, blocking, message, render};
+use super::{Server, words};
+use crate::auth::{self, Action, Actor, PersonActor, Scope};
+use crate::config::quote;
+use crate::i18n::Language;
+use crate::routing::{Outcome, RemovalAnswer, Submission, Ticket};
+use crate::store::{CopyChoice, Decisions, Error, NotStarted, Place, Routing, RoutingState};
+
+/// How many routings a page lists.
+const PAGE_SIZE: usize = 50;
+
+/// What the form of the entries sends.
+#[derive(Default)]
+struct Chosen {
+    entry_id: String,
+    decisions: Decisions,
+    /// The form asked for a confirmation, and has it.
+    is_confirmed: bool,
+    /// The last routing of the document when the page was made.
+    known: Option<String>,
+}
+
+impl Chosen {
+    fn read(fields: Vec<(String, String)>) -> Self {
+        let mut chosen = Self::default();
+        for (name, value) in fields {
+            match name.as_str() {
+                "entry" => chosen.entry_id = value,
+                "confirm_hold" => chosen.decisions.confirm_hold = value == "true",
+                "confirmed" => chosen.is_confirmed = true,
+                "last_routing" => chosen.known = Some(value),
+                _ => {
+                    let Some(copy_id) = name.strip_prefix("copy.") else {
+                        continue;
+                    };
+                    let choice = match value.as_str() {
+                        "remove" => CopyChoice::Remove,
+                        "leave" => CopyChoice::Leave,
+                        _ => continue,
+                    };
+                    chosen.decisions.copies.insert(copy_id.to_owned(), choice);
+                }
+            }
+        }
+        chosen
+    }
+}
+
+enum Step {
+    Answer(Response),
+    Wait(Ticket),
+}
+
+fn go_to(address: &str) -> Response {
+    Redirect::to(address).into_response()
+}
+
+/// Routes a document with an entry, or asks first for what a person must confirm. The
+/// answer leads to the page that tells the outcome.
+pub async fn choose(
+    language: Language,
+    person: PersonActor,
+    State(server): State<Server>,
+    Extension(context): Extension<Arc<Context>>,
+    Path(id): Path<String>,
+    Form(fields): Form<Vec<(String, String)>>,
+) -> Result<Response, Failure> {
+    let chosen = Chosen::read(fields);
+    let page = Page::new(language, context);
+    let step = {
+        let (server, person) = (server.clone(), person.clone());
+        blocking(language, move || submit(&server, page, &id, chosen, person)).await?
+    };
+    let mut ticket = match step {
+        Step::Answer(answer) => return Ok(answer),
+        Step::Wait(ticket) => ticket,
+    };
+    // Still running or not, the page tells.
+    server.desk.wait(&mut ticket).await;
+    blocking(language, move || {
+        let address = after(
+            &server,
+            &ticket.routing_id,
+            &ticket.document_id,
+            person.actor(),
+        )?;
+        Ok::<_, Error>(go_to(&address))
+    })
+    .await
+}
+
+fn submit(
+    server: &Server,
+    page: Page,
+    document_id: &str,
+    chosen: Chosen,
+    person: PersonActor,
+) -> Result<Step, Error> {
+    let answer = |address: String| Ok(Step::Answer(go_to(&address)));
+    let actor = person.actor();
+    let document = match server.store.find_document(document_id)? {
+        Some(Place::InQueue(document)) => document,
+        Some(Place::Left(queue_id)) => {
+            return answer(format!("/queues/{queue_id}?notice=already-routed"));
+        }
+        None => {
+            return Ok(Step::Answer(message(
+                StatusCode::NOT_FOUND,
+                page,
+                "document-not-found",
+            )));
+        }
+    };
+    let scope = Scope::Queue(&document.queue_id);
+    if !auth::may(actor, Action::Route, scope)
+        || chosen.decisions.confirm_hold && !auth::may(actor, Action::ConfirmHold, scope)
+    {
+        return Ok(Step::Answer(StatusCode::FORBIDDEN.into_response()));
+    }
+    if let Some(ticket) = server.desk.ticket(document_id) {
+        return Ok(Step::Wait(ticket));
+    }
+    let known = chosen.known.as_deref();
+    if let Some(known) = known
+        && let Some(last) = server.store.last_routing(document_id)?
+        && last.id != known
+    {
+        return answer(after(server, &last.id, document_id, actor)?);
+    }
+    let page_of = |query: &str| format!("/documents/{}?{query}", document.id);
+    let Some(config) = page.context.config() else {
+        return answer(page_of("notice=config-invalid"));
+    };
+    let entry = config
+        .entries
+        .iter()
+        .find(|entry| entry.id == chosen.entry_id && entry.queue == document.queue_id);
+    let Some(entry) = entry else {
+        return answer(page_of("notice=entry-gone"));
+    };
+    let obstacle =
+        server
+            .store
+            .check_choice(document_id, &entry.id, &chosen.decisions, actor, config)?;
+    let missing = match obstacle {
+        Some(NotStarted::HoldUnconfirmed) => Some("hold-unconfirmed"),
+        Some(NotStarted::CopyUndecided) => Some("copy-undecided"),
+        // The executor decides, and settles first what it can.
+        _ => None,
+    };
+    if let Some(missing) = missing {
+        // The first choice asks; one that answered an older question is told why.
+        let notice = if chosen.is_confirmed {
+            format!("&notice={missing}")
+        } else {
+            String::new()
+        };
+        return answer(page_of(&format!("entry={}{notice}", entry.id)));
+    }
+    let submission =
+        server
+            .desk
+            .submit(document_id, entry, chosen.decisions, person.clone(), known)?;
+    match submission {
+        Submission::Taken(ticket) => Ok(Step::Wait(ticket)),
+        Submission::Overtaken(id) => answer(after(server, &id, document_id, actor)?),
+        Submission::Removing => answer(page_of("notice=copy-busy")),
+    }
+}
+
+/// The address of the page that tells how a routing ended: the next document when this
+/// one is routed, the same one otherwise.
+fn after(
+    server: &Server,
+    routing_id: &str,
+    document_id: &str,
+    actor: &Actor,
+) -> Result<String, Error> {
+    let ticket = server.desk.ticket_of(routing_id);
+    let entry = match ticket.and_then(|ticket| Some((ticket.outcome()?, ticket.entry_id))) {
+        Some((
+            Outcome::NotStarted(NotStarted::HoldUnconfirmed | NotStarted::CopyUndecided),
+            entry_id,
+        )) => format!("&entry={entry_id}"),
+        _ => String::new(),
+    };
+    Ok(match server.store.find_document(document_id)? {
+        Some(Place::Left(queue_id)) => match server.store.next_after(document_id, actor)? {
+            Some(next) => format!("/documents/{next}?routing={routing_id}"),
+            None => format!("/queues/{queue_id}?routing={routing_id}"),
+        },
+        _ => format!("/documents/{document_id}?routing={routing_id}{entry}"),
+    })
+}
+
+#[derive(Deserialize)]
+pub struct RemovalForm {
+    confirm: Option<String>,
+}
+
+/// Removes a delivered copy that a person confirmed.
+pub async fn remove_copy(
+    language: Language,
+    person: PersonActor,
+    State(server): State<Server>,
+    Extension(context): Extension<Arc<Context>>,
+    Path((id, copy_id)): Path<(String, String)>,
+    Form(RemovalForm { confirm }): Form<RemovalForm>,
+) -> Result<Response, Failure> {
+    let page = Page::new(language, context);
+    blocking(language, move || {
+        let queue_id = match server.store.find_document(&id)? {
+            Some(Place::InQueue(document)) => document.queue_id,
+            Some(Place::Left(queue_id)) => {
+                let address = format!("/queues/{queue_id}?notice=already-routed");
+                return Ok(go_to(&address));
+            }
+            None => return Ok(message(StatusCode::NOT_FOUND, page, "document-not-found")),
+        };
+        if !auth::may(person.actor(), Action::RemoveCopy, Scope::Queue(&queue_id)) {
+            return Ok(StatusCode::FORBIDDEN.into_response());
+        }
+        if confirm.as_deref() != Some("yes") {
+            return Ok(go_to(&format!("/documents/{id}")));
+        }
+        let query = match server.desk.remove_copy(&id, &copy_id, &person)? {
+            RemovalAnswer::Done => format!("?copy={copy_id}"),
+            RemovalAnswer::Busy => "?notice=copy-busy".to_owned(),
+            RemovalAnswer::NotFound => String::new(),
+        };
+        Ok::<_, Error>(go_to(&format!("/documents/{id}{query}")))
+    })
+    .await
+}
+
+#[derive(Template)]
+#[template(path = "routing.html")]
+struct RoutingPage {
+    page: Page,
+    file: String,
+    /// The entry, the time and the person.
+    about: Option<String>,
+    confirmed_by: Option<String>,
+    banner: Option<Banner>,
+}
+
+/// The part of a page that shows a routing which is not over.
+#[derive(Template)]
+#[template(path = "banner.html")]
+struct BannerFragment {
+    page: Page,
+    banner: Option<Banner>,
+}
+
+/// What became of a routing: a page, or the answer to a page that waits for its end.
+pub async fn show(
+    language: Language,
+    person: PersonActor,
+    State(server): State<Server>,
+    Extension(context): Extension<Arc<Context>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, Failure> {
+    let page = Page::new(language, context);
+    let asks_for_end = headers.contains_key("hx-request");
+    blocking(language, move || {
+        let banner = Banner::of(&server, &page, &id, None)?;
+        let routing = server.store.routing(&id)?.map(|detail| detail.routing);
+        let document_id = match &routing {
+            Some(routing) => Some(routing.document_id.clone()),
+            None => server.desk.ticket_of(&id).map(|ticket| ticket.document_id),
+        };
+        let (Some(banner), Some(document_id)) = (banner, document_id) else {
+            return Ok(message(StatusCode::NOT_FOUND, page, "routing-not-found"));
+        };
+        if asks_for_end {
+            if banner.is_pending() {
+                let banner = Some(banner);
+                return Ok(render(StatusCode::OK, &BannerFragment { page, banner }));
+            }
+            let address = after(&server, &id, &document_id, person.actor())?;
+            let name = HeaderName::from_static("hx-redirect");
+            return Ok((StatusCode::OK, [(name, address)]).into_response());
+        }
+        let file = match server.store.find_document(&document_id)? {
+            Some(Place::InQueue(document)) => document.original_name,
+            _ => routing
+                .as_ref()
+                .map(|routing| routing.document_name.clone())
+                .unwrap_or_default(),
+        };
+        let view = RoutingPage {
+            file: quote(&file),
+            about: routing.as_ref().map(|routing| {
+                let args = [
+                    ("entry", routing.entry_label.clone()),
+                    ("time", words::time(language, &routing.started_at)),
+                    ("actor", routing.actor_id.clone()),
+                ];
+                language.text_with("history-routing-line", args)
+            }),
+            confirmed_by: routing
+                .as_ref()
+                .and_then(|routing| confirmed_by(language, routing)),
+            page,
+            banner: Some(banner),
+        };
+        Ok::<_, Error>(render(StatusCode::OK, &view))
+    })
+    .await
+}
+
+fn confirmed_by(language: Language, routing: &Routing) -> Option<String> {
+    let actor = routing.confirmed_by.clone()?;
+    Some(language.text_with("history-confirmed-by", [("actor", actor)]))
+}
+
+#[derive(Template)]
+#[template(path = "history.html")]
+struct HistoryPage {
+    page: Page,
+    rows: Vec<HistoryRow>,
+    older: Option<String>,
+}
+
+struct HistoryRow {
+    id: String,
+    time: String,
+    name: String,
+    short_name: String,
+    entry: String,
+    mark: char,
+    outcome: String,
+    actor: String,
+    confirmed_by: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct HistoryQuery {
+    before: Option<String>,
+}
+
+/// The routings, the latest first.
+pub async fn history(
+    language: Language,
+    State(server): State<Server>,
+    Extension(context): Extension<Arc<Context>>,
+    Query(HistoryQuery { before }): Query<HistoryQuery>,
+) -> Result<Response, Failure> {
+    let page = Page::new(language, context);
+    let mut routings = {
+        let store = server.store;
+        // One more tells whether there are older ones.
+        blocking(language, move || {
+            store.routings(before.as_deref(), PAGE_SIZE + 1)
+        })
+        .await?
+    };
+    let has_older = routings.len() > PAGE_SIZE;
+    routings.truncate(PAGE_SIZE);
+    let last = routings.last().filter(|_| has_older);
+    let older = last.map(|last| format!("/history?before={}", last.id));
+    routings.retain(|routing| page.may_see(&routing.queue_id));
+    let rows = routings.iter().map(|routing| row(language, routing));
+    let view = HistoryPage {
+        rows: rows.collect(),
+        page,
+        older,
+    };
+    Ok(render(StatusCode::OK, &view))
+}
+
+fn row(language: Language, routing: &Routing) -> HistoryRow {
+    let mark = match routing.state {
+        RoutingState::Running => '…',
+        RoutingState::Done => '✓',
+        RoutingState::Refused | RoutingState::Failed | RoutingState::Incomplete => '✗',
+    };
+    let key = format!("history-outcome-{}", routing.state.as_str());
+    let mut outcome = language.text(&key);
+    let more = match routing.state {
+        RoutingState::Done => routing.only_missing.then_some("remaining"),
+        RoutingState::Running => None,
+        _ => routing.left_copies.then_some("partial"),
+    };
+    if let Some(more) = more {
+        outcome += " · ";
+        outcome += &language.text(&format!("history-outcome-{more}"));
+    }
+    HistoryRow {
+        id: routing.id.clone(),
+        time: words::time(language, &routing.started_at),
+        name: quote(&routing.document_name),
+        short_name: words::short_name(&routing.document_name),
+        entry: routing.entry_label.clone(),
+        mark,
+        outcome,
+        actor: routing.actor_id.clone(),
+        confirmed_by: confirmed_by(language, routing),
+    }
+}

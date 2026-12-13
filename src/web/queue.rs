@@ -11,13 +11,15 @@ use axum::response::{IntoResponse, Redirect, Response};
 use jiff::Timestamp;
 use serde::Deserialize;
 
+use super::banner::Banner;
+use super::condition::{self, Condition, Confirmation};
 use super::file::{self, Preview};
 use super::page::{Context, Failure, Page, blocking, message, render};
 use super::{Server, words};
 use crate::auth::{self, Action, PersonActor, Scope};
-use crate::config::quote;
+use crate::config::{Entry, quote};
 use crate::i18n::{FluentValue, Language};
-use crate::store::{Document, Duplicate, Error, Hold, Place};
+use crate::store::{CopyState, Delivered, Document, Error, Place, Routing, RoutingState};
 
 #[derive(Template)]
 #[template(path = "queue.html")]
@@ -28,6 +30,9 @@ struct QueuePage {
     empty: String,
     shown: Option<Shown>,
     entries: Vec<EntryButton>,
+    banner: Option<Banner>,
+    /// The query that keeps the banner when an empty queue asks again.
+    query: String,
 }
 
 fn empty(page: &Page, queue: &str) -> String {
@@ -45,20 +50,36 @@ struct Shown {
     taken: String,
     preview: Option<Preview>,
     is_readable: bool,
-    condition: Option<Condition>,
-}
-
-/// Why a document waits for a person, beyond its turn.
-struct Condition {
-    title: String,
-    text: String,
-    /// The earlier document, when its page still exists.
-    earlier_id: Option<String>,
+    /// How its last routing ended, unless the banner tells.
+    last_outcome: Option<String>,
+    conditions: Vec<Condition>,
+    confirmation: Option<Confirmation>,
+    /// Its entry is chosen: no other one can be.
+    is_chosen: bool,
+    /// The id of its last routing, or nothing.
+    last_routing: String,
 }
 
 struct EntryButton {
+    id: String,
     label: String,
     description: String,
+    /// How many copies are missing, for a partly delivered document.
+    remaining: Option<String>,
+    /// What the page says while the routing runs.
+    running: String,
+}
+
+/// What the address of the page asks for besides the document.
+#[derive(Default, Deserialize)]
+pub struct View {
+    /// The routing whose outcome to tell.
+    routing: Option<String>,
+    /// The entry whose choice needs a confirmation.
+    entry: Option<String>,
+    /// The copy whose removal to tell.
+    copy: Option<String>,
+    notice: Option<String>,
 }
 
 #[derive(Template)]
@@ -82,7 +103,7 @@ struct DocumentRow {
     name: String,
     short_name: String,
     taken: String,
-    condition: Option<String>,
+    badges: Vec<String>,
     is_current: bool,
 }
 
@@ -93,6 +114,7 @@ pub async fn show(
     State(server): State<Server>,
     Extension(context): Extension<Arc<Context>>,
     Path(queue_id): Path<String>,
+    Query(view): Query<View>,
 ) -> Result<Response, Failure> {
     let page = Page::new(language, context);
     if page.context.queue(&queue_id).is_none() {
@@ -103,8 +125,16 @@ pub async fn show(
         return Ok(StatusCode::FORBIDDEN.into_response());
     }
     blocking(language, move || {
-        let document = server.store.open_oldest(&queue_id, person.actor())?;
-        Ok::<_, Error>(queue_page(&server, page, queue_id, document))
+        let document = match server.store.open_oldest(&queue_id, person.actor())? {
+            Some(document) => Some(document),
+            // One that is being routed still is in the queue.
+            None => {
+                let documents = server.store.documents(&queue_id)?;
+                let mut documents = documents.into_iter();
+                documents.find(|document| is_chosen(&server, document))
+            }
+        };
+        queue_page(&server, page, queue_id, document, &view)
     })
     .await
 }
@@ -116,6 +146,7 @@ pub async fn show_document(
     State(server): State<Server>,
     Extension(context): Extension<Arc<Context>>,
     Path(id): Path<String>,
+    Query(view): Query<View>,
 ) -> Result<Response, Failure> {
     let page = Page::new(language, context);
     blocking(language, move || {
@@ -130,7 +161,8 @@ pub async fn show_document(
                     return Ok(StatusCode::FORBIDDEN.into_response());
                 }
                 server.store.claim(&document.id, person.actor())?;
-                queue_page(&server, page, document.queue_id.clone(), Some(document))
+                let queue_id = document.queue_id.clone();
+                queue_page(&server, page, queue_id, Some(document), &view)?
             }
             Some(Place::Left(queue_id)) if page.context.queue(&queue_id).is_some() => {
                 Redirect::to(&format!("/queues/{queue_id}")).into_response()
@@ -141,43 +173,194 @@ pub async fn show_document(
     .await
 }
 
+/// Whether an entry is chosen for a document and its routing is not over.
+fn is_chosen(server: &Server, document: &Document) -> bool {
+    document.routing || server.desk.ticket(&document.id).is_some()
+}
+
 fn queue_page(
     server: &Server,
     mut page: Page,
     queue_id: String,
     document: Option<Document>,
-) -> Response {
+    view: &View,
+) -> Result<Response, Error> {
     page.queue_id = Some(queue_id.clone());
-    let context = &page.context;
-    let label = context
+    let label = page
+        .context
         .queue(&queue_id)
         .map_or(&queue_id, |queue| &queue.label)
         .clone();
-    let entries = context.config().map_or_else(Vec::new, |config| {
-        let offered = config
-            .entries
-            .iter()
+    let (mut shown_document, mut entries, mut banner) = (None, Vec::new(), None);
+    if let Some(document) = &document {
+        let copies = server.store.copies(&document.id)?;
+        banner = told(server, &page, view, Some((document, &copies)))?;
+        let is_told = banner.is_some();
+        let offered = page.context.config().into_iter();
+        let offered = offered
+            .flat_map(|config| &config.entries)
             .filter(|entry| entry.queue == queue_id);
-        offered
-            .map(|entry| EntryButton {
-                label: entry.label.clone(),
-                description: entry.description.clone(),
-            })
-            .collect()
-    });
-    let shown = document.map(|document| shown(server, &page, &document));
+        let confirmed = offered
+            .clone()
+            .find(|entry| view.entry.as_ref() == Some(&entry.id));
+        entries = offered
+            .map(|entry| entry_button(&page, document, &copies, entry))
+            .collect();
+        let mut shown = shown(server, &page, document, &copies, is_told)?;
+        if let Some(entry) = confirmed
+            && !shown.is_chosen
+        {
+            shown.confirmation = condition::confirmation(server, &page, document, &copies, entry)?;
+        }
+        shown_document = Some(shown);
+    } else if view.routing.is_some() || view.notice.is_some() {
+        banner = told(server, &page, view, None)?;
+    }
+    let query = match (&view.routing, &banner) {
+        (Some(routing), Some(_)) => format!("?routing={routing}"),
+        _ => String::new(),
+    };
     let view = QueuePage {
         empty: empty(&page, &label),
         page,
         queue_id,
         label,
-        shown,
+        shown: shown_document,
         entries,
+        banner,
+        query,
     };
-    render(StatusCode::OK, &view)
+    Ok(render(StatusCode::OK, &view))
 }
 
-fn shown(server: &Server, page: &Page, document: &Document) -> Shown {
+/// What the page says above the document: the routing of this document while it is not
+/// over, or what the address asks for.
+fn told(
+    server: &Server,
+    page: &Page,
+    view: &View,
+    shown: Option<(&Document, &[Delivered])>,
+) -> Result<Option<Banner>, Error> {
+    let language = page.language;
+    if let Some((document, _)) = shown {
+        let chosen = match server.desk.ticket(&document.id) {
+            Some(ticket) => Some(ticket.routing_id),
+            None if document.routing => {
+                let last = server.store.last_routing(&document.id)?;
+                last.map(|last| last.id)
+            }
+            None => None,
+        };
+        if let Some(id) = chosen {
+            return Banner::of(server, page, &id, Some(&document.id));
+        }
+    }
+    if let Some(id) = &view.routing {
+        let waiting = shown.map(|(document, _)| document.id.as_str());
+        return Banner::of(server, page, id, waiting);
+    }
+    if let Some((_, copies)) = shown
+        && let Some(copy) = copies
+            .iter()
+            .find(|copy| view.copy.as_ref() == Some(&copy.id))
+    {
+        return Ok(Some(removal_banner(page, copy)));
+    }
+    let danger = |key| Some(Banner::danger(language.text(key)));
+    Ok(match view.notice.as_deref() {
+        Some("already-routed") => Some(Banner::neutral(language.text("routing-already-routed"))),
+        Some("config-invalid") => danger("routing-refused-config-invalid"),
+        Some("entry-gone") => danger("routing-refused-entry-gone"),
+        Some("hold-unconfirmed") => danger("routing-refused-hold-unconfirmed"),
+        Some("copy-undecided") => danger("routing-refused-copy-undecided"),
+        Some("copy-busy") => danger("routing-copy-busy"),
+        _ => None,
+    })
+}
+
+/// What became of a copy that a person wanted removed.
+fn removal_banner(page: &Page, copy: &Delivered) -> Banner {
+    let args = [
+        ("destination", page.destination(&copy.destination_id)),
+        ("file", words::short_name(&copy.final_name)),
+        ("consumer", copy.consumer.clone()),
+        // Until users exist, the one who looks is the one who acted.
+        ("actor", PersonActor::local().actor().id().to_owned()),
+    ];
+    let key = match copy.state {
+        CopyState::Removed => "routing-copy-removed-by-person",
+        CopyState::Gone => "routing-failed-copy-left-missing",
+        CopyState::Changed => "routing-failed-copy-left-changed",
+        _ if copy.already_present => "routing-copy-not-ours",
+        _ => {
+            let text = page.language.text_with("routing-copy-not-removed", args);
+            return Banner::danger(text);
+        }
+    };
+    Banner::neutral(page.language.text_with(key, args))
+}
+
+fn entry_button(
+    page: &Page,
+    document: &Document,
+    copies: &[Delivered],
+    entry: &Entry,
+) -> EntryButton {
+    let language = page.language;
+    let remaining = if document.partly_delivered {
+        condition::missing_copies(copies, entry)
+    } else {
+        None
+    };
+    EntryButton {
+        id: entry.id.clone(),
+        label: entry.label.clone(),
+        description: entry.description.clone(),
+        remaining: remaining
+            .map(|count| language.text_with("document-partial-same-entry", [("count", count)])),
+        running: language.text_with(
+            "routing-running",
+            [
+                ("file", words::short_name(&document.original_name)),
+                ("entry", entry.label.clone()),
+            ],
+        ),
+    }
+}
+
+/// "Last routing refused at …", for the header of a document.
+fn last_outcome(page: &Page, last: &Routing) -> Option<String> {
+    let language = page.language;
+    let time = ("time", words::time(language, &last.started_at));
+    let code = Banner::key(last.reason.as_deref().unwrap_or("io_error"));
+    let reason = |kind| language.text(&format!("routing-{kind}-{code}.short"));
+    let destination = last.reason_destination_id.as_ref();
+    let destination = destination.map(|id| ("destination", page.destination(id)));
+    Some(match (last.state, destination) {
+        (RoutingState::Refused, Some(destination)) => language.text_with(
+            "document-last-refused",
+            [time, destination, ("reason", reason("refused"))],
+        ),
+        (RoutingState::Failed, Some(destination)) => language.text_with(
+            "document-last-failed",
+            [time, destination, ("reason", reason("failed"))],
+        ),
+        (RoutingState::Failed, None) => language.text_with(
+            "document-last-failed-no-destination",
+            [time, ("reason", reason("failed"))],
+        ),
+        (RoutingState::Incomplete, _) => language.text_with("document-last-incomplete", [time]),
+        _ => return None,
+    })
+}
+
+fn shown(
+    server: &Server,
+    page: &Page,
+    document: &Document,
+    copies: &[Delivered],
+    is_told: bool,
+) -> Result<Shown, Error> {
     let Page {
         language, context, ..
     } = page;
@@ -201,7 +384,8 @@ fn shown(server: &Server, page: &Page, document: &Document) -> Shown {
             input.label.clone()
         })
         .unwrap_or_else(|| document.input_id.clone());
-    Shown {
+    let last = server.store.last_routing(&document.id)?;
+    Ok(Shown {
         id: document.id.clone(),
         waiting: language.text_with(
             "queue-count-oldest",
@@ -220,51 +404,29 @@ fn shown(server: &Server, page: &Page, document: &Document) -> Shown {
         ),
         preview: file::preview(&document.original_name),
         is_readable: file::is_readable(&server.store, document),
-        condition: document.hold.as_ref().map(|hold| condition(page, hold)),
-    }
+        last_outcome: last
+            .as_ref()
+            .filter(|_| !is_told)
+            .and_then(|last| last_outcome(page, last)),
+        conditions: condition::conditions(server, page, document, copies)?,
+        confirmation: None,
+        is_chosen: is_chosen(server, document),
+        last_routing: last.map_or_else(String::new, |last| last.id),
+    })
 }
 
-/// What the panel and the badges say.
-fn condition(page: &Page, hold: &Hold) -> Condition {
-    let language = page.language;
-    match hold {
-        Hold::Duplicate(duplicate) => duplicate_condition(page, duplicate),
-        Hold::Restored { snapshot_at } => Condition {
-            title: language.text("document-held-restore-title"),
-            text: language.text_with(
-                "document-held-restore",
-                [("time", words::time(language, snapshot_at))],
-            ),
-            earlier_id: None,
-        },
-    }
-}
-
-/// The earlier document is named only while it waits in a queue that the person may see.
-fn duplicate_condition(page: &Page, duplicate: &Duplicate) -> Condition {
-    let language = page.language;
-    let queue = duplicate
-        .earlier_queue_id
-        .as_ref()
-        .and_then(|id| page.context.queue(id));
-    match queue {
-        Some(queue) => Condition {
-            title: language.text("document-held-duplicate-queued-title"),
-            text: language.text_with(
-                "document-held-duplicate-queued",
-                [
-                    ("queue", queue.label.clone()),
-                    ("file", words::short_name(&duplicate.earlier_name)),
-                ],
-            ),
-            earlier_id: Some(duplicate.earlier_id.clone()),
-        },
-        None => Condition {
-            title: language.text("document-held-duplicate-taken-title"),
-            text: language.text("document-held-duplicate-taken"),
-            earlier_id: None,
-        },
-    }
+/// What the list says of a document beside its name.
+fn badges(server: &Server, page: &Page, document: &Document) -> Result<Vec<String>, Error> {
+    let outcome = match document.last_outcome {
+        _ if is_chosen(server, document) => Some("routing"),
+        Some(RoutingState::Refused) => Some("refused"),
+        Some(RoutingState::Failed) => Some("failed"),
+        Some(RoutingState::Incomplete) => Some("incomplete"),
+        _ => None,
+    };
+    let outcome = outcome.map(|name| page.language.text(&format!("document-badge-{name}")));
+    let condition = condition::badge(server, page, document)?;
+    Ok(condition.into_iter().chain(outcome).collect())
 }
 
 #[derive(Deserialize)]
@@ -282,29 +444,30 @@ pub async fn list(
     Query(ListQuery { current }): Query<ListQuery>,
     headers: HeaderMap,
 ) -> Result<Response, Failure> {
-    let mut page = Page::new(language, context);
+    let page = Page::new(language, context);
     let Some(queue) = page.context.queue(&queue_id) else {
         return Ok(message(StatusCode::NOT_FOUND, page, "queue-not-found"));
     };
     let title = queue.label.clone();
-    let documents = {
-        let (store, queue_id) = (server.store, queue_id.clone());
-        blocking(language, move || store.documents(&queue_id)).await?
-    };
-    let documents = documents
-        .into_iter()
-        .map(|document| DocumentRow {
-            name: quote(&document.original_name),
-            short_name: words::short_name(&document.original_name),
-            taken: words::time(language, &document.taken_at),
-            condition: document
-                .hold
-                .as_ref()
-                .map(|hold| condition(&page, hold).title),
-            is_current: current.as_ref() == Some(&document.id),
-            id: document.id,
+    let (mut page, documents) = {
+        let queue_id = queue_id.clone();
+        blocking(language, move || {
+            let documents = server.store.documents(&queue_id)?;
+            let rows = documents.into_iter().map(|document| {
+                Ok(DocumentRow {
+                    name: quote(&document.original_name),
+                    short_name: words::short_name(&document.original_name),
+                    taken: words::time(language, &document.taken_at),
+                    badges: badges(&server, &page, &document)?,
+                    is_current: current.as_ref() == Some(&document.id),
+                    id: document.id,
+                })
+            });
+            let rows = rows.collect::<Result<Vec<_>, Error>>()?;
+            Ok::<_, Error>((page, rows))
         })
-        .collect();
+        .await?
+    };
     let mut response = if headers.contains_key("hx-request") {
         render(StatusCode::OK, &DocumentList { documents })
     } else {

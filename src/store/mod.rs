@@ -4,9 +4,11 @@
 
 mod claims;
 mod documents;
+mod history;
 mod ids;
 mod journal;
 mod migrations;
+mod routings;
 mod snapshot;
 
 use std::path::{Path, PathBuf};
@@ -27,14 +29,21 @@ pub use documents::{
     DOCUMENTS_FOLDER, Document, Duplicate, Earlier, Hold, NewDocument, Place, SourceVersion,
     Taking, Waiting,
 };
+pub use history::{Detail, Line, LineCopy, Routing};
 use ids::IdGenerator;
 use journal::Event;
 pub use journal::Pause;
+pub use routings::{
+    Beginning, Begun, Choice, CopyChoice, CopyState, Decisions, Delivered, End, Failed, Failure,
+    Kept, NotStarted, Recovered, Refusal, RoutingState, Settled, Step, StepState, destinations,
+    left_out, withdrawn,
+};
 #[cfg(test)]
 pub use snapshot::SnapshotHistory;
 pub use snapshot::{SnapshotFailure, SnapshotOutcome, check_copy};
 
-use documents::removed_queues_in_use;
+use documents::removed_in_use;
+use routings::Reservations;
 
 pub const DATABASE_FILE: &str = "pointsman.db";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -129,6 +138,8 @@ pub struct Store {
     live: ArcSwapOption<Revision>,
     /// The data folder, without symbolic link and as given.
     data_folders: Vec<PathBuf>,
+    /// The choices that wait their turn or run. Locked after the database.
+    reservations: Mutex<Reservations>,
 }
 
 struct Database {
@@ -162,6 +173,7 @@ impl Store {
             }),
             live: ArcSwapOption::empty(),
             data_folders,
+            reservations: Mutex::default(),
         })
     }
 
@@ -222,7 +234,7 @@ impl Store {
             return Ok(Activation::Unchanged { number: active });
         }
 
-        let in_use = removed_queues_in_use(&transaction, &config)?;
+        let in_use = removed_in_use(&transaction, &self.reservations(), &config)?;
         if !in_use.is_empty() {
             return Err(ActivationError::Refused(in_use));
         }
@@ -359,6 +371,7 @@ fn add_revision(
     let event = Event {
         kind: "revision.activated",
         document_id: None,
+        routing_id: None,
         revision_id: Some(&revision.id),
         data: json!({
             "number": revision.number,

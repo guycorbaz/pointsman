@@ -1,0 +1,21 @@
+{% if let Some(banner) = banner %}
+{# `autofocus` moves the focus, and a screen reader, to the outcome without a script. #}
+<section class="box {{ banner.class() }} banner" id="banner" role="{{ banner.role() }}" tabindex="-1" autofocus{% if let Some(poll) = banner.poll %} hx-get="{{ poll }}" hx-trigger="every 2s" hx-swap="outerHTML" hx-status:5xx="swap:none"{% endif %}>
+  <p><span aria-hidden="true">{{ banner.mark() }}</span> {{ banner.text }}</p>
+  {% if banner.is_pending() %}
+  {% if let Some(meaning) = banner.meaning %}<p>{{ meaning }}</p>{% endif %}
+  {% else if !banner.lines.is_empty() %}
+  <details{% if banner.is_open() %} open{% endif %}>
+    <summary>{{ page.language.text("routing-details") }}</summary>
+    <ul class="outcome">
+      {% for line in banner.lines %}
+      <li><span aria-hidden="true">{{ line.mark }}</span> {{ line.text }}
+        {% if let Some(removal) = line.removal %}{% include "copy_removal.html" %}{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% if let Some(meaning) = banner.meaning %}<p class="muted">{{ meaning }}</p>{% endif %}
+  </details>
+  {% endif %}
+</section>
+{% endif %}

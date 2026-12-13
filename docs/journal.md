@@ -62,6 +62,12 @@ that was waiting to be routed, in the same transaction as `system.restored`. Ref
 | `reason` | `duplicate`, or `restored` |
 | `duplicate_of` | With `duplicate`: the latest document taken before with the same content |
 
+### `document.confirmed`
+
+A person released a held document by choosing an entry for it. It precedes `routing.started`
+in the same transaction. Refers to `document_id`. Its only key is `reason`, the reason of the
+hold: `duplicate` or `restored`.
+
 ### `document.source_kept`
 
 The document was taken, but its file could not be deleted from the input, or came back and
@@ -78,6 +84,100 @@ Refers to `document_id`.
 A file that Pointsman had taken and deleted came back unchanged, and was deleted again. Its
 only key is `input_id`, the input where it was found. Refers to `document_id`, the document
 it was taken as. Written once per deletion.
+
+### `routing.started`
+
+A person chose an entry, and nothing is copied yet. Refers to `document_id`, `routing_id` and
+the `revision_id` whose route applies.
+
+| Key | Content |
+| --- | --- |
+| `queue_id`, `entry_id`, `entry_label` | Where the document was, and the choice |
+| `skipped` | Destinations that already received their copy from an earlier routing |
+
+A routing ends with exactly one of the four events that follow. Each refers to `document_id`
+and `routing_id`.
+
+### `routing.done`
+
+Every copy is delivered and verified; the document is routed. This does not say that the
+receiving applications accepted it. Its only key is `copies`, a list with one object per
+destination:
+
+| Key | Content |
+| --- | --- |
+| `destination_id`, `final_name` | Where the copy went |
+| `already_present` | `true` when the same file was there before Pointsman |
+| `delivered_earlier` | `true` when an earlier routing delivered it. Nothing says that it is still there |
+
+### `routing.refused`
+
+A destination was not ready, and nothing was copied. The document is back in its queue. Its
+only key is `reasons`, a list of objects with `destination_id` and `code`: `missing`,
+`marker_missing`, `not_a_directory`, `not_writable` or `staging_unusable`.
+
+### `routing.failed`
+
+A step failed. The document is back in its queue, partly delivered when a copy stayed.
+
+| Key | Content |
+| --- | --- |
+| `failed_step` | Place of the step in the route, from 0; `null` when no step of the route failed, but a check of a destination or the removal of an earlier copy |
+| `destination_id` | The destination concerned; `null` for `source_unreadable` |
+| `code` | `io_error`, `verify_mismatch`, `timeout`, `name_taken`, `name_exhausted`, `publish_unsupported` or `source_unreadable` |
+| `phase` | `stage` until every copy is verified, then `publish` |
+| `final_name` | With a name that caused the failure: that name |
+| `removed` | Destinations whose copy was removed again |
+| `kept` | Copies that stayed, as objects with `destination_id`, `final_name` and `why`: `not_allowed`, `missing`, `changed` or `io_error` |
+| `uncertain` | Destinations that may or may not have received their copy |
+
+### `routing.incomplete`
+
+Pointsman stopped during the routing, and found it at its next start. The document is back in
+its queue; nothing is resumed.
+
+| Key | Content |
+| --- | --- |
+| `copies` | Copies that were finished, as objects with `destination_id`, `final_name` and `state`: `present`, `gone` or `changed` |
+| `parts_removed` | Number of temporary files deleted |
+| `probed` | Number of steps that were looked up at their destination, because the stop left open how they ended |
+| `uncertain` | Destinations that may or may not have received their copy |
+
+### `routing.settled`
+
+Pointsman found out what had become of a step that an earlier routing left open. Refers to
+`document_id` and to the `routing_id` of that routing.
+
+| Key | Content |
+| --- | --- |
+| `destination_id`, `final_name` | The copy in question |
+| `state` | `not_published`, `present`, `gone`, `changed` or `removed` |
+
+### `copy.removed`
+
+Pointsman deleted its own unchanged copy. This event and the next three refer to
+`document_id` and to the `routing_id` that delivered the copy.
+
+| Key | Content |
+| --- | --- |
+| `copy_id`, `destination_id`, `final_name` | The copy |
+| `confirmed_by_person` | `true` when a person asked for it, `false` after a failed routing where `allow_delete` is on |
+
+### `copy.left`
+
+A person routed the document with an entry that leaves out this copy, and chose to leave it.
+Its keys are `copy_id`, `destination_id` and `final_name`.
+
+### `copy.gone`
+
+A delivered copy is no longer at its path: it was taken, moved or deleted. It still counts as
+delivered. Its keys are `copy_id`, `destination_id` and `consumer`, what the destination was
+said to do with its files.
+
+### `copy.changed`
+
+Another content is at the path of a delivered copy. Pointsman never deletes it, and the copy
+still counts as delivered. Its keys are `copy_id` and `destination_id`.
 
 ### `input.unavailable`
 

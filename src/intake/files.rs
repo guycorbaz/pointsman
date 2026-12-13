@@ -1,17 +1,16 @@
 //! What intake does with files. Nothing here logs: errors go up without a path.
 
 use std::ffi::OsString;
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use rustix::fs::{Advice, OFlags, fadvise, statvfs};
+use rustix::fs::statvfs;
 use sha2::{Digest, Sha256};
 
+use crate::files::{hex, open_regular, pump, read_back, sync_folder};
 use crate::store::SourceVersion;
-
-const BUFFER: usize = 256 * 1024;
 
 /// A complete PDF file has its end mark within its last bytes, this many.
 const PDF_TAIL: u64 = 1024;
@@ -83,7 +82,7 @@ pub trait Files: Send + Sync {
 
     /// Whether a source ends as its type requires; true for a type without such a rule.
     fn is_complete(&self, source: &Path) -> io::Result<bool> {
-        let mut file = open_source(source)?;
+        let mut file = open_regular(source)?;
         let mut start = Vec::new();
         Read::by_ref(&mut file).take(5).read_to_end(&mut start)?;
         let size = file.seek(SeekFrom::End(0))?;
@@ -95,7 +94,7 @@ pub trait Files: Send + Sync {
 
     /// The fingerprint of a source, or `None` when it is no longer the expected file.
     fn source_fingerprint(&self, source: &Path, expected: Identity) -> io::Result<Option<String>> {
-        let mut file = open_source(source)?;
+        let mut file = open_regular(source)?;
         if identity(&file.metadata()?) != expected {
             return Ok(None);
         }
@@ -117,7 +116,7 @@ pub trait Files: Send + Sync {
         expected: Identity,
         target: &Path,
     ) -> Result<Option<String>, CopyError> {
-        let mut source = open_source(source).map_err(CopyError::Source)?;
+        let mut source = open_regular(source).map_err(CopyError::Source)?;
         let metadata = source.metadata().map_err(CopyError::Source)?;
         if identity(&metadata) != expected {
             return Ok(None);
@@ -136,17 +135,9 @@ pub trait Files: Send + Sync {
         Ok((size == expected.version.size).then(|| hex(&hash)))
     }
 
-    /// The fingerprint of a stored file, read from the disk as far as the system
-    /// allows: dropping its cached pages is a request, not an order.
+    /// The fingerprint of a stored file, read from the disk.
     fn read_back(&self, stored: &Path) -> io::Result<String> {
-        let mut file = File::open(stored)?;
-        let _ = fadvise(&file, 0, None, Advice::DontNeed);
-        let mut hash = Sha256::new();
-        pump(&mut file, |bytes| {
-            hash.update(bytes);
-            Ok::<_, io::Error>(())
-        })??;
-        Ok(hex(&hash))
+        read_back(stored)
     }
 
     /// Moves a verified copy to its final place, for good when this returns.
@@ -180,54 +171,6 @@ fn identity(metadata: &Metadata) -> Identity {
         },
         inode: metadata.ino(),
     }
-}
-
-/// Opens a file of an input, where another program may put a link or a pipe under
-/// the name at any moment: the first is refused, the second does not block.
-fn open_source(path: &Path) -> io::Result<File> {
-    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(flags.bits().cast_signed())
-        .open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    Ok(file)
-}
-
-/// Passes a file on in pieces. The outer error comes from the file, the inner one
-/// from `sink`.
-fn pump<E>(
-    file: &mut File,
-    mut sink: impl FnMut(&[u8]) -> Result<(), E>,
-) -> io::Result<Result<(), E>> {
-    let mut buffer = vec![0; BUFFER];
-    loop {
-        let count = match file.read(&mut buffer) {
-            Ok(0) => return Ok(Ok(())),
-            Ok(count) => count,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        };
-        if let Err(error) = sink(&buffer[..count]) {
-            return Ok(Err(error));
-        }
-    }
-}
-
-/// Makes the names in the folder of `path` durable.
-fn sync_folder(path: &Path) -> io::Result<()> {
-    let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    File::open(folder)?.sync_all()
-}
-
-fn hex(hash: &Sha256) -> String {
-    hash.clone()
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 /// Judges a file by its first bytes and its last ones.
@@ -290,8 +233,8 @@ mod tests {
         std::os::unix::fs::symlink(&file, &link).unwrap();
         let made = std::process::Command::new("mkfifo").arg(&pipe).status();
         assert!(made.unwrap().success());
-        assert!(open_source(&file).is_ok());
-        assert!(open_source(&link).is_err());
-        assert!(open_source(&pipe).is_err());
+        assert!(open_regular(&file).is_ok());
+        assert!(open_regular(&link).is_err());
+        assert!(open_regular(&pipe).is_err());
     }
 }

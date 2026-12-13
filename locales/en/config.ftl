@@ -109,6 +109,8 @@ config-release-value = release must be true.
 config-state-in-use =
     { $kind ->
         [queue] The queue
+        [entry] The entry
+        [destination] The destination
        *[other] { $kind }
     } { $id } cannot be removed or renamed: { $count ->
         [one] 1 document still needs it

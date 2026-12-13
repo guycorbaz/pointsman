@@ -64,7 +64,7 @@ fn existing(path: &str) -> Option<PathBuf> {
 ///
 /// Device numbers would not do: two bind mounts of one file system share theirs,
 /// and a rename from one to the other fails all the same.
-fn mount_id<'m>(mounts: &'m str, path: &Path) -> Option<&'m str> {
+pub fn mount_id<'m>(mounts: &'m str, path: &Path) -> Option<&'m str> {
     let mut best: Option<(usize, &str)> = None;
     for line in mounts.lines() {
         let mut fields = line.split(' ');

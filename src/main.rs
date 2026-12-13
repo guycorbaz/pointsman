@@ -1,9 +1,11 @@
 mod auth;
 mod cli;
 mod config;
+mod files;
 mod i18n;
 mod intake;
 mod jobs;
+mod routing;
 mod store;
 mod task;
 mod web;
@@ -25,8 +27,9 @@ use tokio::sync::oneshot;
 
 use intake::Intake;
 use jobs::Jobs;
+use routing::Executor;
 use store::Store;
-use task::Task;
+use task::{Bell, Task};
 
 const PORT_VARIABLE: &str = "POINTSMAN_PORT";
 const DEFAULT_PORT: u16 = 8080;
@@ -59,11 +62,15 @@ fn run() -> Result<(), String> {
             let store = open_store(&data_folder(env::var_os(DATA_VARIABLE)))?;
             // Read now, so that an unreadable revision stops the start, not each page.
             store.active().map_err(|error| error.to_string())?;
-            // Before anything can show, take or copy a document.
+            let store = Arc::new(store);
+            // Before anything can show, take or copy a document. The documents of the
+            // routings that the last stop cut short are back in their queues before a
+            // restore holds what waits there.
+            let (executor, bell) = Executor::new(store.clone());
+            executor.recover().map_err(|error| error.to_string())?;
             store
                 .hold_after_restore()
                 .map_err(|error| error.to_string())?;
-            let store = Arc::new(store);
             // The error holds no path, as everything else that may be logged.
             let intake = Intake::new(store.clone()).map_err(|error| {
                 format!(
@@ -72,7 +79,7 @@ fn run() -> Result<(), String> {
                 )
             })?;
             let jobs = Jobs::new(store.clone(), intake.monitor());
-            serve(port, store, intake, jobs)
+            serve(port, store, intake, jobs, (executor, bell))
                 .map_err(|error| format!("cannot serve on port {port}: {error}"))
         }
         ["healthcheck"] => {
@@ -115,15 +122,25 @@ fn parse_port(value: Option<OsString>) -> Result<u16, String> {
 }
 
 #[tokio::main]
-async fn serve(port: u16, store: Arc<Store>, intake: Intake, jobs: Jobs) -> io::Result<()> {
+async fn serve(
+    port: u16,
+    store: Arc<Store>,
+    intake: Intake,
+    jobs: Jobs,
+    (executor, bell): (Executor, Bell),
+) -> io::Result<()> {
     // As PID 1 in the container, the process gets no default signal action.
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
 
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?;
     tracing::info!(port, version = env!("CARGO_PKG_VERSION"), "listening");
-    let router = web::router(store, intake.monitor());
-    let tasks = [Task::start(intake)?, Task::start(jobs)?];
+    let router = web::router(store, intake.monitor(), executor.desk());
+    let tasks = [
+        Task::start(intake)?,
+        Task::start(jobs)?,
+        Task::start_with(executor, bell)?,
+    ];
     let (stop, stopped) = oneshot::channel::<()>();
     let mut server = pin!(
         axum::serve(listener, router)

@@ -13,6 +13,12 @@ overview-held =
         [one] { $count } retenu
        *[other] { $count } retenus
     }
+overview-partial =
+    { $count ->
+        [one] { $count } partiellement livré
+       *[other] { $count } partiellement livrés
+    }
+overview-routing-running = Envoi en cours depuis { $age }
 
 # ---- The state of the inputs ----
 
@@ -89,7 +95,6 @@ queue-no-preview = Pas d'aperçu pour ce type de fichier.
 queue-file-unreadable = Le fichier ne peut pas être lu.
 queue-entries = Entrées
 queue-no-entries = Cette file n'a pas encore d'entrée. Ajoutez-en une dans la configuration.
-queue-routing-unavailable = L'envoi n'est pas encore disponible : ces entrées ne peuvent pas être choisies dans cette version.
 queue-skip = Passer au document suivant
 queue-empty = Rien en attente dans { $queue }.
 queue-empty-hint = Un nouveau fichier apparaît ici quand il n'a plus changé pendant le temps réglé pour son dossier d'entrée.

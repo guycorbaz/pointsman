@@ -122,6 +122,7 @@ impl Store {
         let event = Event {
             kind,
             document_id: None,
+            routing_id: None,
             revision_id: None,
             data,
         };
@@ -190,6 +191,7 @@ impl Store {
             let event = Event {
                 kind,
                 document_id,
+                routing_id: None,
                 revision_id: None,
                 data,
             };

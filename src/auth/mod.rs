@@ -99,6 +99,12 @@ pub enum Action {
     View,
     /// Claim and skip the documents of a queue.
     Triage,
+    /// Choose an entry for a document.
+    Route,
+    /// Route a document that is held. Only a person may.
+    ConfirmHold,
+    /// Have a delivered copy removed. Only a person may.
+    RemoveCopy,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -109,12 +115,12 @@ pub enum Scope<'a> {
 }
 
 /// The one access check. It allows everything until users exist.
-pub fn may(_actor: &Actor, action: Action, scope: Scope) -> bool {
+pub fn may(actor: &Actor, action: Action, scope: Scope) -> bool {
+    let is_person = actor.kind() == ActorKind::Person;
     match (action, scope) {
         (Action::Configure, Scope::Install) => true,
-        (Action::View | Action::Triage, Scope::Queue(_)) => true,
-        (Action::Configure, Scope::Queue(_)) | (Action::View | Action::Triage, Scope::Install) => {
-            false
-        }
+        (Action::View | Action::Triage | Action::Route, Scope::Queue(_)) => true,
+        (Action::ConfirmHold | Action::RemoveCopy, Scope::Queue(_)) => is_person,
+        (Action::Configure, Scope::Queue(_)) | (_, Scope::Install) => false,
     }
 }

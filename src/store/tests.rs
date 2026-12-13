@@ -1,9 +1,11 @@
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 use super::claims::LEASE;
 use super::documents::EARLIER_DOCUMENTS;
 use super::*;
 use crate::auth::PersonActor;
+use crate::files::hex;
 
 pub const MINIMAL: &str = "schema = 1\n";
 
@@ -45,7 +47,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap()
     };
-    assert_eq!(version(), 2);
+    assert_eq!(version(), 3);
 
     let store = Store::open(folder.path()).unwrap();
     store
@@ -53,7 +55,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
         .unwrap();
     drop(store);
     let store = Store::open(folder.path()).unwrap();
-    assert_eq!(version(), 2);
+    assert_eq!(version(), 3);
     assert_eq!(store.active().unwrap().unwrap().number, 1);
 }
 
@@ -81,15 +83,15 @@ fn a_database_of_a_newer_version_is_left_alone() {
     let (folder, store) = open();
     drop(store);
     raw(folder.path())
-        .pragma_update(None, "user_version", 3)
+        .pragma_update(None, "user_version", 4)
         .unwrap();
     let error = Store::open(folder.path()).err().unwrap();
     assert!(
         matches!(
             error,
             Error::NewerDatabase {
-                found: 3,
-                supported: 2
+                found: 4,
+                supported: 3
             }
         ),
         "{error}"
@@ -328,6 +330,15 @@ pub fn add_document(store: &Store, name: &str, content: &[u8]) -> String {
     let id = store.new_document_id().unwrap();
     let fingerprint = format!("{:0>64}", id.replace('-', ""));
     take(store, &id, name, content, &fingerprint);
+    id
+}
+
+/// Adds a document whose fingerprint is the one of its content, as intake does.
+pub fn add_file(store: &Store, name: &str, content: &[u8]) -> String {
+    let id = store.new_document_id().unwrap();
+    let mut hash = Sha256::new();
+    hash.update(content);
+    take(store, &id, name, content, &hex(&hash));
     id
 }
 

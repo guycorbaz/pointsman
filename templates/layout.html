@@ -15,12 +15,19 @@
     <a class="nav-queue" href="/queues/{{ queue.id }}"{% if page.is_current(queue) %} aria-current="page"{% endif %}>{{ queue.label }} <span class="badge">{{ queue.waiting.count }}</span>{% if queue.needs_attention() %} <span class="attention-dot"></span><span class="visually-hidden">{{ page.language.text("nav-needs-attention") }}</span>{% endif %}</a>
     {% endfor %}
     {% if page.context.active.is_some() %}
-    <a class="nav-right" href="/config">{{ page.language.text("nav-configuration") }}</a>
+    <a class="nav-right" href="/history">{{ page.language.text("nav-recent-routings") }}</a>
+    <a href="/config">{{ page.language.text("nav-configuration") }}</a>
     {% endif %}
   </nav>
   <main{% block main_class %}{% endblock %}>
     {% if page.context.is_invalid() %}
     <p class="box box-warning"><span aria-hidden="true">⚠</span> {{ page.language.text("configurator-invalid-active") }} <a href="/config">{{ page.language.text("nav-configuration") }}</a></p>
+    {% endif %}
+    {% if page.is_routing_over() %}
+    <p class="box box-danger"><span aria-hidden="true">✗</span> {{ page.language.text("routing-over") }}</p>
+    {% endif %}
+    {% if let Some((notice, details)) = page.routing_stalled() %}
+    <p class="box box-warning"><span aria-hidden="true">⚠</span> {{ notice }} <a href="{{ details }}">{{ page.language.text("routing-details") }}</a></p>
     {% endif %}
     {% if let Some(notice) = page.space_paused() %}
     <p class="box box-danger"><span aria-hidden="true">✗</span> {{ notice }}</p>

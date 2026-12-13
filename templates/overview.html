@@ -2,6 +2,9 @@
 {% block main %}
     <h1>{{ page.language.text("app-name") }}</h1>
     {% include "input_notices.html" %}
+    {% if let Some(running) = running %}
+    <p class="box box-neutral"><span aria-hidden="true">…</span> {{ running.text }} <a href="{{ running.details }}">{{ page.language.text("routing-details") }}</a></p>
+    {% endif %}
     <section class="panel">
       <h2>{{ page.language.text("overview-queues") }}</h2>
       {% if queues.is_empty() %}
@@ -16,6 +19,7 @@
           <span>{{ queue.count }}</span>
           {% if let Some(oldest) = queue.oldest %}<span class="muted">{{ oldest }}</span>{% endif %}
           {% if let Some(held) = queue.held %}<span class="condition-badge">{{ held }}</span>{% endif %}
+          {% if let Some(partial) = queue.partial %}<span class="condition-badge">{{ partial }}</span>{% endif %}
         </li>
         {% endfor %}
       </ul>

@@ -2,8 +2,10 @@ app-name = Pointsman
 app-version = Version { $version }
 nav-label = Main navigation
 nav-configuration = Configuration
+nav-recent-routings = Recent routings
 nav-needs-attention = needs attention
 request-cross-site-refused = This change was refused because it did not come from a Pointsman page. Nothing changed. Reload the page and try again.
+server-unreachable = Pointsman does not answer. Check the network, then look in "Recent routings" whether the document was routed.
 error-title = Error
 error-internal = Pointsman could not complete this request because of an internal error. The log of the container tells more.
 

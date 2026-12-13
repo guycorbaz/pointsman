@@ -25,9 +25,12 @@ Planned features:
 Status: early development. The program is configured in the browser or with
 a TOML file ([docs/configuration.md](docs/configuration.md)), takes the files of its input folders into
 queues, and shows each document with a preview. A document whose content was taken before is
-held, with a link to the earlier one. It does not route documents yet. A file that was
-taken leaves its input folder and stays in Pointsman's data folder: use test folders, or
-copies of your files, until routing is available.
+held, with a link to the earlier one. Choosing an entry copies the document to every
+destination of its route: each copy is verified before it gets its name, no file is ever
+overwritten, and a routing that fails can be finished later without a second delivery.
+[docs/destination-contract.md](docs/destination-contract.md) says what the receiving
+applications can rely on, and what to check first. The original stays in Pointsman's data
+folder.
 
 Each night Pointsman writes a consistent snapshot of its data, for your own backup to copy:
 [docs/backup-and-restore.md](docs/backup-and-restore.md) says how, and how to restore it.
