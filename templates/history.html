@@ -1,0 +1,37 @@
+{% extends "layout.html" %}
+{% block title %}{{ page.language.text("history-title") }} · {% endblock %}
+{% block main_class %} class="configurator"{% endblock %}
+{% block main %}
+    <h1>{{ page.language.text("history-title") }}</h1>
+    {% if rows.is_empty() %}
+    <p>{{ page.language.text("history-empty") }}</p>
+    {% else %}
+    <div class="table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{{ page.language.text("history-time") }}</th>
+            <th scope="col">{{ page.language.text("history-document") }}</th>
+            <th scope="col">{{ page.language.text("history-entry") }}</th>
+            <th scope="col">{{ page.language.text("history-outcome") }}</th>
+            <th scope="col">{{ page.language.text("history-actor") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            <td>{{ row.time }}</td>
+            <td><a href="/routings/{{ row.id }}" title="{{ row.name }}">{{ row.short_name }}</a></td>
+            <td>{{ row.entry }}</td>
+            <td><span aria-hidden="true">{{ row.mark }}</span> {{ row.outcome }}</td>
+            <td>{{ row.actor }}{% if let Some(confirmed_by) = row.confirmed_by %} · {{ confirmed_by }}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    {% if let Some(older) = older %}
+    <p><a class="button" href="{{ older }}">{{ page.language.text("history-older") }}</a></p>
+    {% endif %}
+{% endblock %}

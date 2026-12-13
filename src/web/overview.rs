@@ -12,14 +12,21 @@ use super::page::{Context, InputLine, Page, QueueLine, render};
 use super::words;
 use crate::i18n::Language;
 use crate::intake::{InputStatus, Reason, Space};
+use crate::routing::Activity;
 
 #[derive(Template)]
 #[template(path = "overview.html")]
 struct Overview {
     page: Page,
+    running: Option<RunningRouting>,
     queues: Vec<QueueRow>,
     /// Empty when no input has anything to show.
     inputs: Vec<InputRow>,
+}
+
+struct RunningRouting {
+    text: String,
+    details: String,
 }
 
 struct QueueRow {
@@ -28,6 +35,7 @@ struct QueueRow {
     count: String,
     oldest: Option<String>,
     held: Option<String>,
+    partial: Option<String>,
 }
 
 struct InputRow {
@@ -51,6 +59,7 @@ pub async fn show(language: Language, Extension(context): Extension<Arc<Context>
         return Redirect::to(&format!("/queues/{}", queue.id)).into_response();
     }
     let now = Timestamp::now();
+    let some = |key, count: u64| (count > 0).then(|| language.text_with(key, [("count", count)]));
     let queues = context
         .queues
         .iter()
@@ -62,9 +71,8 @@ pub async fn show(language: Language, Extension(context): Extension<Arc<Context>
                 let age = words::age(language, oldest, now);
                 language.text_with("overview-oldest", [("age", age)])
             }),
-            held: queue
-                .needs_attention()
-                .then(|| language.text_with("overview-held", [("count", queue.waiting.held)])),
+            held: some("overview-held", queue.waiting.held),
+            partial: some("overview-partial", queue.waiting.partial),
         })
         .collect();
     let has_news = |input: &InputLine| {
@@ -80,11 +88,20 @@ pub async fn show(language: Language, Extension(context): Extension<Arc<Context>
     } else {
         Vec::new()
     };
+    let running = context.routing.as_ref().and_then(|health| {
+        let (id, age) = health.running.as_ref()?;
+        let age = words::age(language, now - *age, now);
+        Some(RunningRouting {
+            text: language.text_with("overview-routing-running", [("age", age)]),
+            details: format!("/routings/{id}"),
+        })
+    });
     let page = Page::new(language, context);
     render(
         StatusCode::OK,
         &Overview {
             page,
+            running,
             queues,
             inputs,
         },
@@ -95,6 +112,10 @@ fn needs_attention(context: &Context) -> bool {
     context.is_invalid()
         || context.space != Space::Enough
         || context.snapshot.is_some()
+        || context
+            .routing
+            .as_ref()
+            .is_some_and(|health| matches!(health.activity, Activity::Stalled | Activity::Over))
         || context.queues.iter().any(QueueLine::needs_attention)
         || context
             .inputs

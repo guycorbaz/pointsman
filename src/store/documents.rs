@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
 use super::journal::{Event, record};
+use super::routings::{Reservations, RoutingState, documents_needing};
 use super::{Database, Error, Store, now, stored_time, write};
 use crate::auth::Actor;
 use crate::config::{Code, Config, Finding};
@@ -36,6 +37,13 @@ pub struct Document {
     pub taken_at: String,
     /// Why it waits for a person, when it is held.
     pub hold: Option<Hold>,
+    /// Whether a routing sends it now.
+    pub routing: bool,
+    /// Whether a destination received it, or had it already, although no routing of it
+    /// is done.
+    pub partly_delivered: bool,
+    /// How its last routing ended.
+    pub last_outcome: Option<RoutingState>,
 }
 
 /// Why a document is held.
@@ -78,7 +86,12 @@ pub(super) const COLUMNS: &str = concat!(
          (SELECT json_extract(data, '$.snapshot_at') FROM journal_events
           WHERE kind = 'system.restored' AND at = documents.state_changed_at
           ORDER BY id DESC LIMIT 1),
-         state_changed_at), NULL)"
+         state_changed_at), NULL),
+     state = 'routing',
+     state IN ('queued', 'held') AND EXISTS (SELECT 1 FROM copies
+         WHERE copies.document_id = documents.id AND copies.state <> 'removed'),
+     (SELECT routings.state FROM routings WHERE routings.document_id = documents.id
+      ORDER BY started_at DESC, id DESC LIMIT 1)"
 );
 
 impl Document {
@@ -99,6 +112,9 @@ impl Document {
                 (None, Some(snapshot_at)) => Some(Hold::Restored { snapshot_at }),
                 (None, None) => None,
             },
+            routing: row.get(10)?,
+            partly_delivered: row.get(11)?,
+            last_outcome: row.get(12)?,
         })
     }
 }
@@ -168,6 +184,8 @@ pub struct Waiting {
     pub held: u64,
     /// How many of these are held since a restore.
     pub restored: u64,
+    /// How many are partly delivered.
+    pub partial: u64,
     /// When the oldest document was taken.
     pub oldest: Option<Timestamp>,
 }
@@ -242,6 +260,7 @@ impl Store {
         let mut event = Event {
             kind: "document.taken",
             document_id: Some(document.id),
+            routing_id: None,
             revision_id: Some(&revision_id),
             data: json!({
                 "input_id": document.input_id,
@@ -261,6 +280,7 @@ impl Store {
             let event = Event {
                 kind: "document.held",
                 document_id: Some(document.id),
+                routing_id: None,
                 revision_id: None,
                 data: json!({"reason": DUPLICATE, "duplicate_of": earlier}),
             };
@@ -324,6 +344,7 @@ impl Store {
         let event = Event {
             kind: "document.source_reappeared",
             document_id: Some(document_id),
+            routing_id: None,
             revision_id: None,
             data: json!({"input_id": input_id}),
         };
@@ -354,6 +375,7 @@ impl Store {
         let event = Event {
             kind: "document.source_kept",
             document_id: Some(document_id),
+            routing_id: None,
             revision_id: None,
             data: json!({"input_id": input_id, "reason": reason}),
         };
@@ -367,7 +389,11 @@ impl Store {
         let database = self.database();
         let mut statement = database.connection.prepare_cached(&format!(
             "SELECT queue_id, COUNT(*), MIN(taken_at), SUM(state = 'held'),
-                 COUNT(*) FILTER (WHERE held_reason = 'restored') FROM documents
+                 COUNT(*) FILTER (WHERE held_reason = 'restored'),
+                 COUNT(*) FILTER (WHERE state IN ('queued', 'held')
+                     AND EXISTS (SELECT 1 FROM copies
+                     WHERE copies.document_id = documents.id AND copies.state <> 'removed'))
+             FROM documents
              WHERE state IN {IN_QUEUE} GROUP BY queue_id"
         ))?;
         let waiting = statement
@@ -377,6 +403,7 @@ impl Store {
                     count: row.get::<_, i64>(1)?.unsigned_abs(),
                     held: row.get::<_, i64>(3)?.unsigned_abs(),
                     restored: row.get::<_, i64>(4)?.unsigned_abs(),
+                    partial: row.get::<_, i64>(5)?.unsigned_abs(),
                     oldest: oldest.parse().ok(),
                 };
                 Ok((row.get(0)?, waiting))
@@ -421,29 +448,35 @@ impl Store {
         Ok(place)
     }
 
-    /// An error for each queue that holds documents and that `config` lacks.
-    pub fn removed_queues_in_use(&self, config: &Config) -> Result<Vec<Finding>, Error> {
-        Ok(removed_queues_in_use(&self.database().connection, config)?)
+    /// An error for each queue, entry and destination that a document still needs and
+    /// that `config` lacks.
+    pub fn removed_in_use(&self, config: &Config) -> Result<Vec<Finding>, Error> {
+        let database = self.database();
+        Ok(removed_in_use(
+            &database.connection,
+            &self.reservations(),
+            config,
+        )?)
     }
 }
 
-pub(super) fn removed_queues_in_use(
+pub(super) fn removed_in_use(
     connection: &Connection,
+    reservations: &Reservations,
     config: &Config,
 ) -> rusqlite::Result<Vec<Finding>> {
-    let mut statement = connection.prepare_cached(&format!(
-        "SELECT queue_id, COUNT(*) FROM documents
-         WHERE state IN {IN_QUEUE} GROUP BY queue_id ORDER BY queue_id"
-    ))?;
-    let used: Vec<(String, i64)> = statement
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<_, _>>()?;
-    Ok(used
+    let exists = |kind: &str, id: &str| match kind {
+        "queue" => config.queues.iter().any(|queue| queue.id == id),
+        "entry" => config.entries.iter().any(|entry| entry.id == id),
+        _ => config.destinations.iter().any(|one| one.id == id),
+    };
+    let needs = documents_needing(connection, reservations, IN_QUEUE)?;
+    Ok(needs
         .iter()
-        .filter(|(id, _)| config.queues.iter().all(|queue| queue.id != *id))
-        .map(|(id, count)| {
-            let count = count.to_string();
-            let args = [("kind", "queue"), ("id", id.as_str()), ("count", &count)];
+        .filter(|((kind, id), _)| !exists(kind, id))
+        .map(|((kind, id), documents)| {
+            let count = documents.len().to_string();
+            let args = [("kind", *kind), ("id", id.as_str()), ("count", &count)];
             Finding::new(Code::StateInUse, "", None, &args)
         })
         .collect())

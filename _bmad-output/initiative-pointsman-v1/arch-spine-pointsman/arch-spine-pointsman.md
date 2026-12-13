@@ -4,7 +4,7 @@ template: arch-spine
 version: 1.3.0
 status: final
 created: "2026-12-11"
-updated: "2026-12-12"
+updated: "2026-12-13"
 sources:
   - _bmad-output/initiative-pointsman-v1/initiative-pointsman-v1.md
   - _bmad-output/initiative-pointsman-v1/prd-pointsman/prd-pointsman.md
@@ -269,7 +269,7 @@ Telemetry hooks for the OKRs, all read from the database (no external telemetry,
 - **Rule:** a document row holds `queue_id` and `state`. States are the PRD's: `queued`, `held`, `routing`, `routed`, `expired`.
 - **Rule:** a `held` document carries a reason: `duplicate` (AD-7, from E02), `restored` (AD-36, from E02). Only a person releases a hold (AD-38); the release is journaled with that person.
 - **Rule (E02-OQ-24, decided 2026-12-12):** E02 offers no discard exit for a held duplicate; it waits until a person confirms. Trash arrives with E03.
-- **Rule:** a `queued` document with at least one copy in state `present` (AD-35) is **partially delivered**. This is derived from the copies, not a sixth state.
+- **Rule:** a waiting document with at least one delivered copy (AD-35) is **partially delivered**. This is derived from the copies, not a sixth state.
 - **Rule:** an entry that opens a queue changes `queue_id`; the state stays `queued`.
 - **Rule:** every state change goes through one `store` function. That function writes the journal event in the same transaction.
 
@@ -302,7 +302,7 @@ stateDiagram-v2
 - **Rule:** IF the final name exists with the same fingerprint, THEN the step is done as `already_present`; the copy is tracked as not Pointsman's own (AD-35). IF it exists with other content, THEN the destination's collision policy applies: add ` (2)`, ` (3)` and so on before the extension, or fail the step with `name_taken` (WF-C5). The executor never overwrites.
 - **Rule (WF-I4):** every file operation of a step runs on a blocking thread under a deadline (the destination's `copy_timeout`). IF the deadline passes, THEN the step fails with `timeout`; a publish that timed out leaves its step `uncertain`, which the next routing of that document, or the next start, probes (AD-12).
 - **Rule:** IF a step fails during the stage phase, THEN nothing is published: the executor removes the `.part` files, sets the routing to `failed` and returns the document to its queue.
-- **Rule:** IF a step fails during the publish phase, THEN the executor removes the copies this routing published only WHERE the destination allows deletion (AD-34), each only if it still matches the fingerprint and is not `already_present`. Every other copy stays, is tracked as `present`, and the document returns to its queue partially delivered (INV-1 restated, AD-35).
+- **Rule:** IF a step fails during the publish phase, THEN the executor removes the copies this routing published only WHERE the destination allows deletion (AD-34), each only if it still matches the fingerprint and is not `already_present`. Every other copy stays, is tracked (AD-35), and the document returns to its queue partially delivered (INV-1 restated, AD-35).
 - **Rule:** WHEN every copy is published, the executor sets the routing to `done` and the document to `routed`; from E03 it adds or refreshes the fingerprint in the fingerprint index. "Done" means delivered and verified, not accepted by the consumer.
 - **Rule:** routing states are `running`, `done`, `failed`, `refused`, `incomplete` and `undone`; no epic adds another without amending this AD.
 - **Rule:** the executor creates only the option list's configured subfolder, inside an existing option folder (INV-6).
@@ -406,10 +406,11 @@ stateDiagram-v2
 - **Prevents:** a document returned to its queue while copies stay downstream unaccounted for (WF-B1); a re-route that delivers a second copy to a consumer that already took one (RM-I3); a different entry leaving a stray copy nobody knows of.
 - **Rule:** `store` keeps one `copies` row per file Pointsman placed in, or found already present at, a destination for a document: destination, folder, final name, routing, step, and `already_present`. A copy's state is `present`, `removed` (Pointsman deleted it, fingerprint matched), `gone` (not at its path when Pointsman looked), `changed` (other content at its path; never deleted) or `left` (a person chose to leave it downstream).
 - **Rule:** a copy row commits in the same transaction as the step that published it (AD-11).
-- **Rule:** a document is partially delivered WHILE it is `queued` and holds a `present` copy (AD-10). Its delivered copies are those rows.
-- **Rule:** WHEN a routing starts on a partially delivered document, every copy step whose destination already holds a `present` copy of this document is skipped as already delivered; only the missing copies are staged and published. Before skipping, the executor checks the copy still matches at its path; IF not, it updates the copy state and delivers the copy again.
-- **Rule (E02-OQ-23c, decided 2026-12-12):** "same entry" is read per destination: whatever entry is chosen, a destination that already holds a `present` copy is skipped.
-- **Rule (E02-OQ-23a, decided 2026-12-12):** IF the chosen entry's route leaves out a destination that holds a `present` copy, THEN the routing starts only with a person's decision for each such copy, `leave` preselected, and one confirmation: remove it (AD-34) or leave it (`left`, tracked and reported; from E03 an incident "downstream correction needed").
+- **Rule (decided by the administrator 2026-12-13):** a copy is **delivered** in every state but `removed`: also when it is `gone`, `changed` or `left`. A document is partially delivered WHILE it waits (`queued` or `held`) with a delivered copy (AD-10).
+- **Rule:** WHEN a routing starts on a partially delivered document, every copy step whose destination already has a delivered copy of this document is skipped; only the missing copies are staged and published. The executor looks whether the copy still matches at its path; IF not, it records and journals the new state, and does not deliver the copy again.
+- **Rule (decided by the administrator 2026-12-13):** Pointsman never delivers twice by itself, whatever the consumer. To deliver a copy again, a person takes the file from Pointsman's page. This replaces the rule that delivered a `gone` or `changed` copy again.
+- **Rule (E02-OQ-23c, decided 2026-12-12):** "same entry" is read per destination: whatever entry is chosen, a destination that already has a delivered copy is skipped.
+- **Rule (E02-OQ-23a, decided 2026-12-12):** IF the chosen entry's route leaves out a destination that has a delivered copy, THEN the routing starts only after one confirmation, with a person's decision for each such copy that is `present`, `leave` preselected (a `gone` or `changed` one is listed without a choice): remove it (AD-34) or leave it (`left`, tracked and reported; from E03 an incident "downstream correction needed").
 - **Rule:** a person may remove a copy of a partially delivered document at any time, with confirmation. Pointsman deletes it only if it still matches the fingerprint and is not `already_present`.
 - **Rule:** copy removals and leave decisions are person-only actions (AD-38), journaled with the person.
 - **Why:** the copies table is the memory INV-1 restated needs. Undo (E03), the "copy not taken after delay" incident (E03), the restore check (AD-36) and the journal export (AD-39) read the same rows.

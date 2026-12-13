@@ -15,7 +15,7 @@ use toml::de::DeTable;
 pub use canonical::to_canonical_toml;
 pub use draft::{Draft, Kind, locate};
 pub use finding::{Code, Finding, Severity, quote};
-pub use folders::check_folders;
+pub use folders::{check_folders, mount_id};
 pub use form::Fields;
 
 /// The schema this version reads and writes.

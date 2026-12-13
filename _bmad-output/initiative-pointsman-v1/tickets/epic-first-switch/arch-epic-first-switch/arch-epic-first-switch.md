@@ -4,7 +4,7 @@ template: arch-epic
 version: 1.4.0
 status: final
 created: "2026-12-11"
-updated: "2026-12-12"
+updated: "2026-12-13"
 epic: E02
 parent: _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md
 sources:
@@ -53,6 +53,8 @@ Epic ticket: [E02: First switch](../epic-first-switch.md). Epic PRD (John, draft
 **Update 1.3.0 (2026-12-12).** Applies the administrator's acceptance of every joint recommendation on E02-OQ-21 to E02-OQ-29 ([epic ticket](../epic-first-switch.md) Notes, 2026-12-12): `watches_subfolders`, `file_mode`, `file_group` and `on_name_taken = "refuse"` are kept as advanced settings (E02-OQ-29); the publish order (keeps and unknown last, E02-OQ-23b), the per-destination reading of "same entry" (E02-OQ-23c) and the per-copy choice with `leave` preselected and one confirmation (E02-OQ-23a) are decided; E02 has no discard exit for a held duplicate (E02-OQ-24) and no "take it anyway" for a possibly incomplete file (E02-OQ-25); the defaults are decided (E02-OQ-26); the stories build in the order S4, S2, S5, S6, S3, S1 (E02-OQ-27, E02-OQ-28). Alert emails now belong to the new epic E10 (spine AD-16).
 
 **Update 1.4.0 (2026-12-12), final.** Applies the results of the administrator's [NAS trial J2](nas-trial-j2.md) and the two decisions recorded with them ([epic ticket](../epic-first-switch.md) Notes, 2026-12-12): hard links are not used at the destinations, so Pointsman publishes by `renameat2(RENAME_NOREPLACE)` only and the hard-link fallback is gone (AD-27, AD-29, AD-33, contract, migration); the input folder is not, in principle, fed by Synology Drive, so the reappearance guard stays as a safeguard (AD-26). The trial also showed that a staging folder and its destination must sit under the same bind mount; the destination check and the configuration check now compare mounts, not devices (AD-24, AD-27, `staging.other_mount`). E02-OQ-2 is closed; no open question blocks a story.
+
+**Update, S3 (2026-12-13).** Applies the administrator's decision of 2026-12-13, taken with the plan of S3: **Pointsman never delivers twice by itself.** A delivered copy that is gone or changed still counts as delivered, whatever the consumer (AD-27, spine AD-35). With it, a step that cannot be settled refuses the next routing with the new code `uncertain` (AD-29).
 
 Owns intake (CAP-1), route execution (CAP-2), the minimal duplicate guard (CAP-4, first cut), queues without nesting (CAP-5), the triage UI (CAP-6) and the configurator with TOML exchange (CAP-7). Moves routed through Pointsman (OKR-1): Passable 80 %, Good 95 %, read after E06; counter-metric median triage time ≤ 30 s, kept without identity (E02-REQ-114).
 
@@ -161,7 +163,7 @@ sequenceDiagram
     participant S as store
     participant FS as destination folders
     W->>E: submit(document, entry, decisions, person)
-    E->>S: begin_routing: confirm hold if asked; apply copy decisions; queued→routing; steps planned (skip destinations with a present copy); routing.started
+    E->>S: begin_routing: confirm hold if asked; apply copy decisions; queued→routing; steps planned (skip destinations with a delivered copy); routing.started
     E->>FS: check each destination: folder, marker (here or in parent), writable, staging on the same mount
     alt a check fails
         E->>S: end_routing refused: routing→queued, routing.refused
@@ -183,14 +185,14 @@ sequenceDiagram
     E-->>W: outcome
 ```
 
-**Document states in E02** follow spine AD-10: `queued`, `held` (reasons `duplicate`, `restored`), `routing`, `routed`; `expired` arrives with E03. Partially delivered is derived: `queued` with a `present` copy. Routing states: `running`, `done`, `failed`, `refused`, `incomplete` (`undone` with E03).
+**Document states in E02** follow spine AD-10: `queued`, `held` (reasons `duplicate`, `restored`), `routing`, `routed`; `expired` arrives with E03. Partially delivered is derived: waiting (`queued` or `held`) with a delivered copy, one in any state but `removed`. Routing states: `running`, `done`, `failed`, `refused`, `incomplete` (`undone` with E03).
 
 **Step states (E02):**
 
 ```mermaid
 stateDiagram-v2
     [*] --> planned: begin_routing
-    [*] --> skipped: destination already holds a present copy
+    [*] --> skipped: destination already has a delivered copy
     planned --> staged: .part written and verified
     planned --> failed: write, verify or deadline error
     staged --> publishing: final name recorded (write-ahead)
@@ -302,20 +304,20 @@ stateDiagram-v2
 
 - **Binds:** S3; E03 (undo, fingerprint index, incidents), E04 (option-list copy)
 - **Prevents:** a consumer importing a partial file; a copy overwriting another file; a routing reported done with an unverified copy (INV-2); a half route left untracked (INV-1 restated); a copy published but unrecorded (WF-B2); a hung share freezing routing unseen (WF-I4).
-- **Rule:** `store::begin_routing` checks, in one transaction, that the document is `queued`, or `held` with `confirm_hold` set (AD-40), and that no other actor holds a live claim on it. It applies the copy decisions (remove or leave) for present copies the route leaves out, refusing with `copy_undecided` when one is missing (spine AD-35, E02-OQ-23a, E02-REQ-126). It then writes the routing as `running`, its steps as `planned` or `skipped` (the destination already holds a present copy, whatever entry was chosen: "same entry" is read per destination, E02-OQ-23c, E02-REQ-90 as amended), the document as `routing`, and `routing.started`.
-- **Rule:** IF the document is neither `queued` nor confirmable, THEN `begin_routing` returns `NotQueued` and the page shows the current state (E02-REQ-41). A repeated or double-tapped POST meets this same check, so no attempt id is needed (RM-M4).
+- **Rule:** `store::begin_routing` checks, in one transaction, that the document is `queued`, or `held` with `confirm_hold` set (AD-40), and that no other actor holds a live claim on it. It checks the copy decisions (remove or leave) for the delivered copies the route leaves out, refusing with `copy_undecided` when one is missing (spine AD-35, E02-OQ-23a, E02-REQ-126); removals run after the destination check, and `left` is written when the routing is done, so that a refused routing changes no copy. It then writes the routing as `running`, its steps as `planned` or `skipped` (the destination already has a delivered copy, whatever entry was chosen: "same entry" is read per destination, E02-OQ-23c, E02-REQ-90 as amended), the document as `routing`, and `routing.started`.
+- **Rule:** IF the document is neither `queued` nor confirmable, THEN `begin_routing` returns `NotQueued` and the page shows the current state (E02-REQ-41). A repeated or double-tapped POST joins the routing that waits or runs; one that comes after its end names, in its form, an older last routing, and starts nothing (E02-REQ-41).
 - **Rule:** a refused, failed or incomplete routing records its first reason code in `routings.reason` and the destination concerned in `routings.reason_destination_id`. Codes and Fluent keys: [contract.yaml](contract.yaml) `routing_outcomes`.
 - **Rule:** before the first copy, the executor checks each destination of the route: the path is a directory, the marker exists (in the folder, or in its parent with `marker_in_parent`), the process may write the folder (`rustix::fs::access` with `W_OK`), and the staging folder, when set, is a writable directory under the same mount as the destination, compared as in AD-24; otherwise `staging_unusable`. The check creates no file (WF-C7).
 - **Rule:** IF any destination check fails, THEN the executor ends the routing as `refused` with one reason per failed destination, creates no file, and returns the document to `queued` (INV-5).
 - **Rule (stage):** for each copy step in route order, the executor creates `.pointsman-<step id>.part` with `create_new` in the staging folder (E02-REQ-74), or in the destination; writes the bytes; applies `file_mode` and `file_group` when set (WF-C3; kept 2026-12-12; E02-REQ-134); fsyncs; drops cached pages; reopens; compares the SHA-256 with the fingerprint; and commits the step `staged`.
-- **Rule (skip):** for a `skipped` step, the executor checks that the present copy is still at its path with the fingerprint; IF not, it sets the copy `gone` or `changed` and turns the step back into a planned copy (E02-REQ-90).
+- **Rule (skip, decided by the administrator 2026-12-13):** for a `skipped` step, the executor checks whether the copy is still at its path with the fingerprint; IF not, it sets the copy `gone` or `changed` and journals it. The step stays skipped: a delivered copy counts as delivered in every state but `removed`, whatever the consumer, and Pointsman never delivers twice by itself. The result says which copies were delivered earlier, never that they are in place. To deliver one again, a person takes the file from the document's page. This replaces the earlier rule, which turned the step back into a planned copy (E02-REQ-90).
 - **Rule (publish order, E02-OQ-23b decided 2026-12-12; E02-REQ-125):** when every copy step is staged, the executor publishes in `publish_rank` order: destinations with `consumer = takes` first, then `keeps` and `unknown`, each group in route order (spine AD-11).
 - **Rule (write-ahead, WF-B2):** before each publish, `store::begin_publish` commits the candidate final name and the step `publishing`. The executor then calls `renameat2(staging/.part, destination/final, RENAME_NOREPLACE)`, the only publish method. It fsyncs the destination folder, and `store::finish_publish` commits the step `published` and the `present` copy, in one transaction (WF-I1).
 - **Rule (publish method, decided 2026-12-12):** Pointsman never publishes by hard link; the administrator does not use hard links at the destinations, and they are impossible through SMB mounts. IF `renameat2` fails with `EINVAL`, `ENOSYS`, `EPERM` or `EXDEV` (the call is unsupported, blocked, or crosses mounts), THEN the step fails with `publish_unsupported`, its `.part` is removed, and the publish-failure rule below applies. `EEXIST` is the name-taken path below, never a failure of the method.
 - **Rule:** IF the final name exists with the same SHA-256, THEN the step is `already_present`, the `.part` is removed, and the copy is tracked with `already_present = 1`; it is never deleted by Pointsman (WF-I2, E02-REQ-91). IF the final name exists with other content, THEN with `on_name_taken = suffix` the executor records the next candidate (` (2)` to ` (99)`) and retries, failing with `name_exhausted` after ` (99)`; with `refuse` the step fails with `name_taken` (E02-REQ-84).
 - **Rule (deadline, WF-I4, E02-REQ-109; default 300 s, E02-REQ-128):** each file operation of a step runs in `spawn_blocking` under `tokio::time::timeout(copy_timeout)`. IF the deadline passes during stage, THEN the step fails with `timeout`. IF it passes during publish, THEN the step becomes `uncertain`, the routing fails, and the next routing of that document, or the next start, probes the step (AD-29). A blocked thread is abandoned, never awaited again; `/health` counts abandoned operations.
 - **Rule (stage failure):** IF a step fails during stage, THEN the executor removes every `.part` file of the routing, publishes nothing, ends the routing `failed` (`phase: stage`) and returns the document to `queued`.
-- **Rule (publish failure, INV-1 restated, E02-REQ-51, 52, 79, 88):** IF a step fails during publish, THEN the executor removes the `.part` files not yet published; for each copy published by this routing, it deletes the copy only WHERE the destination has `allow_delete = true`, the copy is not `already_present`, and the file still has the fingerprint (copy `removed`); every other copy stays `present`, `gone` or `changed`. It ends the routing `failed` (`phase: publish`) and returns the document to `queued`, partially delivered when a copy stays `present`. `routing.failed` lists removed and kept copies with their reason (`not_allowed`, `missing`, `changed`, `io_error`).
+- **Rule (publish failure, INV-1 restated, E02-REQ-51, 52, 79, 88):** IF a step fails during publish, THEN the executor removes the `.part` files not yet published; for each copy published by this routing, it deletes the copy only WHERE the destination has `allow_delete = true`, the copy is not `already_present`, and the file still has the fingerprint (copy `removed`); every other copy stays `present`, `gone` or `changed`. It ends the routing `failed` (`phase: publish`) and returns the document to `queued`, partially delivered when a copy was delivered and not removed. `routing.failed` lists removed and kept copies with their reason (`not_allowed`, `missing`, `changed`, `io_error`).
 - **Rule:** the executor commits each step result before it starts the next operation.
 - **Rule:** WHEN every copy step is `published`, `already_present` or `skipped`, the executor runs the `release` step: `store::end_routing` sets the routing `done` and the document `routed`, and writes `routing.done` (E02-REQ-53, 66). The overview and history word it "delivered and verified" (E02-REQ-87).
 - **Rule:** the executor keeps the original at `<data>/documents/<id>` after release; E03 adds the retention purge.
@@ -341,9 +343,12 @@ stateDiagram-v2
 - **Rule:** `store::recover_at_start` runs before the listener, the intake task and the jobs start.
 - **Rule:** for each `running` routing, recovery removes the `.pointsman-<step id>.part` files of steps in `planned` or `staged`, in the staging and destination folders recorded on each step.
 - **Rule (probe):** for each step in `publishing` or `uncertain`, recovery looks at the recorded `.part` and final name. `.part` present → `not_published`, `.part` removed. `.part` absent and final name present with the fingerprint → `published`, copy `present`. `.part` absent and final name absent → `published`, copy `gone` (taken or moved after the publish). Final name present with other content and `.part` absent → `published`, copy `changed` [ASSUMPTION: only the consumer or a person can have replaced it; the case is reported, never deleted].
-- **Rule:** recovery marks the routing `incomplete`, returns the document to `queued` (partially delivered when a copy is `present`), and writes `routing.incomplete` with actor `system:startup` listing the copies, in one transaction per routing.
+- **Rule:** recovery marks the routing `incomplete`, returns the document to `queued` (partially delivered when a copy was delivered, also when it is gone), and writes `routing.incomplete` with actor `system:startup` listing the copies, in one transaction per routing.
 - **Rule:** recovery leaves published copies in place and tracks them (spine AD-12, AD-35).
-- **Rule:** the same probe runs on an `uncertain` step when `begin_routing` starts a new routing of that document.
+- **Rule (2026-12-13):** a probe concludes only where the destination folder exists and its marker is there: a share that is not mounted proves nothing. Otherwise, or past its deadline (10 s per destination at the start), the step stays `uncertain` and Pointsman starts all the same.
+- **Rule:** the same probe runs on an `uncertain` step before the next routing of that document plans anything, and is journaled as `routing.settled`. WHILE it cannot tell, the routing is refused with `uncertain` and nothing is written (2026-12-13).
+- **Rule (2026-12-13):** the probe takes the `.part` file away (it renames it to `.pointsman-<step id>.void.part`, then deletes it) instead of looking at it, so that a publish still blocked in an abandoned thread can no longer succeed. The deletion of a copy works the same way: the step is written `removing` with the folder of the temporary file, the file is renamed to `.pointsman-<step id>.removed.part` there, checked, then deleted, or put back when it changed. That folder is the staging folder when the destination has one and the copy is in the destination's current folder, else the folder of the copy (E02-REQ-74). WHILE the recorded folder is not available, the probe cannot tell; a rename that is refused leaves the copy in place.
+- **Rule (2026-12-13):** no file that proves that a publish did not happen (`.part`, `.void.part`) is deleted before the step is committed as `failed` or `not_published`; a second demand to remove a copy first settles the one that was cut short.
 - **Rule:** the incident that spine AD-12 opens arrives with E03, through the same `end_routing` hook as AD-27.
 
 ### AD-30 — Web contract for E02
@@ -452,8 +457,8 @@ stateDiagram-v2
 - **Binds:** S3; E01 (`/health`, healthcheck), E03 (incident), E10 (email)
 - **Prevents:** a hung mount freezing all routing while `/health` stays green (WF-I4); a liveness signal that restarts the container in a loop.
 - **Rule:** the executor updates an in-memory heartbeat at each operation start and every 10 s while it waits on a deadline.
-- **Rule:** `routing::health()` reports `idle`, `running` or `stalled`. Stalled means a routing runs and either the heartbeat is older than 60 s or the routing is older than its alarm time: twice the sum of `copy_timeout` over its copy steps, plus 60 s (E02-REQ-111).
-- **Rule:** `/health` answers the body of [contract.yaml](contract.yaml) `web.health`: status `ok` or `degraded`, executor state, oldest running routing age, configuration state, intake state, last good snapshot, free space. It holds no name, path, label or id. It answers 503 only when the executor task has ended or the database cannot be read, so a stalled share never triggers a restart loop.
+- **Rule:** `routing::health()` reports `idle`, `running` or `stalled`. Stalled means a routing runs and either the heartbeat is older than 60 s or the routing is older than its alarm time: twice the sum of `copy_timeout` over its copy steps, skipped ones included, and over the copies it removes, plus 60 s (E02-REQ-111). The settling of earlier steps counts as running, with an alarm time of its own. A routing that stopped halfway and cannot be ended also reports `stalled`, until it is ended.
+- **Rule:** `/health` answers the body of [contract.yaml](contract.yaml) `web.health`: status `ok` or `degraded`, executor state, oldest running routing age, configuration state, intake state, last good snapshot, free space, number of abandoned operations that still hang. It holds no name, path, label or id. It answers 503 only when the executor task has ended or the database cannot be read, so a stalled share never triggers a restart loop.
 - **Rule:** the overview's view model takes the executor state and the running routing's age from `routing::health()`, so the overview shows the age (E02-REQ-110) and a notice while the executor is stalled (E02-REQ-111), independently of `/health`. From E03, a stalled executor opens an incident.
 
 ### AD-42 — Nightly snapshot and restore hold in E02

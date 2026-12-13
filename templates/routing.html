@@ -1,0 +1,13 @@
+{% extends "layout.html" %}
+{% block title %}{{ file }} · {% endblock %}
+{% block head %}
+  <meta name="htmx-config" content="includeIndicatorCSS:false, history:false">
+  <script src="/assets/js/htmx-4.0.2.min.js" defer></script>
+  {% if let Some(banner) = banner %}{% if banner.is_pending() %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endif %}
+{% endblock %}
+{% block main %}
+    <h1>{{ file }}</h1>
+    {% if let Some(about) = about %}<p class="muted">{{ about }}{% if let Some(confirmed_by) = confirmed_by %} · {{ confirmed_by }}{% endif %}</p>{% endif %}
+    {% include "banner.html" %}
+    <p><a class="button" href="/history">{{ page.language.text("nav-recent-routings") }}</a></p>
+{% endblock %}

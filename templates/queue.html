@@ -5,14 +5,22 @@
   <meta name="htmx-config" content="includeIndicatorCSS:false, history:false">
   <script src="/assets/js/htmx-4.0.2.min.js" defer></script>
   <script src="/assets/js/queue.js" defer></script>
+  {# Without a script the page asks by itself how a routing ended. #}
+  {% if let Some(banner) = banner %}{% if banner.is_pending() %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endif %}
 {% endblock %}
 {% block main_class %} class="wide"{% endblock %}
 {% block main %}
     {% include "input_notices.html" %}
+    <p class="box box-danger" id="server-unreachable" role="alert" hidden><span aria-hidden="true">✗</span> {{ page.language.text("server-unreachable") }}</p>
+    <p class="box box-pending" id="routing-pending" role="status"><span aria-hidden="true">…</span> <span data-running></span></p>
+    {% if let Some(ended) = ended %}
+    <p class="box {{ ended.class() }}" role="{{ ended.role() }}"><span aria-hidden="true">{{ ended.mark() }}</span> {{ ended.text }}</p>
+    {% endif %}
+    {% include "banner.html" %}
     {% match shown %}
     {% when None %}
     {# On an error the page stays as it is, and asks again. #}
-    <section class="empty" id="empty-queue" hx-get="/queues/{{ queue_id }}" hx-trigger="every 10s" hx-target="body" hx-swap="innerMorph" hx-status:5xx="swap:none">
+    <section class="empty" id="empty-queue" hx-get="/queues/{{ queue_id }}{{ query }}" hx-trigger="every 10s" hx-target="body" hx-swap="innerMorph" hx-status:5xx="swap:none">
       <h1>{{ empty }}</h1>
       <p>{{ page.language.text("queue-empty-hint") }}</p>
     </section>
@@ -24,9 +32,10 @@
         <div class="document-title">
           <div class="document-name">
             <h1 title="{{ document.name }}" aria-label="{{ document.name }}">{{ document.short_name }}</h1>
-            {% if let Some(condition) = document.condition %}<span class="condition-badge">{{ condition.title }}</span>{% endif %}
+            {% if let Some(condition) = document.conditions.first() %}<span class="condition-badge">{{ condition.title }}</span>{% endif %}
           </div>
           <p class="muted">{{ document.taken }}</p>
+          {% if let Some(last_outcome) = document.last_outcome %}<p class="last-outcome">{{ last_outcome }}</p>{% endif %}
         </div>
         {% if document.preview.is_some() %}
         <a class="button" href="/documents/{{ document.id }}/file" target="_blank">{{ page.language.text("queue-open-new-tab") }}</a>
@@ -61,31 +70,66 @@
         {% endif %}
       </section>
       <section class="entry-column" aria-labelledby="entries-title">
-        {% if let Some(condition) = document.condition %}
+        {% if !document.conditions.is_empty() %}
         <section class="condition-panel" aria-labelledby="condition-title">
+          {% for condition in document.conditions %}
+          {% if loop.first %}
           <h2><span aria-hidden="true">⚠</span> <span id="condition-title">{{ condition.title }}</span></h2>
-          <p>{{ condition.text }}</p>
-          {% if let Some(earlier_id) = condition.earlier_id %}
-          <a href="/documents/{{ earlier_id }}">{{ page.language.text("document-held-earlier-document-link") }}</a>
+          {% include "condition.html" %}
+          {% else %}
+          <details open>
+            <summary>{{ condition.title }}</summary>
+            {% include "condition.html" %}
+          </details>
+          {% endif %}
+          {% endfor %}
+          {% if let Some(confirmation) = document.confirmation %}
+          <form class="confirm" method="post" action="/documents/{{ document.id }}/route" hx-post="/documents/{{ document.id }}/route" hx-target="body" hx-swap="innerHTML" hx-sync="this:drop" hx-indicator="#routing-pending" hx-disable=".entry, .skip, .confirm button">
+            {% for prompt in confirmation.prompts %}
+            <p{% if loop.first %} tabindex="-1" autofocus{% endif %}>{{ prompt }}</p>
+            {% endfor %}
+            {% for copy in confirmation.copies %}
+            {% if copy.has_choice %}
+            <fieldset>
+              <legend>{{ copy.text }}</legend>
+              <label><input type="radio" name="copy.{{ copy.copy_id }}" value="leave" checked> {{ page.language.text("document-partial-copy-leave") }}</label>
+              <label><input type="radio" name="copy.{{ copy.copy_id }}" value="remove"> {{ page.language.text("document-partial-copy-remove") }}</label>
+            </fieldset>
+            {% else %}
+            <p>{{ copy.text }}</p>
+            <input type="hidden" name="copy.{{ copy.copy_id }}" value="leave">
+            {% endif %}
+            {% endfor %}
+            {% if confirmation.confirms_hold %}<input type="hidden" name="confirm_hold" value="true">{% endif %}
+            <input type="hidden" name="confirmed" value="yes">
+            <input type="hidden" name="last_routing" value="{{ document.last_routing }}">
+            {% for entry in entries %}
+            {% if entry.id == confirmation.entry_id %}
+            <button class="button button-primary" name="entry" value="{{ entry.id }}" data-running="{{ entry.running }}">{{ confirmation.button }}</button>
+            {% endif %}
+            {% endfor %}
+            <a class="button" href="/documents/{{ document.id }}">{{ page.language.text("document-route-cancel") }}</a>
+          </form>
           {% endif %}
         </section>
         {% endif %}
         <h2 id="entries-title">{{ page.language.text("queue-entries") }}</h2>
         {% if !entries.is_empty() %}
-        <p class="muted" id="routing-unavailable">{{ page.language.text("queue-routing-unavailable") }}</p>
-        <div class="entries">
+        <form class="entries" method="post" action="/documents/{{ document.id }}/route" hx-post="/documents/{{ document.id }}/route" hx-target="body" hx-swap="innerHTML" hx-sync="this:drop" hx-indicator="#routing-pending" hx-disable=".entry, .skip, .confirm button">
+          <input type="hidden" name="last_routing" value="{{ document.last_routing }}">
           {% for entry in entries %}
-          <button type="button" class="entry" disabled aria-describedby="routing-unavailable" title="{{ entry.description }}">
+          <button class="entry" name="entry" value="{{ entry.id }}" title="{{ entry.description }}" data-running="{{ entry.running }}"{% if document.is_chosen %} disabled{% endif %}>
             <span class="entry-label">{{ entry.label }}</span>
             <span class="entry-description">{{ entry.description }}</span>
+            {% if let Some(remaining) = entry.remaining %}<span class="entry-remaining">{{ remaining }}</span>{% endif %}
           </button>
           {% endfor %}
-        </div>
+        </form>
         {% else if !page.context.is_invalid() %}
         <p>{{ page.language.text("queue-no-entries") }} <a href="/config">{{ page.language.text("nav-configuration") }}</a></p>
         {% endif %}
         <form method="post" action="/documents/{{ document.id }}/skip">
-          <button class="button skip">{{ page.language.text("queue-skip") }}</button>
+          <button class="button skip"{% if document.is_chosen %} disabled{% endif %}>{{ page.language.text("queue-skip") }}</button>
         </form>
       </section>
     </div>

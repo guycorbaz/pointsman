@@ -1,0 +1,9 @@
+<details class="confirm" data-confirm>
+  <summary class="button">{{ page.language.text("routing-copy-remove") }}</summary>
+  <form method="post" action="/documents/{{ removal.document_id }}/copies/{{ removal.copy_id }}/remove">
+    <p tabindex="-1" data-focus>{{ removal.prompt }}</p>
+    <input type="hidden" name="confirm" value="yes">
+    <button class="button button-danger">{{ page.language.text("routing-copy-remove-confirm") }}</button>
+    <a class="button" href="/documents/{{ removal.document_id }}" data-close>{{ page.language.text("routing-copy-remove-keep") }}</a>
+  </form>
+</details>

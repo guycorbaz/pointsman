@@ -907,3 +907,129 @@ main.wide > .box {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ---- Routing ---- */
+
+.box-pending,
+.box-neutral {
+  border-color: var(--primary);
+  background: var(--primary-surface);
+}
+
+.banner {
+  overflow-wrap: anywhere;
+}
+
+.banner summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  cursor: pointer;
+}
+
+.banner summary:not(.button) {
+  color: var(--primary);
+}
+
+/* Shown while htmx waits for the outcome. */
+#routing-pending:not(.htmx-request) {
+  display: none;
+}
+
+.outcome {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.outcome li {
+  margin-bottom: 8px;
+}
+
+.last-outcome {
+  margin: 4px 0 0;
+  font-size: 14px;
+}
+
+.button-danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--primary-ink);
+}
+
+.confirm p {
+  margin: 8px 0;
+}
+
+.confirm .button {
+  margin: 0 4px 8px 0;
+}
+
+.confirm fieldset {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+}
+
+.confirm fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--touch-target);
+  font-weight: 400;
+}
+
+.confirm a.button {
+  color: var(--ink);
+}
+
+.entry:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.entry:not(:disabled):hover {
+  border-color: var(--primary);
+  background: var(--primary-surface);
+}
+
+.skip:disabled {
+  color: var(--ink-muted);
+  cursor: default;
+}
+
+.entry-remaining {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.table {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface-raised);
+}
+
+th,
+td {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+td a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  color: var(--primary);
+  overflow-wrap: anywhere;
+}

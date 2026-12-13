@@ -17,10 +17,13 @@ use crate::auth::{self, Action, Actor, PersonActor, Scope};
 use crate::config::Config;
 use crate::i18n::{FluentValue, Language};
 use crate::intake::{InputStatus, Reason, Space};
+use crate::routing::{Activity, Health};
 use crate::store::{Error, Revision, SnapshotFailure, Waiting};
 
 /// The state of Pointsman that a request runs with.
 pub struct Context {
+    /// `None` when nothing is known.
+    actor: Option<Actor>,
     pub active: Option<Arc<Revision>>,
     /// The queues the actor may see.
     pub queues: Vec<QueueLine>,
@@ -29,6 +32,8 @@ pub struct Context {
     pub space: Space,
     /// The last snapshot failed.
     pub snapshot: Option<SnapshotNotice>,
+    /// What the executor of the routings does.
+    pub routing: Option<Health>,
 }
 
 #[derive(Clone, Copy)]
@@ -47,7 +52,7 @@ pub struct QueueLine {
 impl QueueLine {
     /// Whether a document of this queue needs more than its turn.
     pub fn needs_attention(&self) -> bool {
-        self.waiting.held > 0
+        self.waiting.held > 0 || self.waiting.partial > 0
     }
 }
 
@@ -61,11 +66,13 @@ impl Context {
     /// Knows nothing: reading the state may be what failed.
     fn unknown() -> Self {
         Self {
+            actor: None,
             active: None,
             queues: Vec::new(),
             inputs: Vec::new(),
             space: Space::Enough,
             snapshot: None,
+            routing: None,
         }
     }
 
@@ -80,6 +87,7 @@ impl Context {
             count: 0,
             held: 0,
             restored: 0,
+            partial: 0,
             oldest: None,
         };
         let (mut queues, inputs, space) = match &revision.config {
@@ -113,11 +121,13 @@ impl Context {
         };
         queues.retain(|queue| auth::may(actor, Action::View, Scope::Queue(&queue.id)));
         Ok(Self {
+            actor: Some(actor.clone()),
             active: Some(revision),
             queues,
             inputs,
             space,
             snapshot,
+            routing: Some(server.desk.health()),
         })
     }
 
@@ -168,6 +178,42 @@ impl Page {
     pub fn version(&self) -> String {
         self.language
             .text_with("app-version", [("version", super::VERSION)])
+    }
+
+    /// Whether the person may see the documents of a queue, also of one that the
+    /// configuration no longer has.
+    pub fn may_see(&self, queue_id: &str) -> bool {
+        let actor = self.context.actor.as_ref();
+        actor.is_some_and(|actor| auth::may(actor, Action::View, Scope::Queue(queue_id)))
+    }
+
+    /// The name of a destination, or its id when the configuration has none for it.
+    pub fn destination(&self, id: &str) -> String {
+        let destinations = self.context.config().map(|config| &config.destinations);
+        let mut destinations = destinations.into_iter().flatten();
+        destinations
+            .find(|destination| destination.id == id)
+            .map_or(id, |destination| destination.name())
+            .to_owned()
+    }
+
+    /// The warning that a routing takes too long, with the address of its details.
+    pub fn routing_stalled(&self) -> Option<(String, String)> {
+        let health = self.context.routing.as_ref()?;
+        let (id, age) = health.running.as_ref()?;
+        (health.activity == Activity::Stalled).then(|| {
+            let minutes = age.as_secs() / 60;
+            let text = self
+                .language
+                .text_with("routing-running-long", [("minutes", minutes)]);
+            (text, format!("/routings/{id}"))
+        })
+    }
+
+    /// Whether nothing will be routed until the next start.
+    pub fn is_routing_over(&self) -> bool {
+        let health = self.context.routing.as_ref();
+        health.is_some_and(|health| health.activity == Activity::Over)
     }
 
     pub fn is_current(&self, queue: &QueueLine) -> bool {

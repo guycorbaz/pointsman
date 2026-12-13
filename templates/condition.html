@@ -1,0 +1,11 @@
+<p>{{ condition.text }}</p>
+{% if let Some(link) = condition.link %}<a href="{{ link.address }}">{{ link.text }}</a>{% endif %}
+{% if !condition.copies.is_empty() %}
+<ul class="outcome">
+  {% for copy in condition.copies %}
+  <li>{{ copy.text }}
+    {% if let Some(removal) = copy.removal %}{% if !document.is_chosen && document.confirmation.is_none() %}{% include "copy_removal.html" %}{% endif %}{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}

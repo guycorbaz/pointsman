@@ -7,6 +7,7 @@ use super::Error;
 const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0001_config_and_journal.sql"),
     include_str!("../../migrations/0002_documents_and_claims.sql"),
+    include_str!("../../migrations/0003_routings_steps_copies.sql"),
 ];
 
 pub fn run(connection: &mut Connection) -> Result<(), Error> {

@@ -3,6 +3,7 @@
 # journal event kinds, routing outcome codes, web routes, the /health body and the snapshot layout.
 # Prose and rationale: arch-epic-first-switch.md (AD-21..AD-33, AD-40..AD-42) and the spine (AD-34..AD-39).
 # Status: final 0.4.0 (2026-12-12, decisions on E02-OQ-21..29 and the NAS trial J2 results applied: rename-only publish). Owner: E02; later epics
+# 2026-12-13: the administrator decided that Pointsman never delivers twice by itself; code `uncertain` and kind `routing.settled` added with S3.
 # extend it in the change that adds a key, a kind or a route (spine AD-6). Ids, codes and kinds
 # listed here are stable once released. Every example value is a placeholder (INV-12).
 
@@ -220,7 +221,7 @@ journal:
     routing.started:
       when: store::begin_routing commits (write-ahead)
       refs: [document_id, routing_id, revision_id]
-      data: { queue_id: str, entry_id: str, entry_label: str, skipped: "[destination_id] already delivered (spine AD-35)" }
+      data: { queue_id: str, entry_id: str, entry_label: str, skipped: "[destination_id] already delivered: a copy in state present, gone, changed or left (spine AD-35, decided 2026-12-13)" }
       state_change: "queued → routing"
     routing.refused:
       when: the destination check fails before the first copy (INV-5)
@@ -230,7 +231,7 @@ journal:
     routing.failed:
       when: a step fails at stage or publish (INV-1)
       refs: [document_id, routing_id]
-      data: { failed_step: int, destination_id: str, code: "routing_outcomes.failed", phase: "stage|publish", removed: "[destination_id]", kept: "[{ destination_id, final_name, why: not_allowed|missing|changed|io_error }]", uncertain: "[destination_id] publish timed out" }
+      data: { failed_step: "int, or null when a destination check or the removal of an earlier copy failed", destination_id: "str, or null (source_unreadable)", code: "routing_outcomes.failed", phase: "stage|publish", final_name: "str, with a name that caused the failure", removed: "[destination_id]", kept: "[{ destination_id, final_name, why: not_allowed|missing|changed|io_error }]", uncertain: "[destination_id] publish timed out" }
       state_change: "routing → queued (partially delivered when kept is not empty)"
     routing.done:
       when: every copy is published and the release step commits (INV-2)
@@ -241,23 +242,27 @@ journal:
       when: start-up finds a routing in state running (AD-29, INV-9)
       actor: "system:startup"
       refs: [document_id, routing_id]
-      data: { copies: "[{ destination_id, final_name, state: present|gone }]", parts_removed: int, probed: int }
+      data: { copies: "[{ destination_id, final_name, state: present|gone|changed }]", parts_removed: int, probed: int, uncertain: "[destination_id] the probe could not tell" }
       state_change: "routing → queued"
+    routing.settled:
+      when: a step that an ended routing left uncertain is settled, before the next routing of the document plans
+      refs: [document_id, routing_id]
+      data: { destination_id: str, final_name: str, state: "not_published|present|gone|changed|removed" }
     copy.removed:
       when: a person confirms the removal of a copy, or a failed publish removes one where allow_delete is true
       refs: [document_id, routing_id]
       data: { copy_id: str, destination_id: str, final_name: str, confirmed_by_person: bool }
     copy.left:
       when: a person routes with another entry and leaves a delivered copy downstream (spine AD-35)
-      refs: [document_id]
+      refs: [document_id, routing_id]
       data: { copy_id: str, destination_id: str, final_name: str }
     copy.gone:
-      when: Pointsman looks for a present copy and its path is empty
-      refs: [document_id]
+      when: Pointsman looks for a present copy and its path is empty; the copy still counts as delivered
+      refs: [document_id, routing_id]
       data: { copy_id: str, destination_id: str, consumer: "takes|keeps|unknown" }
     copy.changed:
       when: Pointsman looks for a present copy and finds other content (never deleted)
-      refs: [document_id]
+      refs: [document_id, routing_id]
       data: { copy_id: str, destination_id: str }
     snapshot.written:
       when: the nightly snapshot completes (AD-42)
@@ -293,7 +298,8 @@ routing_outcomes:
     staging_unusable:   routing-refused-staging-unusable   # staging absent, not writable, or under another mount than the destination (AD-24)
     config_invalid:     routing-refused-config-invalid     # live configuration invalid (AD-28); no destination argument
     hold_unconfirmed:   routing-refused-hold-unconfirmed   # document held and the request did not confirm the hold (AD-40)
-    copy_undecided:     routing-refused-copy-undecided     # route leaves out a destination holding a present copy and no decision was sent (spine AD-35)
+    copy_undecided:     routing-refused-copy-undecided     # route leaves out a destination holding a delivered copy and no decision was sent (spine AD-35)
+    uncertain:          routing-refused-uncertain          # a step of an earlier routing cannot be settled yet: its folder is not available (AD-29, 2026-12-13); args: destination; no routing row
   failed:                                 # own copies handled per allow_delete (spine AD-34, AD-35)
     io_error:           routing-failed-io-error            # write, fsync or publish error (no space included)
     verify_mismatch:    routing-failed-verify-mismatch     # read-back SHA-256 differs from the fingerprint (INV-2)
@@ -338,9 +344,9 @@ web:
     - { method: GET,  path: "/documents/{document_id}/file",story: S2, does: "the stored bytes; inline only for the preview allowlist, attachment otherwise (AD-30, E02-REQ-69); a missing or unreadable file answers 500 with the queue-file-unreadable message page" }
     - { method: POST, path: "/documents/{document_id}/claim",story: S2, does: "renew the lease (htmx every 60s attribute, no script); 204, or 409 when another actor holds it" }
     - { method: POST, path: "/documents/{document_id}/skip", story: S2, does: "release the claim; respond with the next unclaimed document of the queue, wrapping (E02-REQ-70)" }
-    - { method: POST, path: "/documents/{document_id}/route",story: S3, form: { entry: "entry id", confirm_hold: "true when the person confirmed a held document (AD-40)", "copy.<copy_id>": "remove|leave, one per present copy the route leaves out, leave preselected, one confirmation (spine AD-35, E02-REQ-126)" }, does: "submit a routing; await the outcome up to 30 s; done → banner kept until the next action (E02-REQ-135) + next document; refused/failed → banner + same document, entries enabled (E02-REQ-72); timeout → pending fragment polling /routings/{id}; a repeat on a document no longer queued answers routing-already-routed" }
-    - { method: POST, path: "/documents/{document_id}/copies/{copy_id}/remove", story: S3, form: { confirm: "yes" }, does: "person-confirmed removal of a present copy (spine AD-34, AD-35): deletes it only if it still matches and is not already_present; journals copy.removed or copy.gone / copy.changed; returns the updated condition panel" }
-    - { method: GET,  path: "/routings/{routing_id}",       story: S3, does: "routing outcome fragment with its steps and copies (pending poll, Details disclosure, earlier routing of a duplicate)" }
+    - { method: POST, path: "/documents/{document_id}/route",story: S3, form: { entry: "entry id", confirm_hold: "true when the person confirmed a held document (AD-40)", "copy.<copy_id>": "remove|leave, one per delivered copy the route leaves out, leave preselected, one confirmation (spine AD-35, E02-REQ-126); a gone or changed copy sends leave", confirmed: "yes when the form is the confirmation", last_routing: "id of the document's last routing when the page was made, or empty: a late second tap shows how the first ended and starts nothing" }, does: "submit a routing; await the outcome up to 30 s; always 303, to the page that tells: done → next document or empty queue with ?routing=<id>, banner kept until the next action (E02-REQ-135); refused/failed → same document with ?routing=<id>, entries enabled (E02-REQ-72); still running → same page with a pending banner polling /routings/{id}; confirmation missing → ?entry=<entry_id>, the panel with the question; a repeat on a document no longer queued → routing-already-routed" }
+    - { method: POST, path: "/documents/{document_id}/copies/{copy_id}/remove", story: S3, form: { confirm: "yes" }, does: "person-confirmed removal of a present copy (spine AD-34, AD-35): deletes it only if it still matches and is not already_present; journals copy.removed or copy.gone / copy.changed; 303 to the document with ?copy=<copy_id>, which says what became of it" }
+    - { method: GET,  path: "/routings/{routing_id}",       story: S3, does: "page of one routing with its destinations (Recent routings, earlier routing of a duplicate); for htmx (pending poll): the pending banner while it runs, then HX-Redirect to the page that tells the outcome" }
     - { method: GET,  path: /history,                       story: S3, does: "read-only list of routings, newest first, ?before=<routing_id> paging, 50 per page (E02-REQ-68, kept by E02-OQ-8)" }
     - { method: GET,  path: /config,                        story: S4, does: "configurator page: active revision line, errors of an invalid active revision, export and import (S4); sections and first-run checklist added by S1" }
     - { method: GET,  path: "/config/{kind}/new",           story: S1, kinds: [destination, queue, input, entry], does: "the /config page with an empty object form open; with ?existing, the form of the object whose id is new" }
@@ -359,15 +365,16 @@ web:
   health:
     status_code: "200 while the process, the database and the executor task are alive; 503 when the executor task has ended or the database cannot be read"
     content_type: application/json
-    body: { status: "ok|degraded", version: "crate version (E01-REQ-16; the release smoke test reads it)", executor: "idle|running|stalled", oldest_running_routing_s: "int or null", config: "valid|invalid|none", intake: "running|paused_low_space|paused_config", snapshot_last_ok_at: "RFC 3339 or null", free_mb: int }
+    body: { status: "ok|degraded", version: "crate version (E01-REQ-16; the release smoke test reads it)", executor: "idle|running|stalled", oldest_running_routing_s: "int or null", config: "valid|invalid|none, null when the database cannot be read", intake: "running|paused_low_space|paused_config, null likewise", snapshot_last_ok_at: "RFC 3339 or null", free_mb: "int or null", abandoned_operations: int }
     rules:
       - "content-free: no file name, path, label or id"
-      - "stalled: a routing runs and either the executor heartbeat is older than 60 s, or the routing is older than its alarm time (AD-41, E02-REQ-111)"
-      - "alarm time of a routing: 2 × the sum of copy_timeout over its copy steps (stage and publish), plus 60 s — longer than every deadline allows"
-      - "degraded: stalled, intake paused, or no successful snapshot for more than 36 h while enabled"
+      - "stalled: a routing runs (the settling of earlier steps included) and either the executor heartbeat is older than 60 s, or the routing is older than its alarm time (AD-41, E02-REQ-111); or a routing that stopped halfway cannot be ended, so that none starts"
+      - "alarm time of a routing: 2 × the sum of copy_timeout over its copy steps (skipped ones included) and the copies it removes, plus 60 s — longer than every deadline allows"
+      - "abandoned_operations: file operations that passed their deadline and whose thread has not ended (AD-27); never changes the status"
+      - "degraded: stalled, intake paused (not before the first revision: there is nothing to take yet), or no successful snapshot for more than 36 h while enabled"
       - "pointsman healthcheck exits 0 on 200, whatever the status field"
   pending_state:
-    form: 'one form around the entry buttons: hx-post, hx-sync="this:drop", hx-indicator="#routing-pending", hx-disabled-elt naming the entry buttons and Skip'
+    form: 'one form around the entry buttons: hx-post, hx-sync="this:drop", hx-indicator="#routing-pending", hx-disable (htmx 4; hx-disabled-elt is gone) naming the entry buttons and Skip'
     css: "the pending banner shows under the htmx-request class; no inline style; hx-on banned"
     verify_in_s2: "no CSP violation in the console with the real header; htmx 4 attribute names and indicator-style setting confirmed"
   language:

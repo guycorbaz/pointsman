@@ -1,11 +1,14 @@
 //! The web pages.
 
+mod banner;
+mod condition;
 mod config;
 mod file;
 mod guard;
 mod overview;
 mod page;
 mod queue;
+mod routing;
 mod words;
 
 use std::sync::Arc;
@@ -24,8 +27,9 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::auth::PersonActor;
 use crate::i18n::Language;
-use crate::intake::Monitor;
+use crate::intake::{Monitor, Space};
 use crate::jobs::LONGEST_AGE;
+use crate::routing::{Activity, Desk};
 use crate::store::{Error, Store};
 use page::{Context, Failure, blocking};
 
@@ -40,6 +44,7 @@ struct Assets;
 pub struct Server {
     store: Arc<Store>,
     monitor: Monitor,
+    desk: Desk,
 }
 
 impl FromRef<Server> for Arc<Store> {
@@ -48,8 +53,12 @@ impl FromRef<Server> for Arc<Store> {
     }
 }
 
-pub fn router(store: Arc<Store>, monitor: Monitor) -> Router {
-    let server = Server { store, monitor };
+pub fn router(store: Arc<Store>, monitor: Monitor, desk: Desk) -> Router {
+    let server = Server {
+        store,
+        monitor,
+        desk,
+    };
     let always = |name: HeaderName, value| {
         SetResponseHeaderLayer::overriding(name, HeaderValue::from_static(value))
     };
@@ -61,6 +70,13 @@ pub fn router(store: Arc<Store>, monitor: Monitor) -> Router {
         .route("/documents/{id}/file", get(file::serve))
         .route("/documents/{id}/claim", post(queue::claim))
         .route("/documents/{id}/skip", post(queue::skip))
+        .route("/documents/{id}/route", post(routing::choose))
+        .route(
+            "/documents/{id}/copies/{copy_id}/remove",
+            post(routing::remove_copy),
+        )
+        .route("/routings/{id}", get(routing::show))
+        .route("/history", get(routing::history))
         .route("/config", get(config::show))
         .route("/config/export", get(config::export))
         .route(
@@ -123,45 +139,104 @@ async fn with_context(
     Ok(next.run(request).await)
 }
 
+/// Without any name, path, label or id.
 #[derive(Serialize)]
 struct Health {
     status: &'static str,
     version: &'static str,
+    executor: &'static str,
+    /// Seconds.
+    oldest_running_routing_s: Option<u64>,
+    config: Option<&'static str>,
+    intake: Option<&'static str>,
     /// UTC, RFC 3339.
     snapshot_last_ok_at: Option<String>,
+    free_mb: Option<u64>,
+    /// File operations that passed their deadline and still hang. They do not change the
+    /// status.
+    abandoned_operations: usize,
 }
 
-/// 503 only when the database cannot be read: anything less would restart a container
-/// that a restart does not help.
-async fn health(language: Language, State(store): State<Arc<Store>>) -> Response {
-    match blocking(language, move || health_at(&store, Timestamp::now())).await {
-        Ok(health) => Json(health).into_response(),
-        Err(_) => {
-            let health = Health {
-                status: "degraded",
-                version: VERSION,
-                snapshot_last_ok_at: None,
+/// 503 only when the database cannot be read or nothing will be routed until the next
+/// start: anything less would restart a container that a restart does not help.
+async fn health(language: Language, State(server): State<Server>) -> Response {
+    let routing = server.desk.health();
+    let mut health = Health {
+        status: "degraded",
+        version: VERSION,
+        executor: match routing.activity {
+            Activity::Idle => "idle",
+            Activity::Running => "running",
+            Activity::Stalled | Activity::Over => "stalled",
+        },
+        oldest_running_routing_s: routing.running.map(|(_, age)| age.as_secs()),
+        config: None,
+        intake: None,
+        snapshot_last_ok_at: None,
+        free_mb: None,
+        abandoned_operations: routing.abandoned,
+    };
+    let read = blocking(language, move || health_at(&server, Timestamp::now()));
+    let is_readable = match read.await {
+        Ok(stored) => {
+            let is_ok = stored.is_ok && health.executor != "stalled";
+            health = Health {
+                status: if is_ok { "ok" } else { "degraded" },
+                config: Some(stored.config),
+                intake: Some(stored.intake),
+                snapshot_last_ok_at: stored.snapshot_last_ok.map(|time| format!("{time:.3}")),
+                free_mb: stored.free_mb,
+                ..health
             };
-            (StatusCode::SERVICE_UNAVAILABLE, Json(health)).into_response()
+            true
         }
-    }
+        Err(_) => false,
+    };
+    let status = if is_readable && routing.activity != Activity::Over {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    (status, Json(health)).into_response()
 }
 
-fn health_at(store: &Store, now: Timestamp) -> Result<Health, Error> {
-    let active = store.active()?;
-    let history = store.snapshot_history()?;
-    let is_enabled = active.is_some_and(|revision| revision.settings().1.enabled);
+/// What `/health` reads from the database and the disk.
+struct Stored {
+    is_ok: bool,
+    config: &'static str,
+    intake: &'static str,
+    snapshot_last_ok: Option<Timestamp>,
+    free_mb: Option<u64>,
+}
+
+fn health_at(server: &Server, now: Timestamp) -> Result<Stored, Error> {
+    const MIB: u64 = 1024 * 1024;
+
+    let active = server.store.active()?;
+    let history = server.store.snapshot_history()?;
+    let is_enabled = active
+        .as_ref()
+        .is_some_and(|revision| revision.settings().1.enabled);
     // Without any snapshot yet, the first one is due as long after the beginning.
     let since = history.last_ok.or(history.beginning);
-    let is_late = since.is_some_and(|since| now.duration_since(since) > LONGEST_AGE);
-    Ok(Health {
-        status: if is_enabled && is_late {
-            "degraded"
-        } else {
-            "ok"
-        },
-        version: VERSION,
-        snapshot_last_ok_at: history.last_ok.map(|time| format!("{time:.3}")),
+    let is_late = is_enabled && since.is_some_and(|since| now.duration_since(since) > LONGEST_AGE);
+
+    let config = active.as_ref().map(|revision| &revision.config);
+    let is_paused = |config| matches!(server.monitor.space(config), Space::Paused { .. });
+    // Without a configuration there is nothing to take yet: nothing is wrong.
+    let (config, intake, is_paused) = match config {
+        None => ("none", "paused_config", false),
+        Some(Err(_)) => ("invalid", "paused_config", true),
+        Some(Ok(config)) if is_paused(config) => ("valid", "paused_low_space", true),
+        Some(Ok(_)) => ("valid", "running", false),
+    };
+
+    Ok(Stored {
+        is_ok: !is_paused && !is_late,
+        config,
+        intake,
+        snapshot_last_ok: history.last_ok,
+        free_mb: server.monitor.free_space().ok().map(|free| free / MIB),
     })
 }
 

@@ -25,6 +25,9 @@ pub trait Work: Send + 'static {
     fn stopping(&self) -> &Arc<AtomicBool>;
 }
 
+/// What wakes a task before its next look, and what the task listens to.
+pub type Bell = (Sender<()>, Receiver<()>);
+
 /// A running task.
 pub struct Task {
     stopping: Arc<AtomicBool>,
@@ -34,21 +37,30 @@ pub struct Task {
 
 impl Task {
     /// Runs the work on its own thread until `stop_all` stops it.
-    pub fn start<W: Work>(mut work: W) -> io::Result<Self> {
+    pub fn start<W: Work>(work: W) -> io::Result<Self> {
+        Self::start_with(work, mpsc::channel())
+    }
+
+    /// Runs the work as `start` does, and looks again each time the bell rings.
+    pub fn start_with<W: Work>(work: W, (stop, woken): Bell) -> io::Result<Self> {
         let stopping = work.stopping().clone();
-        let (stop, stopped) = mpsc::channel();
         let (end, ended) = mpsc::channel();
         thread::Builder::new()
             .name(W::NAME.to_owned())
             .spawn(move || {
-                // Dropped with the thread, which tells the other end.
+                // Dropped last, after the work, which tells the other end.
                 let _end: Sender<()> = end;
+                let mut work = work;
                 loop {
                     if catch_unwind(AssertUnwindSafe(|| work.tick())).is_err() {
                         tracing::error!(task = W::NAME, "a task panicked and starts again");
                         work.reset();
                     }
-                    if stopped.recv_timeout(TICK) != Err(RecvTimeoutError::Timeout) {
+                    // One look serves everything that rang until now.
+                    let first = woken.recv_timeout(TICK);
+                    while woken.try_recv().is_ok() {}
+                    let is_stopping = work.stopping().load(Ordering::Relaxed);
+                    if is_stopping || first == Err(RecvTimeoutError::Disconnected) {
                         return;
                     }
                 }
@@ -68,7 +80,7 @@ impl Task {
             .into_iter()
             .map(|task| {
                 task.stopping.store(true, Ordering::Relaxed);
-                drop(task.stop);
+                let _ = task.stop.send(());
                 task.ended
             })
             .collect();

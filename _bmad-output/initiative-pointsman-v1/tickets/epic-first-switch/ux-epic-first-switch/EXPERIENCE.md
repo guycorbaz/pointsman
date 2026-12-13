@@ -2,7 +2,7 @@
 name: Pointsman — E02 First switch
 status: final
 created: "2026-12-11"
-updated: "2026-12-12"
+updated: "2026-12-13"
 sources:
   - ../epic-first-switch.md
   - ../../../initiative-pointsman-v1.md
@@ -22,6 +22,8 @@ Screens, flows, states and copy for the [E02 First switch](../epic-first-switch.
 **Update after the workflow and records reviews (2026-12-11).** The administrator's decisions in the [initiative Notes](../../../initiative-pointsman-v1.md#notes) ("after the workflow and records reviews" and the four follow-ups) are settled and drive this revision; the findings come from the [workflow review](../../../reviews/review-workflow-2026-12-11.md) (WF-*) and the [records review](../../../reviews/review-records-2026-12-11.md) (RM-*). New or changed on screen: the destination form (consumer behaviour, deletion setting, collision policy, staging and marker placement, plain help), the [Document conditions](#document-conditions) of the queue view (partly delivered, held duplicate, open on another screen, held after a restore), the configurator [Settings](#settings), the wording of "routed" and of copies left downstream, the [Queue overview](#queue-overview) (oldest age, input status, free space) and the slots [Reserved for later epics](#reserved-for-later-epics). 
 
 **Administrator's decisions of 2026-12-12.** The administrator accepted every joint recommendation ([epic Notes](../epic-first-switch.md#notes), [initiative Notes](../../../initiative-pointsman-v1.md#notes)). This revision removes every `[OPEN]` mark and every "pending" mark: another entry on a partly delivered document asks a choice per copy, "Leave it" preselected, in one confirmation (E02-OQ-23 a); "same entry" compares by destination (E02-OQ-23 c); confirmed removal of a copy left downstream is in E02, and allowing removal on a destination that does not take files warns, never refuses (E02-OQ-21); `watches_subfolders`, the Advanced block and the "Do not deliver" collision option are kept (E02-OQ-29); no discard exit for a held duplicate and no "take it anyway" for a possibly incomplete file (E02-OQ-24, E02-OQ-25); defaults 1 GiB minimum free space, 5 minutes per copy, 7-day reappearance window, snapshot at 02:30 (E02-OQ-26); open configuration and one-tap routing hold before E06 (E02-OQ-22); the success banner stays until the next action (Q-13). Alert emails and the digest move to a new epic E10 "Alerts", and the digest carries no age (INV-14); per-queue rights, security events and the journal export stay in E06. Story order: S4, S2, S5, S6, S3, S1 (E02-OQ-27, E02-OQ-28).
+
+**Administrator's decision of 2026-12-13, taken with the plan of S3: never deliver twice by itself.** A copy that was delivered and is gone or changed still counts as delivered, whatever the consumer. Pointsman says so and does not copy it again; to deliver it again, a person takes the file from the document's page. `routing-done-remaining` therefore says "The others were delivered earlier." instead of "All copies are now in place", and a routing that cannot tell what became of an earlier copy is refused with `routing-refused-uncertain`. The texts that S3 added or changed are in [Microcopy](#microcopy), last table.
 
 Shared nouns come verbatim from the PRD [Shared nouns and seams](../../../prd-pointsman/prd-pointsman.md#shared-nouns-and-seams) (Input, Document, Queue, Entry, Route, Destination, Actor, Journal, Configuration) and the spine's technical names (Routing, Step, Claim). The UI shows them in English and French through Fluent (AD-4); names and descriptions written in the configuration show as written.
 
@@ -140,7 +142,7 @@ Arises when a failed routing leaves copies downstream (see [Routing result and r
 
 - Requirements: E02-REQ-88 (kept queued as partly delivered), E02-REQ-89 (delivered copies shown), E02-REQ-90 (missing copies only), E02-REQ-81 (wording).
 - Panel title `document-partial-title` ("Partly delivered"). Body `document-partial`: "Routed with Comptabilité famille on 11 Dec, 14:03, but not finished. Delivered: Kesh famille. Missing: Paperless." Each delivered copy line carries its consumer wording ("may already have been taken" for "keeps" and "Not known").
-- Every entry whose route covers each destination already holding a delivered copy (the entry used last is always one of them) stays in its place and gains a second line `document-partial-same-entry` ("Delivers only the missing copies (1)"). Tapping it routes at once, one tap, and copies only to the destinations without a delivered copy (E02-REQ-90; Winston's skip rule by destination, AD-27). The success banner then reads `routing-done-remaining` ("…: the 1 remaining copy delivered and verified. All 2 copies are now in place.").
+- Every entry whose route covers each destination already holding a delivered copy (the entry used last is always one of them) stays in its place and gains a second line `document-partial-same-entry` ("Delivers only the missing copies (1)"). Tapping it routes at once, one tap, and copies only to the destinations without a delivered copy (E02-REQ-90; Winston's skip rule by destination, AD-27). The success banner then reads `routing-done-remaining` ("…: the 1 remaining copy delivered and verified. The others were delivered earlier."; where a delivered copy is gone or changed, its Details line says so, and it is not delivered again: decided 2026-12-13).
 - Any other entry (its route leaves out a destination holding a delivered copy): the first tap does not route. The panel shows `document-partial-other-entry-warning` inline ("The copies already delivered stay recorded against this document. Choose for each one, then route to Santé.") with one row per delivered copy and two radio buttons, `document-partial-copy-leave` ("Leave it", preselected) and `document-partial-copy-remove` ("Remove it if unchanged"), then "Route anyway" and "Cancel". This merges Winston's per-copy decision (spine AD-35; contract form field `copy.<copy_id>` = `leave|remove`, refusal `copy_undecided`) with this spine's single confirmation: the form always sends a decision per copy, so `routing-refused-copy-undecided` only arises from a stale page. Leaving a copy journals `copy.left`. Decided by the administrator on 2026-12-12 (E02-OQ-23 a): a choice per copy, "Leave it" preselected, one confirmation.
 - The skip works by destination, so a configuration change between the two routings needs no special case: an entry gains the second line exactly when its route covers every destination holding a delivered copy. Decided by the administrator on 2026-12-12 (E02-OQ-23 c): "same entry" compares by destination, which includes the same entry.
 - "Remove this copy…" appears beside each delivered copy that stays because removal needs a person ([Removing a copy left downstream](#removing-a-copy-left-downstream)).
@@ -360,7 +362,7 @@ Fluent keys follow `<screen>-<element>` (spine conventions). Validation messages
 | `queue-empty-hint` | A new file appears here once it has stopped changing for the time set for its input folder. | Un nouveau fichier apparaît ici quand il n'a plus changé pendant le temps réglé pour son dossier d'entrée. |
 | `queue-no-entries` | This queue has no entries yet. Add one in the configuration. | Cette file n'a pas encore d'entrée. Ajoutez-en une dans la configuration. |
 | `routing-running` | Routing { $file } to { $entry }… | Envoi de { $file } vers { $entry }… |
-| `routing-done` | { $file } sent to { $entry }: { $count } copies delivered and verified. | { $file } envoyé vers { $entry } : { $count } copies déposées et vérifiées. |
+| `routing-done` | `{ $file } sent to { $entry }: { $count -> [one] 1 copy delivered and verified. *[other] { $count } copies delivered and verified. }` | `{ $file } envoyé vers { $entry } : { $count -> [one] { $count } copie déposée et vérifiée. *[other] { $count } copies déposées et vérifiées. }` |
 | `routing-refused-missing` | Not routed. The destination { $destination } is missing. Nothing was copied. The document stays in this queue. | Non envoyé. La destination { $destination } est introuvable. Rien n'a été copié. Le document reste dans cette file. |
 | `routing-refused-marker-missing` | Not routed. The destination { $destination } is not mounted: its marker file is missing. Nothing was copied. The document stays in this queue. | Non envoyé. La destination { $destination } n'est pas montée : son fichier témoin manque. Rien n'a été copié. Le document reste dans cette file. |
 | `routing-refused-not-writable` | Not routed. Pointsman cannot write to the destination { $destination }. Nothing was copied. The document stays in this queue. | Non envoyé. Pointsman ne peut pas écrire dans la destination { $destination }. Rien n'a été copié. Le document reste dans cette file. |
@@ -377,9 +379,9 @@ Fluent keys follow `<screen>-<element>` (spine conventions). Validation messages
 | `routing-already-routed` | This document is no longer in this queue: it was routed, or is being routed, from another screen. | Ce document n'est plus dans cette file : il a été envoyé, ou est en cours d'envoi, depuis un autre écran. |
 | `routing-refused-config-invalid` | Not routed. The active configuration has errors, so Pointsman routes nothing until they are fixed. The document stays in this queue. | Non envoyé. La configuration active contient des erreurs ; Pointsman n'envoie rien tant qu'elles ne sont pas corrigées. Le document reste dans cette file. |
 | `routing-incomplete` | Pointsman restarted during this routing. The document is back in this queue, partly delivered. Finished copies stay in place: { $copies }. Routing it again with the same entry delivers only the missing copies. | Pointsman a redémarré pendant cet envoi. Le document est de retour dans cette file, partiellement livré. Les copies terminées restent en place : { $copies }. L'envoyer à nouveau avec la même entrée ne livre que les copies manquantes. |
-| `document-last-refused` | Last routing refused at { $time } ({ $destination }): { $reason }. | Dernier envoi refusé à { $time } ({ $destination }) : { $reason }. |
-| `document-last-failed` | Last routing failed at { $time } ({ $destination }): { $reason }. | Dernier envoi échoué à { $time } ({ $destination }) : { $reason }. |
-| `document-last-incomplete` | Last routing interrupted by a restart at { $time }. Finished copies stay in place. | Dernier envoi interrompu par un redémarrage à { $time }. Les copies terminées restent en place. |
+| `document-last-refused` | Last routing refused on { $time } ({ $destination }): { $reason }. | Dernier envoi refusé le { $time } ({ $destination }) : { $reason }. |
+| `document-last-failed` | Last routing failed on { $time } ({ $destination }): { $reason }. | Dernier envoi échoué le { $time } ({ $destination }) : { $reason }. |
+| `document-last-incomplete` | Last routing interrupted by a restart on { $time }. Finished copies stay in place. | Dernier envoi interrompu par un redémarrage le { $time }. Les copies terminées restent en place. |
 | `configurator-active-revision` | Active revision { $number } · saved { $time } · by { $actor } | Révision active { $number } · enregistrée le { $time } · par { $actor } |
 | `configurator-saved` | Saved. Active revision is now { $number }. | Enregistré. La révision active est maintenant la { $number }. |
 | `configurator-errors-summary` | The configuration was not saved. Fix { $count } errors: | La configuration n'a pas été enregistrée. Corrigez { $count } erreurs : |
@@ -414,7 +416,7 @@ Fluent keys follow `<screen>-<element>` (spine conventions). Validation messages
 | `history-empty` | No routing yet. | Aucun envoi pour l'instant. |
 | `input-error-unreadable-name` | The input { $input } holds a file whose name is not valid text (UTF-8). Pointsman skips that file; rename it to have it taken. | L'entrée { $input } contient un fichier dont le nom n'est pas un texte valide (UTF-8). Pointsman ignore ce fichier ; renommez-le pour qu'il soit pris. |
 | `request-cross-site-refused` | This change was refused because it did not come from a Pointsman page. Nothing changed. Reload the page and try again. | Cette modification a été refusée, car elle ne venait pas d'une page de Pointsman. Rien n'a changé. Rechargez la page et réessayez. |
-| `server-unreachable` | Pointsman does not answer. Check the network. Nothing was routed by this action. | Pointsman ne répond pas. Vérifiez le réseau. Cette action n'a rien envoyé. |
+| `server-unreachable` | Pointsman does not answer. Check the network, then look in "Recent routings" whether the document was routed. | Pointsman ne répond pas. Vérifiez le réseau, puis regardez dans « Envois récents » si le document a été envoyé. |
 
 ### Microcopy added after the reviews (2026-12-11)
 
@@ -448,7 +450,7 @@ Same rules as above. `{ $consumer }` takes `takes`, `keeps` or `unknown` (the de
 | `configurator-destination-staging-help` | Pointsman writes each copy here first and moves it into the destination only when it is complete and verified. Use a folder next to the destination, not inside it, if the receiving application also looks into subfolders. | Pointsman écrit d'abord chaque copie ici et ne la place dans la destination qu'une fois complète et vérifiée. Utilisez un dossier à côté de la destination, pas à l'intérieur, si l'application qui reçoit regarde aussi les sous-dossiers. |
 | `config-staging-inside-destination` | The staging folder lies inside the destination. An application that also watches subfolders may pick up unfinished copies. A folder next to the destination is safer. | Le dossier de préparation se trouve dans la destination. Une application qui surveille aussi les sous-dossiers pourrait prendre des copies inachevées. Un dossier à côté de la destination est plus sûr. |
 | `routing-done-meaning` | Delivered and verified: each file is in its folder and matches the original. Whether the receiving application accepted it is checked in that application. | Déposé et vérifié : chaque fichier est dans son dossier et identique à l'original. Son acceptation par l'application qui reçoit se vérifie dans cette application. |
-| `routing-done-remaining` | { $file } sent to { $entry }: { $count } remaining copies delivered and verified. All { $total } copies are now in place. | { $file } envoyé vers { $entry } : { $count } copies manquantes déposées et vérifiées. Les { $total } copies sont maintenant en place. |
+| `routing-done-remaining` | `{ $file } sent to { $entry }: { $count -> [one] 1 remaining copy delivered and verified. The others were delivered earlier. *[other] { $count } remaining copies delivered and verified. The others were delivered earlier. }` | `{ $file } envoyé vers { $entry } : { $count -> [one] { $count } copie manquante déposée et vérifiée. Les autres avaient été livrées auparavant. *[other] { $count } copies manquantes déposées et vérifiées. Les autres avaient été livrées auparavant. }` |
 | `routing-copy-removed` | { $destination }: copy removed | { $destination } : copie supprimée |
 | `routing-copy-failed` | { $destination }: copy failed | { $destination } : copie échouée |
 | `routing-copy-not-attempted` | { $destination }: not attempted | { $destination } : pas tenté |
@@ -463,7 +465,7 @@ Same rules as above. `{ $consumer }` takes `takes`, `keeps` or `unknown` (the de
 | `routing-failed-name-taken.short` | name already taken | nom déjà pris |
 | `document-partial-title` | Partly delivered | Partiellement livré |
 | `document-partial` | Routed with { $entry } on { $time }, but not finished. Delivered: { $delivered }. Missing: { $missing }. | Envoyé avec { $entry } le { $time }, mais pas terminé. Livré : { $delivered }. Manquant : { $missing }. |
-| `document-partial-same-entry` | Delivers only the missing copies ({ $count }) | Ne livre que les copies manquantes ({ $count }) |
+| `document-partial-same-entry` | `{ $count -> [0] Every copy was delivered earlier; copies nothing *[other] Delivers only the missing copies ({ $count }) }` | `{ $count -> [0] Toutes les copies ont déjà été livrées ; ne copie rien *[other] Ne livre que les copies manquantes ({ $count }) }` |
 | `document-partial-other-entry-warning` | The copies already delivered stay recorded against this document. Choose for each one, then route to { $entry }. | Les copies déjà livrées restent inscrites pour ce document. Choisissez pour chacune, puis envoyez vers { $entry }. |
 | `document-partial-copy-leave` | Leave it | La laisser |
 | `document-partial-copy-remove` | Remove it if unchanged | La supprimer si elle est inchangée |
@@ -572,6 +574,50 @@ Same rules as above. `{ $consumer }` takes `takes`, `keeps` or `unknown` (the de
 | `routing-failed-source-unreadable.short` | stored file unreadable | fichier enregistré illisible |
 
 Plurals ("1 copy delivered and verified" / "2 copies delivered and verified"; French "1 copie déposée et vérifiée") use Fluent selectors; the table shows the plural form only. Developers add the singular variant in the `.ftl` files.
+
+**Added or changed with S3 (2026-12-13).** `server-unreachable` no longer says that nothing was routed: when the connection drops, the page cannot know. The `document-last-*` texts take a date and a time.
+
+| Key | English | French |
+| --- | --- | --- |
+| `routing-waiting` | { $file } waits for its turn to be routed to { $entry }: another document is being routed. | { $file } attend son tour pour être envoyé vers { $entry } : un autre document est en cours d'envoi. |
+| `routing-done-earlier` | { $file } sent to { $entry }: every copy had been delivered earlier. Nothing was copied now. | { $file } envoyé vers { $entry } : toutes les copies avaient été livrées auparavant. Rien n'a été copié maintenant. |
+| `routing-done-meaning-earlier` | Delivered and verified: each file was complete in its folder and matched the original when Pointsman delivered it. Whether the receiving application accepted it is checked in that application. | Déposé et vérifié : chaque fichier était complet dans son dossier et identique à l'original quand Pointsman l'a livré. Son acceptation par l'application qui reçoit se vérifie dans cette application. |
+| `routing-incomplete-no-copy` | Pointsman restarted during this routing. The document is back in this queue. | Pointsman a redémarré pendant cet envoi. Le document est de retour dans cette file. |
+| `routing-broken` | Pointsman could not finish this routing because of an internal error. The document returns to its queue. The log of the container tells more. | Pointsman n'a pas pu terminer cet envoi à cause d'une erreur interne. Le document revient dans sa file. Le journal du conteneur en dit plus. |
+| `routing-not-found` | There is no such routing. | Cet envoi n'existe pas. |
+| `routing-over` | Pointsman no longer routes documents because of an internal error. Restart its container. The log of the container tells more. | Pointsman n'envoie plus de documents à cause d'une erreur interne. Redémarrez son conteneur. Le journal du conteneur en dit plus. |
+| `routing-refused-uncertain` | Not routed. Pointsman cannot tell yet whether { $destination } received its copy, because its folder is not available. Nothing was copied. The document stays in this queue. | Non envoyé. Pointsman ne sait pas encore si { $destination } a reçu sa copie, car son dossier n'est pas disponible. Rien n'a été copié. Le document reste dans cette file. |
+| `routing-refused-uncertain.short` | earlier copy not checked yet | copie précédente pas encore vérifiée |
+| `routing-refused-entry-gone` | Not routed. This entry is no longer in the configuration. Nothing was copied. The document stays in this queue. | Non envoyé. Cette entrée n'est plus dans la configuration. Rien n'a été copié. Le document reste dans cette file. |
+| `routing-refused-entry-gone.short` | entry no longer exists | l'entrée n'existe plus |
+| `routing-refused-claimed` | Not routed. This document is open on another screen. Nothing was copied. | Non envoyé. Ce document est ouvert sur un autre écran. Rien n'a été copié. |
+| `routing-refused-claimed.short` | open on another screen | ouvert sur un autre écran |
+| `routing-failed-removal` | Not routed. Pointsman could not remove the earlier copy in { $destination }. No new copy was made. The document stays in this queue. | Non envoyé. Pointsman n'a pas pu supprimer la copie précédente dans { $destination }. Aucune nouvelle copie n'a été faite. Le document reste dans cette file. |
+| `routing-copy-earlier` | `{ $state -> [gone] { $destination }: delivered earlier and no longer there; not copied again [changed] { $destination }: delivered earlier and changed since; not copied again *[other] { $destination }: delivered earlier; not copied again }` | `{ $state -> [gone] { $destination } : livrée auparavant, elle n'y est plus ; pas copiée à nouveau [changed] { $destination } : livrée auparavant, elle a changé depuis ; pas copiée à nouveau *[other] { $destination } : livrée auparavant ; pas copiée à nouveau }` |
+| `routing-copy-uncertain` | { $destination }: Pointsman cannot tell yet whether the copy arrived | { $destination } : Pointsman ne sait pas encore si la copie est arrivée |
+| `routing-copy-not-ready` | { $destination }: { $reason } | { $destination } : { $reason } |
+| `routing-copy-left` | { $destination }: earlier copy left in place | { $destination } : copie précédente laissée en place |
+| `routing-copy-not-removed` | Pointsman could not check or remove the copy { $file } in { $destination }: its folder is not available, or the deletion failed. The copy stays recorded. Try again later. | Pointsman n'a pas pu vérifier ou supprimer la copie { $file } dans { $destination } : son dossier n'est pas disponible, ou la suppression a échoué. La copie reste inscrite. Réessayez plus tard. |
+| `routing-copy-not-ours` | Pointsman did not create the file { $file } in { $destination }, so it left the file in place. | Pointsman n'a pas créé le fichier { $file } dans { $destination } ; il l'a laissé en place. |
+| `routing-copy-busy` | Nothing was removed: this document is being routed, or another copy of it is being removed. Look at the document again. | Rien n'a été supprimé : ce document est en cours d'envoi, ou une autre de ses copies est en cours de suppression. Regardez à nouveau le document. |
+| `document-held-taken-confirm-prompt` | Route to { $entry } although Pointsman took the same content before? | Envoyer vers { $entry } bien que Pointsman ait déjà pris le même contenu ? |
+| `document-last-failed-no-destination` | Last routing failed on { $time }: { $reason }. | Dernier envoi échoué le { $time } : { $reason }. |
+| `document-badge-refused` | Last routing refused | Dernier envoi refusé |
+| `document-badge-failed` | Last routing failed | Dernier envoi échoué |
+| `document-badge-incomplete` | Last routing interrupted | Dernier envoi interrompu |
+| `document-badge-routing` | Being routed | En cours d'envoi |
+| `history-time` | Time | Heure |
+| `history-document` | Document | Document |
+| `history-entry` | Entry | Entrée |
+| `history-outcome` | Outcome | Issue |
+| `history-actor` | By | Par |
+| `history-outcome-running` | running | en cours |
+| `history-outcome-done` | done | terminé |
+| `history-outcome-refused` | refused | refusé |
+| `history-outcome-failed` | failed | échoué |
+| `history-outcome-incomplete` | interrupted by a restart | interrompu par un redémarrage |
+| `history-older` | Older | Plus anciens |
+| `history-routing-line` | { $entry } · { $time } · by { $actor } | { $entry } · { $time } · par { $actor } |
 
 ## Component Patterns
 
@@ -733,7 +779,7 @@ Anna, on the iPad. The destination "Archive" is set to "Not known", removal with
 2. The copy to Archive is delivered and verified; the copy to Kesh famille fails because the share dropped mid-copy.
 3. The banner reads "Not routed. The copy to Kesh famille failed. The document stays in this queue." Details: "Archive: copy left in place. It may already have been taken; Pointsman does not remove copies here without a person's confirmation." and "Kesh famille: copy failed".
 4. The document stays on screen with the panel "Partly delivered. Delivered: Archive. Missing: Kesh famille." The entry "Comptabilité famille" now reads "Delivers only the missing copies (1)".
-5. **Climax:** an hour later the share is back. Anna opens the queue, taps "Comptabilité famille" once; the banner reads "…: 1 remaining copy delivered and verified. All 2 copies are now in place." and the next document shows.
+5. **Climax:** an hour later the share is back. Anna opens the queue, taps "Comptabilité famille" once; the banner reads "…: 1 remaining copy delivered and verified. The others were delivered earlier." and the next document shows.
 
 Failure branch: Anna taps "Santé" instead. The panel asks "The copies already delivered stay recorded against this document. Choose for each one, then route to Santé." with "Archive: Leave it" preselected; she cancels.
 

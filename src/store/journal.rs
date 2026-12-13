@@ -11,6 +11,7 @@ use crate::auth::Actor;
 pub struct Event<'a> {
     pub kind: &'a str,
     pub document_id: Option<&'a str>,
+    pub routing_id: Option<&'a str>,
     pub revision_id: Option<&'a str>,
     pub data: Value,
 }
@@ -24,8 +25,8 @@ pub fn record(
 ) -> rusqlite::Result<()> {
     transaction.execute(
         "INSERT INTO journal_events
-             (id, at, kind, actor_kind, actor_id, document_id, revision_id, data)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             (id, at, kind, actor_kind, actor_id, document_id, routing_id, revision_id, data)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             ids.next(transaction)?,
             at,
@@ -33,6 +34,7 @@ pub fn record(
             actor.kind().as_str(),
             actor.id(),
             event.document_id,
+            event.routing_id,
             event.revision_id,
             event.data.to_string(),
         ],
@@ -123,6 +125,7 @@ impl Store {
         let event = Event {
             kind,
             document_id: None,
+            routing_id: None,
             revision_id: None,
             data,
         };

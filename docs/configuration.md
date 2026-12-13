@@ -130,8 +130,14 @@ Advanced settings:
 | `file_group` | unset | Numeric group of each copy, 0 to 4294967294; the container must be a member |
 | `copy_timeout` | `300` | Longest duration of one file operation, in seconds, 10 to 3600 |
 
+`copy_timeout` counts once for the writing and the check of a copy, and once more for giving
+it its name. A copy that takes longer is abandoned, and the routing fails.
+
 A file that Pointsman deletes is gone: the recycle bin of a NAS usually catches only the
 deletions made over the network.
+
+[Destination contract](destination-contract.md) says what the receiving application can rely
+on, and what to check before you add its folder here.
 
 ### `[[queue]]`
 
@@ -179,6 +185,38 @@ route = [
 ]
 ```
 
+## How documents are routed
+
+A document leaves its queue only when a person chooses an entry. Pointsman then:
+
+1. checks every destination of the route: the folder, its marker, the right to write, the
+   staging folder. If one is not ready, nothing is copied and the page names each of them;
+2. writes every copy under a temporary name, reads it back and compares it with the original;
+3. gives each copy its final name, without ever replacing a file;
+4. marks the document as routed. The original stays in Pointsman's data folder.
+
+Documents are routed one after the other. "Recent routings" lists them with their outcome.
+
+When a copy fails after another one has its name, that copy stays, unless `allow_delete` is
+on. The document waits in its queue as **partly delivered**. Choose the same entry again, and
+Pointsman delivers only the missing copies. Choose an entry that leaves out a delivered copy,
+and the page first asks whether to leave that copy or to remove it.
+
+**Pointsman never delivers twice by itself.** A delivered copy that is gone or has changed
+still counts as delivered. To deliver it again, download the document from its page and place
+it in the folder yourself.
+
+After a stop in the middle of a routing, the document is back in its queue, and the page says
+what was delivered. Nothing is resumed by itself. When Pointsman cannot tell whether a copy
+arrived, because the folder is not available, it refuses to route the document until it can.
+
+While a document waits or is being routed, the entry and the destinations it uses cannot be
+removed or renamed (`state.in_use`); neither can a destination where a waiting document has a
+copy.
+
+`GET /health` answers 200 with `"status": "degraded"` when a routing takes longer than its
+deadlines allow, and 503 when nothing can be routed any more until a restart.
+
 ## How files are taken
 
 A file stays in its input folder until it has not changed for `quiet_period` seconds. Then
@@ -205,9 +243,8 @@ beside the files it indexes: with `ignore = ["@eaDir"]`, its content is not coun
 
 Pointsman holds a document when it already took one with the same content, under any name and
 from any input. The document keeps its place in its queue; its page says why it is held and
-leads to the earlier document, and the queue is marked in the navigation. It waits until a
-person confirms it, which will be possible once routing is available. No setting turns this
-off.
+leads to the earlier document or routing, and the queue is marked in the navigation. It waits
+until a person chooses an entry and confirms it. No setting turns this off.
 
 ### Files that come back
 

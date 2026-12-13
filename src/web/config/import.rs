@@ -133,7 +133,7 @@ fn check_file(store: &Store, page: Page, bytes: &[u8]) -> Result<Response, Error
         let text = language.text("import-no-change");
         return Ok(config_page(StatusCode::OK, page, Outcome::done(text)));
     }
-    let in_use = store.removed_queues_in_use(&checked.config)?;
+    let in_use = store.removed_in_use(&checked.config)?;
     if !in_use.is_empty() {
         return Ok(refused(page, &in_use, text));
     }

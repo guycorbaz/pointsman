@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::json;
 
-use super::documents::{COLUMNS, Document, IN_QUEUE};
+use super::documents::{COLUMNS, Document};
 use super::{Error, Store, stored_time, write};
 use crate::auth::Actor;
 
@@ -26,7 +27,8 @@ impl Store {
     ) -> Result<Option<Document>, Error> {
         let mut database = self.database();
         let transaction = write(&mut database.connection)?;
-        let oldest = next_free(&transaction, queue_id, ("", ""), actor, now)?;
+        let chosen = self.chosen_documents();
+        let oldest = next_free(&transaction, queue_id, &chosen, ("", ""), actor, now)?;
         if let Some(document) = &oldest {
             upsert(&transaction, &document.id, actor, now)?;
         }
@@ -71,7 +73,9 @@ impl Store {
             "DELETE FROM claims WHERE document_id = ?1 AND actor_kind = ?2 AND actor_id = ?3",
             params![document.id, actor.kind().as_str(), actor.id()],
         )?;
-        let next = |after| next_free(&transaction, &document.queue_id, after, actor, now);
+        let chosen = self.chosen_documents();
+        let queue_id = &document.queue_id;
+        let next = |after| next_free(&transaction, queue_id, &chosen, after, actor, now);
         let found = match next((&document.taken_at, &document.id))? {
             Some(found) => Some(found),
             None => next(("", ""))?,
@@ -79,13 +83,38 @@ impl Store {
         transaction.commit()?;
         Ok(found.map(|document| document.id))
     }
+
+    /// The document to show after one that left its queue, in the order of `skip`.
+    pub fn next_after(&self, document_id: &str, actor: &Actor) -> Result<Option<String>, Error> {
+        let database = self.database();
+        let connection = &database.connection;
+        let (queue_id, taken_at): (String, String) = connection.query_row(
+            "SELECT queue_id, taken_at FROM documents WHERE id = ?1",
+            [document_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let chosen = self.chosen_documents();
+        let now = Timestamp::now();
+        let next = |after| next_free(connection, &queue_id, &chosen, after, actor, now);
+        let found = match next((&taken_at, document_id))? {
+            Some(found) => Some(found),
+            None => next(("", ""))?,
+        };
+        Ok(found.map(|document| document.id))
+    }
+
+    /// The documents whose entry is chosen, as a JSON array: nobody has to look at them.
+    fn chosen_documents(&self) -> String {
+        json!(self.reservations().keys().collect::<Vec<_>>()).to_string()
+    }
 }
 
 /// The first document of a queue after a place in its order, given as time and id,
-/// that no other actor holds.
+/// that no other actor holds and that no routing sends or is about to send.
 fn next_free(
     connection: &Connection,
     queue_id: &str,
+    chosen: &str,
     after: (&str, &str),
     actor: &Actor,
     now: Timestamp,
@@ -94,7 +123,8 @@ fn next_free(
         .query_row(
             &format!(
                 "SELECT {COLUMNS} FROM documents
-                 WHERE queue_id = ?1 AND state IN {IN_QUEUE} AND (taken_at, id) > (?2, ?3)
+                 WHERE queue_id = ?1 AND state IN ('queued', 'held') AND (taken_at, id) > (?2, ?3)
+                   AND id NOT IN (SELECT value FROM json_each(?7))
                    AND NOT EXISTS (
                        SELECT 1 FROM claims WHERE document_id = documents.id
                        AND expires_at > ?4 AND (actor_kind, actor_id) <> (?5, ?6))
@@ -107,6 +137,7 @@ fn next_free(
                 stored_time(now),
                 actor.kind().as_str(),
                 actor.id(),
+                chosen,
             ],
             Document::read,
         )
