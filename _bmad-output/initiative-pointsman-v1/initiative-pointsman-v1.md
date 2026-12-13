@@ -159,3 +159,5 @@ Epics of v1 (E01 to E07 and E10), in build order (detail and "saved for this epi
 - Assumption: "locally, in principle" admits no configured exception to an outside AI service, by INV-13.
 - Decision (2026-12-11): the administrator wants the web configurator from E02 (relayed by Winston, AD-20 amended); E02 configures what it introduces, E03 and E04 add their settings, E05 completes it with dry run, revision history and rollback, and removal rules.
 - Decision (2026-12-11): the administrator's household is the first user, but Pointsman must also work in an SME environment; stakes are launch, not personal use, and every epic is judged against both.
+- Decision (2026-12-13): until E06 brings roles, any person may discard a waiting document, after a confirmation; it stays recoverable for the retention period (PRD OQ-17).
+- Decision (2026-12-13): E03 is refined and split into four stories: undo, discard, problems reported, retention ([epic](tickets/epic-safe-routing/epic-safe-routing.md)).
