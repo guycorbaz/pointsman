@@ -17,6 +17,7 @@ use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use jiff::Timestamp;
 use rust_embed::RustEmbed;
 use serde::Serialize;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -24,7 +25,8 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::auth::PersonActor;
 use crate::i18n::Language;
 use crate::intake::Monitor;
-use crate::store::Store;
+use crate::jobs::LONGEST_AGE;
+use crate::store::{Error, Store};
 use page::{Context, Failure, blocking};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -70,6 +72,24 @@ pub fn router(store: Arc<Store>, monitor: Monitor) -> Router {
             "/config/import/confirm",
             post(config::confirm_import).layer(DefaultBodyLimit::max(config::CONFIRM_LIMIT)),
         )
+        .route(
+            "/config/settings",
+            get(config::open_settings).post(config::save_settings),
+        )
+        .route("/config/{kind}", get(config::leave).post(config::add))
+        // `GET /config/{kind}/new` too: see `config::open`.
+        .route(
+            "/config/{kind}/{id}",
+            get(config::open).post(config::change),
+        )
+        .route(
+            "/config/{kind}/{id}/remove",
+            get(config::leave).post(config::remove),
+        )
+        .route(
+            "/config/{kind}/{id}/move",
+            get(config::leave).post(config::shift),
+        )
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(from_fn(guard::same_origin_only))
         .layer(from_fn_with_state(server.clone(), with_context))
@@ -107,12 +127,41 @@ async fn with_context(
 struct Health {
     status: &'static str,
     version: &'static str,
+    /// UTC, RFC 3339.
+    snapshot_last_ok_at: Option<String>,
 }
 
-async fn health() -> Json<Health> {
-    Json(Health {
-        status: "ok",
+/// 503 only when the database cannot be read: anything less would restart a container
+/// that a restart does not help.
+async fn health(language: Language, State(store): State<Arc<Store>>) -> Response {
+    match blocking(language, move || health_at(&store, Timestamp::now())).await {
+        Ok(health) => Json(health).into_response(),
+        Err(_) => {
+            let health = Health {
+                status: "degraded",
+                version: VERSION,
+                snapshot_last_ok_at: None,
+            };
+            (StatusCode::SERVICE_UNAVAILABLE, Json(health)).into_response()
+        }
+    }
+}
+
+fn health_at(store: &Store, now: Timestamp) -> Result<Health, Error> {
+    let active = store.active()?;
+    let history = store.snapshot_history()?;
+    let is_enabled = active.is_some_and(|revision| revision.settings().1.enabled);
+    // Without any snapshot yet, the first one is due as long after the beginning.
+    let since = history.last_ok.or(history.beginning);
+    let is_late = since.is_some_and(|since| now.duration_since(since) > LONGEST_AGE);
+    Ok(Health {
+        status: if is_enabled && is_late {
+            "degraded"
+        } else {
+            "ok"
+        },
         version: VERSION,
+        snapshot_last_ok_at: history.last_ok.map(|time| format!("{time:.3}")),
     })
 }
 

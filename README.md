@@ -9,7 +9,7 @@ folders, then remove the source — so one decision can feed several tools at on
 
 Planned features:
 
-- **Configurable routes**, declared in one file: actions per route, defaults, and
+- **Configurable routes**, set in the browser or in one file: actions per route, defaults, and
   optional second-stage choices (e.g. *which project?*) whose options are read from the
   filesystem at display time.
 - **Queues**: a first triage queue, and deferred queues for routes that need a second
@@ -22,11 +22,15 @@ Planned features:
 - **MCP server** (later): an AI agent may propose routes, and — only for routes the
   configuration allows — execute them.
 
-Status: early development. The program imports and exports its configuration
-([docs/configuration.md](docs/configuration.md)), takes the files of its input folders into
-queues, and shows each document with a preview. It does not route them yet. A file that was
+Status: early development. The program is configured in the browser or with
+a TOML file ([docs/configuration.md](docs/configuration.md)), takes the files of its input folders into
+queues, and shows each document with a preview. A document whose content was taken before is
+held, with a link to the earlier one. It does not route documents yet. A file that was
 taken leaves its input folder and stays in Pointsman's data folder: use test folders, or
 copies of your files, until routing is available.
+
+Each night Pointsman writes a consistent snapshot of its data, for your own backup to copy:
+[docs/backup-and-restore.md](docs/backup-and-restore.md) says how, and how to restore it.
 
 ## License
 

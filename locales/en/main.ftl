@@ -2,6 +2,7 @@ app-name = Pointsman
 app-version = Version { $version }
 nav-label = Main navigation
 nav-configuration = Configuration
+nav-needs-attention = needs attention
 request-cross-site-refused = This change was refused because it did not come from a Pointsman page. Nothing changed. Reload the page and try again.
 error-title = Error
 error-internal = Pointsman could not complete this request because of an internal error. The log of the container tells more.
@@ -53,3 +54,14 @@ size =
 
 data-space-low = Pointsman's data folder has { $free } left. Below { $threshold }, Pointsman takes no new file.
 data-space-paused = Pointsman's data folder has only { $free } left, so Pointsman takes no new file. Documents already in queues can still be routed.
+snapshot-failed = Last night's snapshot failed ({ $reason }). The last good snapshot is from { $time }.
+snapshot-failed-none-yet = The snapshot failed ({ $reason }). There is no good snapshot yet.
+snapshot-failed-low-space = not enough space
+snapshot-failed-io-error = the data folder cannot be read or written
+snapshot-failed-document-missing = the stored file of a document is missing or damaged
+snapshot-failed-other = internal error
+restore-held-notice =
+    { $count ->
+        [one] 1 document is held after a restore. It needs a check before routing.
+       *[other] { $count } documents are held after a restore. Each needs a check before routing.
+    }

@@ -9,23 +9,20 @@ mod status;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
-use std::{fs, io, thread};
+use std::{fs, io};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
+use jiff::{SignedDuration, Timestamp};
 
 use crate::config::{Config, Input};
-use crate::store::{Error, NewDocument, Pause, Store, Taking};
+use crate::store::{Earlier, Error, NewDocument, Pause, SourceVersion, Store, Taking};
+use crate::task::Work;
 use files::{CopyError, Files, Found, Identity, Kind, System};
-pub use status::{InputStatus, MIB, Monitor, Reason, SourceKept, Space, Unavailable};
-
-/// How often the task looks for an input whose scan is due.
-const TICK: Duration = Duration::from_secs(1);
+pub use status::{InputStatus, MIB, Monitor, Reason, SourceKept, Space, Unavailable, floor};
 
 /// Folder of the unfinished copies in the data folder.
 const COPIES_FOLDER: &str = "tmp";
@@ -68,10 +65,24 @@ struct Observation {
     scans: u32,
     /// The last attempt to take it failed for this reason.
     problem: Option<Problem>,
-    /// The document taken from it, when it could not be deleted.
-    document: Option<(String, SourceKept)>,
+    /// The document it is, when it could not be deleted.
+    kept: Option<Kept>,
     /// Its copy is in place, but the document was not committed.
     placed: Option<Copied>,
+}
+
+#[derive(Clone)]
+struct Kept {
+    document: Committed,
+    reason: SourceKept,
+}
+
+/// The document of a source that has to go.
+#[derive(Clone)]
+struct Committed {
+    id: String,
+    /// Its source was deleted once already.
+    reappeared: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -94,7 +105,7 @@ impl Observation {
             since: now,
             scans: 1,
             problem: None,
-            document: None,
+            kept: None,
             placed: None,
         }
     }
@@ -113,6 +124,30 @@ impl Observation {
             problem,
             ..Self::new(self.identity, now)
         };
+    }
+}
+
+impl Work for Intake {
+    const NAME: &'static str = "intake";
+
+    /// Scans each input whose scan is due.
+    fn tick(&mut self) {
+        let result = self.try_tick();
+        match &result {
+            // Once, not at each tick.
+            Err(error) if !self.failing => tracing::error!(%error, "intake failed"),
+            Ok(()) if self.failing => tracing::info!("intake works again"),
+            _ => {}
+        }
+        self.failing = result.is_err();
+    }
+
+    fn reset(&mut self) {
+        self.inputs.clear();
+    }
+
+    fn stopping(&self) -> &Arc<AtomicBool> {
+        &self.stopping
     }
 }
 
@@ -167,45 +202,6 @@ impl Intake {
         self.monitor.clone()
     }
 
-    /// Runs on its own thread until the returned handle stops it.
-    pub fn start(mut self) -> io::Result<Task> {
-        let stopping = self.stopping.clone();
-        let (stop, stopped) = mpsc::channel();
-        let (end, ended) = mpsc::channel();
-        thread::Builder::new()
-            .name("intake".to_owned())
-            .spawn(move || {
-                // Dropped with the thread, which tells the other end.
-                let _end: Sender<()> = end;
-                loop {
-                    if catch_unwind(AssertUnwindSafe(|| self.tick())).is_err() {
-                        tracing::error!("intake panicked and starts again");
-                        self.inputs.clear();
-                    }
-                    if stopped.recv_timeout(TICK) != Err(RecvTimeoutError::Timeout) {
-                        return;
-                    }
-                }
-            })?;
-        Ok(Task {
-            stopping,
-            stop,
-            ended,
-        })
-    }
-
-    /// Scans each input whose scan is due.
-    fn tick(&mut self) {
-        let result = self.try_tick();
-        match &result {
-            // Once, not at each tick.
-            Err(error) if !self.failing => tracing::error!(%error, "intake failed"),
-            Ok(()) if self.failing => tracing::info!("intake works again"),
-            _ => {}
-        }
-        self.failing = result.is_err();
-    }
-
     fn try_tick(&mut self) -> Result<(), Error> {
         let Some(revision) = self.store.active()? else {
             return Ok(());
@@ -256,7 +252,7 @@ impl Intake {
         let scan = Scan {
             revision,
             input,
-            floor: status::floor(config),
+            floor: status::floor(&config.store),
             now,
         };
         // Taken out, so that the methods below can borrow the rest.
@@ -266,8 +262,8 @@ impl Intake {
         status.failed |= result.is_err();
         for observation in watched.files.values() {
             status.failed |= observation.problem == Some(Problem::Internal);
-            if let Some((_, reason)) = &observation.document {
-                status.source_kept = Some(*reason);
+            if let Some(kept) = &observation.kept {
+                status.source_kept = Some(kept.reason);
             }
         }
         self.inputs.insert(input.id.clone(), watched);
@@ -326,9 +322,16 @@ impl Intake {
             if observation.identity != identity {
                 *observation = Observation::new(identity, seen);
             }
-            if let Some((id, reason)) = observation.document.clone() {
-                if reason != SourceKept::Unverified
-                    && self.delete_source(scan, &id, &path, observation)?
+            if let Some(kept) = &observation.kept
+                && kept.document.reappeared
+                && !self.is_in_window(scan, &path, identity, &kept.document.id)?
+            {
+                // From now on a file like any other.
+                observation.kept = None;
+            }
+            if let Some(kept) = observation.kept.clone() {
+                if kept.reason != SourceKept::Unverified
+                    && self.delete_source(scan, &kept.document, &path, observation)?
                 {
                     watched.files.remove(&path);
                 }
@@ -337,13 +340,13 @@ impl Intake {
             let reason = match self.not_ready(scan, &path, observation) {
                 Some(reason) => Some(reason),
                 None => match self.finish_earlier(scan, &path, observation)? {
-                    Earlier::New => None,
-                    Earlier::Kept => continue,
-                    Earlier::Gone => {
+                    Known::New => None,
+                    Known::Kept => continue,
+                    Known::Gone => {
                         watched.files.remove(&path);
                         continue;
                     }
-                    Earlier::Wait(reason) => Some(reason),
+                    Known::Wait(reason) => Some(reason),
                 },
             };
             match reason {
@@ -412,43 +415,68 @@ impl Intake {
         }
     }
 
+    /// The documents that this version of a source may be, by the current configuration.
+    fn earlier_documents(
+        &self,
+        scan: &Scan,
+        path: &Path,
+        version: SourceVersion,
+    ) -> Result<Vec<Earlier>, Error> {
+        let since = reappearance_start(scan.input, Timestamp::now());
+        self.store.earlier_documents(text(path), version, since)
+    }
+
+    /// Whether a source that came back still is to be deleted as this document: time
+    /// passes and the configuration changes while its deletion fails.
+    fn is_in_window(
+        &self,
+        scan: &Scan,
+        path: &Path,
+        identity: Identity,
+        document_id: &str,
+    ) -> Result<bool, Error> {
+        let earlier = self.earlier_documents(scan, path, identity.version)?;
+        Ok(earlier.iter().any(|document| document.id == document_id))
+    }
+
     /// Deletes a source that already is a document: the process stopped between the
-    /// commit and the deletion.
+    /// commit and the deletion, or another program brought the file back.
     fn finish_earlier(
         &self,
         scan: &Scan,
         path: &Path,
         observation: &mut Observation,
-    ) -> Result<Earlier, Error> {
+    ) -> Result<Known, Error> {
         let version = observation.identity.version;
-        let pending = self.store.pending_sources(text(path), version)?;
-        if pending.is_empty() {
-            return Ok(Earlier::New);
+        let earlier = self.earlier_documents(scan, path, version)?;
+        if earlier.is_empty() {
+            return Ok(Known::New);
         }
         let fingerprint = match self.files().source_fingerprint(path, observation.identity) {
             Ok(Some(fingerprint)) => fingerprint,
-            Ok(None) => return Ok(Earlier::Gone),
+            Ok(None) => return Ok(Known::Gone),
             Err(error) => {
                 self.unreadable(scan, observation, error.kind());
-                return Ok(Earlier::Wait(observation.waiting_reason()));
+                return Ok(Known::Wait(observation.waiting_reason()));
             }
         };
-        let Some(document) = pending
+        let Some(Earlier { id, reappeared, .. }) = earlier
             .into_iter()
             .find(|document| document.fingerprint == fingerprint)
         else {
-            return Ok(Earlier::New);
+            return Ok(Known::New);
         };
+        let document = Committed { id, reappeared };
         let stored = self.store.documents_folder().join(&document.id);
         if self.files().read_back(&stored).ok() != Some(fingerprint) {
             // The source may be the only good copy left.
-            self.keep_source(scan, &document.id, SourceKept::Unverified, observation)?;
-            return Ok(Earlier::Kept);
+            self.keep_source(scan, &document, SourceKept::Unverified, observation)?;
+            return Ok(Known::Kept);
         }
-        self.delete_source(scan, &document.id, path, observation)?;
-        Ok(match observation.document {
-            Some(_) => Earlier::Kept,
-            None => Earlier::Gone,
+        self.delete_source(scan, &document, path, observation)?;
+        Ok(match observation.kept {
+            Some(_) => Known::Kept,
+            None => Known::Gone,
         })
     }
 
@@ -501,7 +529,7 @@ impl Intake {
                 continue;
             };
             match self.take(scan, &path, observation)? {
-                Attempt::Taken if observation.document.is_none() => {
+                Attempt::Taken if observation.kept.is_none() => {
                     watched.files.remove(&path);
                 }
                 Attempt::Taken => {}
@@ -547,7 +575,11 @@ impl Intake {
             input_id = scan.input.id,
             "document taken"
         );
-        self.delete_source(scan, &copied.id, path, observation)?;
+        let document = Committed {
+            id: copied.id,
+            reappeared: false,
+        };
+        self.delete_source(scan, &document, path, observation)?;
         Ok(Attempt::Taken)
     }
 
@@ -668,7 +700,7 @@ impl Intake {
     fn delete_source(
         &self,
         scan: &Scan,
-        document_id: &str,
+        document: &Committed,
         path: &Path,
         observation: &mut Observation,
     ) -> Result<bool, Error> {
@@ -679,13 +711,19 @@ impl Intake {
         };
         match deleted {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                self.keep_source(scan, document_id, error.kind().into(), observation)?;
+                self.keep_source(scan, document, error.kind().into(), observation)?;
                 Ok(false)
             }
             // Deleted, now or by somebody else.
-            _ => {
-                self.store.record_source_deleted(document_id)?;
-                observation.document = None;
+            result => {
+                let (document_id, input_id) = (&document.id, &scan.input.id);
+                if !document.reappeared {
+                    self.store.record_source_deleted(document_id)?;
+                } else if result.is_ok() {
+                    self.store.record_source_reappeared(document_id, input_id)?;
+                    tracing::info!(document_id, input_id, "reappeared source deleted again");
+                }
+                observation.kept = None;
                 Ok(true)
             }
         }
@@ -696,18 +734,22 @@ impl Intake {
     fn keep_source(
         &self,
         scan: &Scan,
-        document_id: &str,
+        document: &Committed,
         reason: SourceKept,
         observation: &mut Observation,
     ) -> Result<(), Error> {
-        if observation.document.is_none() {
-            let (input_id, reason) = (&scan.input.id, reason.as_str());
+        if observation.kept.is_none() {
+            let (document_id, input_id) = (&document.id, &scan.input.id);
+            let reason = reason.as_str();
             // First: if it fails, the next scan finds the document and comes back here.
             self.store
                 .record_source_kept(document_id, input_id, reason)?;
             tracing::warn!(document_id, input_id, reason, "source not deleted");
         }
-        observation.document = Some((document_id.to_owned(), reason));
+        observation.kept = Some(Kept {
+            document: document.clone(),
+            reason,
+        });
         Ok(())
     }
 
@@ -739,7 +781,7 @@ impl Intake {
 }
 
 /// What a file is to the documents already taken.
-enum Earlier {
+enum Known {
     New,
     /// Its document exists, and so does the file: the observation holds why.
     Kept,
@@ -775,21 +817,10 @@ impl Refusal {
     }
 }
 
-/// The running intake task.
-pub struct Task {
-    stopping: Arc<AtomicBool>,
-    stop: Sender<()>,
-    ended: Receiver<()>,
-}
-
-impl Task {
-    /// Asks the task to stop, and gives it this long to finish the file at hand. The
-    /// end of the process may cut it short at any point without loss.
-    pub fn stop(self, grace: Duration) {
-        self.stopping.store(true, Ordering::Relaxed);
-        drop(self.stop);
-        let _ = self.ended.recv_timeout(grace);
-    }
+/// Since when a deleted source is recognised when it comes back; `None` when the input
+/// does not check.
+fn reappearance_start(input: &Input, now: Timestamp) -> Option<Timestamp> {
+    (input.reappear_days > 0).then(|| now - SignedDuration::from_hours(24 * input.reappear_days))
 }
 
 fn ignored_names(patterns: &[String]) -> GlobSet {

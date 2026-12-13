@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use jiff::Timestamp;
 
-use super::page::{Context, InputLine, Page, render};
+use super::page::{Context, InputLine, Page, QueueLine, render};
 use super::words;
 use crate::i18n::Language;
 use crate::intake::{InputStatus, Reason, Space};
@@ -27,6 +27,7 @@ struct QueueRow {
     label: String,
     count: String,
     oldest: Option<String>,
+    held: Option<String>,
 }
 
 struct InputRow {
@@ -61,6 +62,9 @@ pub async fn show(language: Language, Extension(context): Extension<Arc<Context>
                 let age = words::age(language, oldest, now);
                 language.text_with("overview-oldest", [("age", age)])
             }),
+            held: queue
+                .needs_attention()
+                .then(|| language.text_with("overview-held", [("count", queue.waiting.held)])),
         })
         .collect();
     let has_news = |input: &InputLine| {
@@ -90,6 +94,8 @@ pub async fn show(language: Language, Extension(context): Extension<Arc<Context>
 fn needs_attention(context: &Context) -> bool {
     context.is_invalid()
         || context.space != Space::Enough
+        || context.snapshot.is_some()
+        || context.queues.iter().any(QueueLine::needs_attention)
         || context
             .inputs
             .iter()
@@ -98,6 +104,20 @@ fn needs_attention(context: &Context) -> bool {
 }
 
 fn input_row(language: Language, input: &InputLine, is_paused: bool) -> InputRow {
+    let (state, is_problem) = input_state(language, input, is_paused);
+    InputRow {
+        label: input.label.clone(),
+        state,
+        is_problem,
+        not_taken: input
+            .status
+            .as_ref()
+            .and_then(|status| not_taken(language, status)),
+    }
+}
+
+/// The state of an input in words, and whether it is a problem.
+pub fn input_state(language: Language, input: &InputLine, is_paused: bool) -> (String, bool) {
     let (state, is_problem) = match &input.status {
         None => ("pending", false),
         Some(status) if status.unavailable.is_some() => ("unavailable", true),
@@ -108,15 +128,7 @@ fn input_row(language: Language, input: &InputLine, is_paused: bool) -> InputRow
         Some(_) if is_paused => ("paused", true),
         Some(_) => ("available", false),
     };
-    InputRow {
-        label: input.label.clone(),
-        state: language.text(&format!("input-status-{state}")),
-        is_problem,
-        not_taken: input
-            .status
-            .as_ref()
-            .and_then(|status| not_taken(language, status)),
-    }
+    (language.text(&format!("input-status-{state}")), is_problem)
 }
 
 fn not_taken(language: Language, status: &InputStatus) -> Option<NotTaken> {

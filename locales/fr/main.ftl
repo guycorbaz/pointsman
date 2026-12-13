@@ -2,6 +2,7 @@ app-name = Pointsman
 app-version = Version { $version }
 nav-label = Navigation principale
 nav-configuration = Configuration
+nav-needs-attention = demande votre attention
 request-cross-site-refused = Cette modification a été refusée, car elle ne venait pas d'une page de Pointsman. Rien n'a changé. Rechargez la page et réessayez.
 error-title = Erreur
 error-internal = Pointsman n'a pas pu traiter cette demande à cause d'une erreur interne. Le journal du conteneur en dit plus.
@@ -53,3 +54,14 @@ size =
 
 data-space-low = Le dossier de données de Pointsman n'a plus que { $free } de libre. En dessous de { $threshold }, Pointsman ne prend plus de nouveau fichier.
 data-space-paused = Le dossier de données de Pointsman n'a plus que { $free } de libre ; Pointsman ne prend donc plus de nouveau fichier. Les documents déjà en file peuvent encore être envoyés.
+snapshot-failed = L'instantané de cette nuit a échoué ({ $reason }). Le dernier instantané réussi date du { $time }.
+snapshot-failed-none-yet = L'instantané a échoué ({ $reason }). Il n'existe encore aucun instantané réussi.
+snapshot-failed-low-space = espace insuffisant
+snapshot-failed-io-error = le dossier de données ne peut pas être lu ou écrit
+snapshot-failed-document-missing = le fichier enregistré d'un document est absent ou abîmé
+snapshot-failed-other = erreur interne
+restore-held-notice =
+    { $count ->
+        [one] { $count } document est retenu après une restauration. Il doit être vérifié avant l'envoi.
+       *[other] { $count } documents sont retenus après une restauration. Chacun doit être vérifié avant l'envoi.
+    }

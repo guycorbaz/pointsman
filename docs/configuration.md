@@ -2,14 +2,39 @@
 
 Pointsman keeps its whole configuration in its database, as numbered revisions. A
 revision never changes: each change adds a new one, and the highest number is active.
-TOML is the exchange format, to import a configuration and to keep a readable copy.
+
+There are two ways to change it, with the same rules, errors and warnings:
+
+- **the forms of the page `/config`**, one object at a time;
+- **the import of a TOML file**, which replaces everything at once.
 
 [`examples/pointsman.toml`](../examples/pointsman.toml) is a complete example with
 placeholder paths.
 
+## In the browser
+
+While there is no configuration, every page leads to `/config`, which lists what to add, in
+this order: a destination, a queue, an input, and an entry with its route. Afterwards the
+same page lists every object, with a form for each and one for the settings.
+
+- Each save adds a revision that changes that object only. A save with an error changes
+  nothing, and the form keeps what was typed.
+- If another revision became active since the form was opened, the save is refused.
+  *Reload* shows the current values.
+- An **id** is chosen once. The form proposes one from the label; it cannot change after
+  the first save.
+- An object that another one uses cannot be removed, nor can a queue that still holds
+  documents.
+- The arrows of an entry change the order in which its queue offers it.
+
+The forms work without JavaScript. When the active configuration has errors, for example
+after an update of Pointsman, the forms are not available: the page lists the errors, and an
+import repairs them.
+
 ## Import and export
 
-The page `/config` does both. While there is no configuration, every page leads there.
+TOML is the exchange format, to import a configuration and to keep a readable copy. The page
+`/config` does both.
 
 - **Import** takes a UTF-8 TOML file of at most 1 MiB, in two steps. *Check file* lists
   every error with its line, or shows what the file holds with its warnings. Nothing is
@@ -67,7 +92,7 @@ Rules used below:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `min_free_mb` | `1024` | Free space to keep on the data volume, in MiB, 100 to 1048576. Below it, Pointsman takes no new file |
+| `min_free_mb` | `1024` | Free space to keep on the data volume, in MiB, 100 to 1048576. Below it, Pointsman takes no new file and writes no snapshot |
 
 ### `[snapshot]`
 
@@ -75,6 +100,10 @@ Rules used below:
 | --- | --- | --- |
 | `enabled` | `true` | Write a consistent copy of the data each night |
 | `at` | `"02:30"` | Time of the snapshot, `HH:MM`, local time of the container |
+
+A change applies at once. When the clocks skip this time, the snapshot is written as much
+later; when they repeat it, only once. [Backup and restore](backup-and-restore.md) says what
+your own backup must copy, and how to come back from a snapshot.
 
 ### `[[destination]]`
 
@@ -124,7 +153,7 @@ A folder Pointsman takes files from. See [How files are taken](#how-files-are-ta
 | `scan_interval` | `10` | Seconds between two looks at the folder, 2 to 3600 |
 | `quiet_period` | `60` | Seconds a file must stay unchanged before it is taken, 5 to 86400 |
 | `check_complete` | `true` | Take a PDF or JPEG file only when it ends as a complete one |
-| `reappear_days` | `7` | Days during which an identical file that comes back is deleted again, 0 to 90; 0 turns this off |
+| `reappear_days` | `7` | Days during which an identical file that comes back is deleted again, 0 to 90; 0 turns this off. See [Files that come back](#files-that-come-back) |
 | `ignore` | `[]` | Patterns of file names to leave alone, such as `"*.tmp"` or `"@eaDir"`, each of 1 to 200 characters |
 
 ### `[[entry]]`
@@ -172,6 +201,25 @@ These files are never taken; the overview counts them by reason:
 `ignore` also applies to the names of subfolders. A Synology NAS creates a folder `@eaDir`
 beside the files it indexes: with `ignore = ["@eaDir"]`, its content is not counted.
 
+### Documents with the same content
+
+Pointsman holds a document when it already took one with the same content, under any name and
+from any input. The document keeps its place in its queue; its page says why it is held and
+leads to the earlier document, and the queue is marked in the navigation. It waits until a
+person confirms it, which will be possible once routing is available. No setting turns this
+off.
+
+### Files that come back
+
+Some synchronisation clients put a deleted file back. When a file comes back to the same path
+with the same size, modification time and content within `reappear_days` of its last deletion,
+Pointsman deletes it again, writes it to the [journal](journal.md), and makes no new document.
+It does so only after it has read back its own copy of the document; when that copy is missing
+or damaged, the file stays and the pages say so.
+
+After that time, or with `reappear_days = 0`, the file is taken as a new one. Its content was
+taken before, so the document is held.
+
 ### Scanning campaigns
 
 A campaign, such as the old paper archive of one year, goes best through an input and a queue
@@ -197,13 +245,20 @@ Such a client can pause in the middle of a file for longer than a scanner does. 
 input a longer `quiet_period`, for example `600`. `check_complete` helps only with PDF and
 JPEG files.
 
+The client must also see that Pointsman removed the file. Synology Drive does not when
+Pointsman runs in a container on the NAS: the file stays on every computer, and comes back as
+a new document if someone changes it there. For such a folder, use a network share, or a
+client that scans the whole folder again from time to time.
+
+Windows may add `desktop.ini` and `Thumbs.db` to a shared folder. Name them in `ignore`.
+
 ### What the read-back proves
 
 Before it deletes a source, Pointsman syncs its copy, asks the system to drop the copy from
 its cache (`fadvise`), and compares what it then reads with the source. This is a request,
 which the system may ignore; and a disk has a cache of its own. The comparison finds a copy
-that was written wrongly, not every failure of a disk. It does not replace a backup of the
-data folder.
+that was written wrongly, not every failure of a disk. It does not replace a
+[backup](backup-and-restore.md).
 
 ### Free space
 
@@ -213,7 +268,8 @@ in the queues are not affected.
 
 ## Warnings
 
-A warning never prevents an import.
+A warning never prevents a save or an import. After a save, the form stays open and shows
+each warning at its field.
 
 | Code | Meaning |
 | --- | --- |

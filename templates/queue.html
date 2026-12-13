@@ -22,7 +22,10 @@
     <div class="work">
       <header class="document-header">
         <div class="document-title">
-          <h1 title="{{ document.name }}" aria-label="{{ document.name }}">{{ document.short_name }}</h1>
+          <div class="document-name">
+            <h1 title="{{ document.name }}" aria-label="{{ document.name }}">{{ document.short_name }}</h1>
+            {% if let Some(condition) = document.condition %}<span class="condition-badge">{{ condition.title }}</span>{% endif %}
+          </div>
           <p class="muted">{{ document.taken }}</p>
         </div>
         {% if document.preview.is_some() %}
@@ -58,6 +61,15 @@
         {% endif %}
       </section>
       <section class="entry-column" aria-labelledby="entries-title">
+        {% if let Some(condition) = document.condition %}
+        <section class="condition-panel" aria-labelledby="condition-title">
+          <h2><span aria-hidden="true">⚠</span> <span id="condition-title">{{ condition.title }}</span></h2>
+          <p>{{ condition.text }}</p>
+          {% if let Some(earlier_id) = condition.earlier_id %}
+          <a href="/documents/{{ earlier_id }}">{{ page.language.text("document-held-earlier-document-link") }}</a>
+          {% endif %}
+        </section>
+        {% endif %}
         <h2 id="entries-title">{{ page.language.text("queue-entries") }}</h2>
         {% if !entries.is_empty() %}
         <p class="muted" id="routing-unavailable">{{ page.language.text("queue-routing-unavailable") }}</p>

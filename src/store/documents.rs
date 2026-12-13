@@ -8,15 +8,21 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
 use super::journal::{Event, record};
-use super::{Database, Error, Store, now, write};
+use super::{Database, Error, Store, now, stored_time, write};
 use crate::auth::Actor;
 use crate::config::{Code, Config, Finding};
 
 /// Folder of the document files in the data folder, each named after its document.
-const DOCUMENTS_FOLDER: &str = "documents";
+pub const DOCUMENTS_FOLDER: &str = "documents";
+
+macro_rules! in_queue {
+    () => {
+        "('queued', 'held', 'routing')"
+    };
+}
 
 /// The states in which a document still needs its queue, as an SQL list.
-pub(super) const IN_QUEUE: &str = "('queued', 'held', 'routing')";
+pub(super) const IN_QUEUE: &str = in_queue!();
 
 /// A document in a queue.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,9 +34,52 @@ pub struct Document {
     pub size: u64,
     /// UTC, RFC 3339.
     pub taken_at: String,
+    /// Why it waits for a person, when it is held.
+    pub hold: Option<Hold>,
 }
 
-pub(super) const COLUMNS: &str = "id, queue_id, input_id, original_name, size, taken_at";
+/// Why a document is held.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Hold {
+    Duplicate(Duplicate),
+    /// Pointsman came back from a snapshot taken at this time, and may have routed the
+    /// document since.
+    Restored {
+        /// UTC, RFC 3339.
+        snapshot_at: String,
+    },
+}
+
+/// The earlier document that has the same content.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Duplicate {
+    pub earlier_id: String,
+    pub earlier_name: String,
+    /// The queue of the earlier document, while it is in one.
+    pub earlier_queue_id: Option<String>,
+}
+
+const DUPLICATE: &str = "duplicate";
+pub(super) const RESTORED: &str = "restored";
+
+/// What `Document::read` reads, in its order. A restore changes the state of its
+/// documents and writes its event at the same time; that event holds the time of the
+/// snapshot.
+pub(super) const COLUMNS: &str = concat!(
+    "id, queue_id, input_id, original_name, size, taken_at,
+     iif(held_reason = 'duplicate', duplicate_of, NULL),
+     (SELECT earlier.original_name FROM documents AS earlier
+      WHERE earlier.id = documents.duplicate_of),
+     (SELECT earlier.queue_id FROM documents AS earlier
+      WHERE earlier.id = documents.duplicate_of AND earlier.state IN ",
+    in_queue!(),
+    "),
+     iif(held_reason = 'restored', coalesce(
+         (SELECT json_extract(data, '$.snapshot_at') FROM journal_events
+          WHERE kind = 'system.restored' AND at = documents.state_changed_at
+          ORDER BY id DESC LIMIT 1),
+         state_changed_at), NULL)"
+);
 
 impl Document {
     pub(super) fn read(row: &Row) -> rusqlite::Result<Self> {
@@ -41,9 +90,29 @@ impl Document {
             original_name: row.get(3)?,
             size: row.get::<_, i64>(4)?.unsigned_abs(),
             taken_at: row.get(5)?,
+            hold: match (row.get(6)?, row.get(9)?) {
+                (Some(earlier_id), _) => Some(Hold::Duplicate(Duplicate {
+                    earlier_id,
+                    earlier_name: row.get(7)?,
+                    earlier_queue_id: row.get(8)?,
+                })),
+                (None, Some(snapshot_at)) => Some(Hold::Restored { snapshot_at }),
+                (None, None) => None,
+            },
         })
     }
 }
+
+/// In two parts, so that each uses its own index.
+pub(super) const EARLIER_DOCUMENTS: &str = "
+    SELECT id, fingerprint, 0 AS reappeared FROM documents
+    WHERE source_path = ?1 AND source_size = ?2 AND source_mtime_ns = ?3
+      AND source_deleted_at IS NULL
+    UNION ALL
+    SELECT id, fingerprint, 1 FROM documents
+    WHERE source_path = ?1 AND source_size = ?2 AND source_mtime_ns = ?3
+      AND source_deleted_at >= ?4
+    ORDER BY reappeared, id DESC";
 
 /// Where a document is.
 #[derive(Debug, PartialEq, Eq)]
@@ -81,17 +150,24 @@ pub enum Taking {
     RevisionChanged,
 }
 
-/// A document whose source was never seen deleted.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Pending {
+/// A document that a source was taken as.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Earlier {
     pub id: String,
     pub fingerprint: String,
+    /// Whether the source was deleted since, and came back. Otherwise it is still to
+    /// delete.
+    pub reappeared: bool,
 }
 
 /// What a queue holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Waiting {
     pub count: u64,
+    /// How many of them are held.
+    pub held: u64,
+    /// How many of these are held since a restore.
+    pub restored: u64,
     /// When the oldest document was taken.
     pub oldest: Option<Timestamp>,
 }
@@ -109,7 +185,8 @@ impl Store {
         Ok(ids.next(&transaction)?)
     }
 
-    /// Adds a document to its queue, with its journal event.
+    /// Adds a document to its queue, with its journal events. It is held when an
+    /// earlier document has the same content.
     pub fn take_document(&self, document: &NewDocument) -> Result<Taking, Error> {
         let mut database = self.database();
         let Database { connection, ids } = &mut *database;
@@ -125,12 +202,27 @@ impl Store {
         let Some(revision_id) = revision_id else {
             return Ok(Taking::RevisionChanged);
         };
+        let duplicate_of: Option<String> = transaction
+            .query_row(
+                "SELECT id FROM documents WHERE fingerprint = ?1
+                 ORDER BY taken_at DESC, id DESC LIMIT 1",
+                [document.fingerprint],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let held_reason = duplicate_of.as_ref().map(|_| DUPLICATE);
+        let state = if held_reason.is_some() {
+            "held"
+        } else {
+            "queued"
+        };
         let at = now();
         transaction.execute(
             "INSERT INTO documents
                  (id, state, queue_id, input_id, original_name, size, fingerprint, source_path,
-                  source_size, source_mtime_ns, revision_id, taken_at, state_changed_at)
-             VALUES (?1, 'queued', ?2, ?3, ?4, ?5, ?6, ?7, ?5, ?8, ?9, ?10, ?10)",
+                  source_size, source_mtime_ns, revision_id, taken_at, state_changed_at,
+                  held_reason, duplicate_of)
+             VALUES (?1, ?11, ?2, ?3, ?4, ?5, ?6, ?7, ?5, ?8, ?9, ?10, ?10, ?12, ?13)",
             params![
                 document.id,
                 document.queue_id,
@@ -142,9 +234,12 @@ impl Store {
                 document.source.modified_ns,
                 revision_id,
                 at,
+                state,
+                held_reason,
+                duplicate_of,
             ],
         )?;
-        let event = Event {
+        let mut event = Event {
             kind: "document.taken",
             document_id: Some(document.id),
             revision_id: Some(&revision_id),
@@ -154,39 +249,56 @@ impl Store {
                 "original_name": document.original_name,
                 "size": document.source.size,
                 "fingerprint": document.fingerprint,
-                "state": "queued",
+                "state": state,
             }),
         };
+        if let Some(earlier) = &duplicate_of {
+            event.data["held_reason"] = DUPLICATE.into();
+            event.data["duplicate_of"] = earlier.as_str().into();
+        }
         record(&transaction, ids, &at, &Actor::intake(), &event)?;
+        if let Some(earlier) = &duplicate_of {
+            let event = Event {
+                kind: "document.held",
+                document_id: Some(document.id),
+                revision_id: None,
+                data: json!({"reason": DUPLICATE, "duplicate_of": earlier}),
+            };
+            record(&transaction, ids, &at, &Actor::intake(), &event)?;
+        }
         transaction.commit()?;
         Ok(Taking::Taken)
     }
 
-    /// The documents taken from this version of a source that is still to delete.
-    pub fn pending_sources(
+    /// The documents taken from this version of a source: first those whose source is
+    /// still to delete, then those whose source was deleted since this time, the latest
+    /// first. `None` leaves out the second kind.
+    pub fn earlier_documents(
         &self,
         source_path: &str,
         source: SourceVersion,
-    ) -> Result<Vec<Pending>, Error> {
+        deleted_since: Option<Timestamp>,
+    ) -> Result<Vec<Earlier>, Error> {
         let database = self.database();
-        let mut statement = database.connection.prepare_cached(
-            "SELECT id, fingerprint FROM documents
-             WHERE source_path = ?1 AND source_size = ?2 AND source_mtime_ns = ?3
-               AND source_deleted_at IS NULL
-             ORDER BY id",
-        )?;
-        let pending = statement
+        let mut statement = database.connection.prepare_cached(EARLIER_DOCUMENTS)?;
+        let documents = statement
             .query_map(
-                params![source_path, source.size.cast_signed(), source.modified_ns],
+                params![
+                    source_path,
+                    source.size.cast_signed(),
+                    source.modified_ns,
+                    deleted_since.map(stored_time),
+                ],
                 |row| {
-                    Ok(Pending {
+                    Ok(Earlier {
                         id: row.get(0)?,
                         fingerprint: row.get(1)?,
+                        reappeared: row.get(2)?,
                     })
                 },
             )?
             .collect::<Result<_, _>>()?;
-        Ok(pending)
+        Ok(documents)
     }
 
     pub fn record_source_deleted(&self, document_id: &str) -> Result<(), Error> {
@@ -195,6 +307,28 @@ impl Store {
              WHERE id = ?1 AND source_deleted_at IS NULL",
             params![document_id, now()],
         )?;
+        Ok(())
+    }
+
+    /// Records that a source came back and was deleted again. The time of the deletion
+    /// moves on, so that a file brought back each day stays covered.
+    pub fn record_source_reappeared(&self, document_id: &str, input_id: &str) -> Result<(), Error> {
+        let mut database = self.database();
+        let Database { connection, ids } = &mut *database;
+        let transaction = write(connection)?;
+        let at = now();
+        transaction.execute(
+            "UPDATE documents SET source_deleted_at = ?2 WHERE id = ?1",
+            params![document_id, at],
+        )?;
+        let event = Event {
+            kind: "document.source_reappeared",
+            document_id: Some(document_id),
+            revision_id: None,
+            data: json!({"input_id": input_id}),
+        };
+        record(&transaction, ids, &at, &Actor::intake(), &event)?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -232,7 +366,8 @@ impl Store {
     pub fn waiting(&self) -> Result<BTreeMap<String, Waiting>, Error> {
         let database = self.database();
         let mut statement = database.connection.prepare_cached(&format!(
-            "SELECT queue_id, COUNT(*), MIN(taken_at) FROM documents
+            "SELECT queue_id, COUNT(*), MIN(taken_at), SUM(state = 'held'),
+                 COUNT(*) FILTER (WHERE held_reason = 'restored') FROM documents
              WHERE state IN {IN_QUEUE} GROUP BY queue_id"
         ))?;
         let waiting = statement
@@ -240,6 +375,8 @@ impl Store {
                 let oldest: String = row.get(2)?;
                 let waiting = Waiting {
                     count: row.get::<_, i64>(1)?.unsigned_abs(),
+                    held: row.get::<_, i64>(3)?.unsigned_abs(),
+                    restored: row.get::<_, i64>(4)?.unsigned_abs(),
                     oldest: oldest.parse().ok(),
                 };
                 Ok((row.get(0)?, waiting))
@@ -267,11 +404,13 @@ impl Store {
         let place = database
             .connection
             .query_row(
-                &format!("SELECT {COLUMNS}, state IN {IN_QUEUE} FROM documents WHERE id = ?1"),
+                &format!(
+                    "SELECT {COLUMNS}, state IN {IN_QUEUE} AS waits FROM documents WHERE id = ?1"
+                ),
                 [id],
                 |row| {
                     let document = Document::read(row)?;
-                    Ok(if row.get(6)? {
+                    Ok(if row.get("waits")? {
                         Place::InQueue(document)
                     } else {
                         Place::Left(document.queue_id)

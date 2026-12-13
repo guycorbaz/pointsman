@@ -15,6 +15,7 @@
   --danger-surface: #fcebea;
   --warning: #7a5200;
   --warning-surface: #fff3d6;
+  --attention: #f2b84b;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --touch-target: 44px;
 }
@@ -249,6 +250,55 @@ input[type="file"] {
   font-size: 13px;
 }
 
+.attention-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--attention);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- Condition of a document ---- */
+
+.condition-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--warning);
+  border-radius: 9999px;
+  background: var(--warning-surface);
+  color: var(--warning);
+  font-size: 13px;
+}
+
+.condition-panel {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--warning);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: var(--warning-surface);
+  overflow-wrap: anywhere;
+}
+
+.condition-panel p {
+  margin: 0;
+}
+
+.condition-panel a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  color: var(--primary);
+}
+
 /* ---- Overview ---- */
 
 .rows {
@@ -290,6 +340,343 @@ input[type="file"] {
 .not-taken ul {
   margin: 4px 0;
   padding-left: 20px;
+}
+
+/* ---- Configurator ---- */
+
+main.configurator {
+  max-width: 76rem;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.sections {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 0 24px;
+  align-items: start;
+}
+
+.section-nav {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 16px;
+}
+
+.section-nav a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--touch-target);
+  padding: 0 12px;
+  border-radius: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.section-nav a:hover,
+.section-nav a[aria-current] {
+  background: var(--primary-surface);
+}
+
+.section-nav a[aria-current] {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.count {
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+/* The only child when the active configuration is invalid. */
+.section-content:only-child {
+  grid-column: 1 / -1;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.section-head h2 {
+  margin: 0;
+}
+
+.section-content h3 {
+  margin: 16px 0 0;
+}
+
+.rows a {
+  color: var(--primary);
+}
+
+.tag {
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9999px;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.tag-warning {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.moves {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.button-icon {
+  justify-content: center;
+  width: var(--touch-target);
+  padding: 0;
+}
+
+.button-danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.checklist {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.checklist a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  min-height: var(--touch-target);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.checklist a:hover {
+  border-color: var(--primary);
+}
+
+.checklist .done a {
+  border-color: var(--success);
+  background: var(--success-surface);
+}
+
+.checklist .mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--border-strong);
+  border-radius: 9999px;
+  font-size: 13px;
+}
+
+.checklist .done .mark {
+  border-color: var(--success);
+  background: var(--success);
+  color: var(--surface-raised);
+}
+
+.object-form {
+  max-width: 40rem;
+}
+
+.field {
+  min-width: 0;
+  margin: 0 0 20px;
+  padding: 0;
+  border: 0;
+}
+
+.field .muted {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.field .label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.field > label:not(.choice),
+.steps label {
+  margin-bottom: 6px;
+}
+
+legend {
+  padding: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.field input[type="text"],
+.field select,
+.field textarea {
+  display: block;
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.field input:not(.mono),
+.field select {
+  font-family: inherit;
+}
+
+.field input.number {
+  max-width: 12rem;
+}
+
+.field :is(input, select, textarea)[aria-invalid] {
+  border: 2px solid var(--danger);
+}
+
+/* A box has no border of its own to colour, and a group of controls has one around it. */
+.choice:has([aria-invalid]),
+fieldset.field[aria-invalid] {
+  padding: 0 8px 8px;
+  border: 2px solid var(--danger);
+  border-radius: 4px;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--touch-target);
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.choice input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.notes {
+  margin: 4px 0 0;
+  padding: 0;
+  font-size: 13px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.note-error {
+  color: var(--danger);
+}
+
+.note-warning {
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--warning-surface);
+  color: var(--warning);
+}
+
+.steps {
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  margin-bottom: 8px;
+}
+
+.steps > li {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.steps > .step-error {
+  border: 2px solid var(--danger);
+}
+
+.steps > .release {
+  background: var(--surface-sunken);
+}
+
+.step {
+  display: flex;
+  gap: 8px;
+}
+
+.step .button {
+  flex: none;
+}
+
+.advanced {
+  margin-bottom: 20px;
+}
+
+.advanced summary {
+  align-content: center;
+  min-height: var(--touch-target);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.form-actions .button-danger {
+  margin-left: auto;
+}
+
+@media (max-width: 1023px) {
+  .sections {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .section-nav {
+    position: static;
+    flex-flow: row wrap;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .checklist {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* ---- Queue view ---- */
@@ -341,6 +728,13 @@ main.wide > .box {
 
 .document-title h1 {
   overflow-wrap: anywhere;
+}
+
+.document-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
 }
 
 .document-title .muted {

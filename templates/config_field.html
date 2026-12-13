@@ -1,0 +1,85 @@
+{% import "config_controls.html" as controls %}
+            {% match field.control %}
+            {% when Control::Text { value, placeholder, is_mono, is_number } %}
+            <div class="field">
+              <label for="{{ field.id }}">{{ field.label }}</label>
+              <input type="text" id="{{ field.id }}" name="{{ field.name }}" value="{{ value }}"{% if !placeholder.is_empty() %} placeholder="{{ placeholder }}"{% endif %}{% if *is_mono %} class="mono" autocapitalize="none" spellcheck="false"{% endif %}{% if *is_number %} class="number" inputmode="numeric"{% endif %}{% call controls::described(field) %}{% endcall %}>
+              {% call controls::notes(field) %}{% endcall %}
+            </div>
+            {% when Control::NewId with (value) %}
+            <div class="field">
+              <label for="{{ field.id }}">{{ field.label }}</label>
+              <input type="text" id="{{ field.id }}" name="{{ field.name }}" value="{{ value }}" class="mono" autocapitalize="none" spellcheck="false" data-proposed-id{% call controls::described(field) %}{% endcall %}>
+              {% call controls::notes(field) %}{% endcall %}
+            </div>
+            {% when Control::FixedId with (value) %}
+            <div class="field">
+              <span class="label">{{ field.label }}</span>
+              <span class="mono fixed" id="{{ field.id }}">{{ value }}</span>
+              {% call controls::notes(field) %}{% endcall %}
+            </div>
+            {% when Control::Lines with (value) %}
+            <div class="field">
+              <label for="{{ field.id }}">{{ field.label }}</label>
+              {# A browser drops the first line break of the content. #}
+              <textarea id="{{ field.id }}" name="{{ field.name }}" rows="3" class="mono" autocapitalize="none" spellcheck="false"{% call controls::described(field) %}{% endcall %}>
+{{ value }}</textarea>
+              {% call controls::notes(field) %}{% endcall %}
+            </div>
+            {% when Control::Checkbox with (checked) %}
+            <div class="field">
+              <label class="choice"><input type="checkbox" id="{{ field.id }}" name="{{ field.name }}" value="true"{% if *checked %} checked{% endif %}{% call controls::described(field) %}{% endcall %}> {{ field.label }}</label>
+              {% call controls::notes(field) %}{% endcall %}
+            </div>
+            {% when Control::Radios with (choices) %}
+            <fieldset class="field" id="{{ field.id }}" tabindex="-1"{% call controls::described(field) %}{% endcall %}>
+              <legend>{{ field.label }}</legend>
+              {% call controls::radios(field, choices) %}{% endcall %}
+              {% call controls::notes(field) %}{% endcall %}
+            </fieldset>
+            {% when Control::MarkerPlace { choices, words_before, place, words_after } %}
+            <fieldset class="field" id="{{ field.id }}" tabindex="-1"{% call controls::described(field) %}{% endcall %}>
+              <legend>{{ field.label }}</legend>
+              {% call controls::radios(field, choices) %}{% endcall %}
+              {# The description of the group skips a hidden part, not a hidden whole. #}
+              <div id="{{ field.id }}-resolved"><p class="muted" data-marker-place{% if place.is_none() %} hidden{% endif %}>{{ words_before }}<span class="mono">{% if let Some(place) = place %}{{ place }}{% endif %}</span>{{ words_after }}</p></div>
+              {% call controls::notes(field) %}{% endcall %}
+            </fieldset>
+            {% when Control::Select with (choices) %}
+            <div class="field">
+              <label for="{{ field.id }}">{{ field.label }}</label>
+              <select id="{{ field.id }}" name="{{ field.name }}"{% call controls::described(field) %}{% endcall %}>
+                {% call controls::options(choices) %}{% endcall %}
+              </select>
+              {% call controls::notes(field) %}{% endcall %}
+            </div>
+            {% when Control::Route with (steps) %}
+            <fieldset class="field" id="{{ field.id }}" tabindex="-1"{% call controls::described(field) %}{% endcall %}>
+              <legend>{{ field.label }}</legend>
+              <ol class="steps">
+                {% for step in steps %}
+                <li{% if !step.errors.is_empty() %} class="step-error"{% endif %}>
+                  <label for="{{ step.id }}">{{ step.label }}</label>
+                  <div class="step">
+                    <select id="{{ step.id }}" name="{{ step.name }}" data-step{% if !step.errors.is_empty() %} aria-invalid="true" aria-describedby="{{ step.id }}-notes"{% endif %}{% if step.is_focused %} autofocus{% endif %}>
+                      {% call controls::options(&step.choices) %}{% endcall %}
+                    </select>
+                    <button class="button button-icon" name="step" value="up-{{ loop.index0 }}" aria-label="{{ step.up }}"{% if loop.first %} disabled{% endif %}>↑</button>
+                    <button class="button button-icon" name="step" value="down-{{ loop.index0 }}" aria-label="{{ step.down }}"{% if loop.last %} disabled{% endif %}>↓</button>
+                    <button class="button button-icon" name="step" value="remove-{{ loop.index0 }}" aria-label="{{ step.remove }}"{% if steps.len() == 1 %} disabled{% endif %}>✕</button>
+                  </div>
+                  {% if !step.errors.is_empty() %}
+                  <ul class="notes" id="{{ step.id }}-notes">
+                    {% for note in step.errors %}
+                    <li class="note-error"><span aria-hidden="true">✗</span> {{ note.text }} <span class="code">{{ note.code }}</span></li>
+                    {% endfor %}
+                  </ul>
+                  {% endif %}
+                </li>
+                {% endfor %}
+                <li class="release">{{ page.language.text("configurator-route-release") }}</li>
+              </ol>
+              <p><button class="button" name="step" value="add">{{ page.language.text("configurator-route-add-copy") }}</button></p>
+              {% call controls::notes(field) %}{% endcall %}
+            </fieldset>
+            {% endmatch %}

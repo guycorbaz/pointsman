@@ -3,7 +3,9 @@ use std::fs::{File, Permissions};
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
+use std::thread;
 
 use rusqlite::types::FromSql;
 use serde_json::{Value, json};
@@ -14,6 +16,7 @@ use super::*;
 use crate::auth::{ConfigActor, PersonActor};
 use crate::store::Source;
 use crate::store::tests::raw;
+use crate::task::Task;
 
 /// In every path and file name of these tests: no log may hold it.
 const SECRET: &str = "SECRET";
@@ -130,8 +133,27 @@ impl Files for Fake {
     }
 }
 
+/// What is logged on this thread.
 #[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
+pub struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Log {
+    /// Until the guard is dropped.
+    pub fn capture() -> (Self, DefaultGuard) {
+        let log = Self::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        (log, tracing::subscriber::set_default(subscriber))
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
 
 impl Write for Log {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -169,15 +191,7 @@ impl Drop for World {
 
 impl World {
     fn new() -> Self {
-        let log = Log::default();
-        let writer = log.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::TRACE)
-            .with_ansi(false)
-            .with_writer(move || writer.clone())
-            .finish();
-        let guard = tracing::subscriber::set_default(subscriber);
-
+        let (log, guard) = Log::capture();
         let root = tempfile::Builder::new().prefix(SECRET).tempdir().unwrap();
         for folder in ["data", "one", "two"] {
             fs::create_dir(root.path().join(folder)).unwrap();
@@ -313,7 +327,7 @@ impl World {
     }
 
     fn log(&self) -> String {
-        String::from_utf8(self.log.0.lock().unwrap().clone()).unwrap()
+        self.log.text()
     }
 }
 
@@ -417,6 +431,22 @@ fn an_input_is_listed_once_per_scan_interval() {
         world.tick(seconds);
         assert_eq!(world.files.calls(Step::List), listed, "{seconds}");
     }
+}
+
+/// E02-REQ-04: no restart between the two revisions.
+#[test]
+fn a_changed_quiet_period_applies_to_the_next_scan() {
+    let mut world = World::new();
+    world.drop_file("a.pdf", "a");
+    world.tick(0);
+    world.tick(4);
+    assert_eq!(world.documents().len(), 0);
+    let shorter = world
+        .configuration()
+        .replace(&format!("quiet_period = {QUIET}"), "quiet_period = 5");
+    world.activate(&shorter);
+    world.tick(6);
+    assert_eq!(world.documents().len(), 1);
 }
 
 #[test]
@@ -634,15 +664,302 @@ fn after_a_crash_a_source_that_cannot_be_read_is_not_taken_again() {
     assert!(!source.exists());
 }
 
+/// State, reason and earlier document of each document, in the order they were taken.
+fn holds(world: &World) -> Vec<String> {
+    world.query(
+        "SELECT concat_ws(' ', state, held_reason, duplicate_of) FROM documents
+         ORDER BY taken_at, id",
+    )
+}
+
 #[test]
-fn a_second_file_with_the_same_content_is_another_document() {
+fn duplicate_held() {
     let mut world = World::new();
-    world.drop_file("scan", "content");
+    set_modified(&world.drop_file("scan", "content"), 60);
     world.pass(0);
-    world.drop_file("scan", "content");
-    world.drop_file("copy", "content");
+    // The same name, another name, and another input.
+    let mut sources = vec![world.drop_file("scan", "content")];
+    set_modified(&sources[0], 50);
     world.pass(20);
-    assert_eq!(world.contents(), ["content", "content", "content"]);
+    sources.push(world.drop_file("copy", "content"));
+    world.pass(40);
+    sources.push(world.path("two").join(SECRET));
+    fs::write(&sources[2], "content").unwrap();
+    world.pass(60);
+    world.drop_file("other", "other content");
+    world.pass(80);
+
+    assert!(sources.iter().all(|source| !source.exists()));
+    assert_eq!(world.pending(), 0);
+    assert_eq!(world.contents()[..4], ["content"; 4]);
+    let ids = world.documents();
+    let held = |earlier: usize| format!("held duplicate {}", ids[earlier]);
+    let expected = [
+        "queued".to_owned(),
+        held(0),
+        held(1),
+        held(2),
+        "queued".to_owned(),
+    ];
+    assert_eq!(holds(&world), expected);
+
+    let taken = world.events("document.taken");
+    assert_eq!(taken.len(), 5);
+    assert_eq!(taken[1]["state"], "held");
+    assert_eq!(taken[1]["held_reason"], "duplicate");
+    assert_eq!(taken[1]["duplicate_of"], ids[0].as_str());
+    assert_eq!(taken[4]["state"], "queued");
+    assert_eq!(taken[4].get("held_reason"), None);
+    let journaled: Vec<String> = world.query(
+        "SELECT document_id FROM journal_events WHERE kind = 'document.held'
+         AND actor_kind = 'system' AND actor_id = 'intake' ORDER BY id",
+    );
+    assert_eq!(journaled, ids[1..4]);
+    let reasons = [0, 1, 2]
+        .map(|earlier: usize| json!({"reason": "duplicate", "duplicate_of": ids[earlier]}));
+    assert_eq!(world.events("document.held"), reasons);
+
+    world.restart();
+    world.tick(100);
+    assert_eq!(holds(&world), expected);
+}
+
+/// What another program does: the file is back, with its content and its time.
+fn bring_back(source: &Path, content: &str, time: std::time::SystemTime) {
+    assert!(!source.exists(), "not deleted");
+    fs::write(source, content).unwrap();
+    let file = File::options().write(true).open(source).unwrap();
+    file.set_modified(time).unwrap();
+}
+
+/// Makes the deletion of every source this much older.
+fn age_deletions(world: &World, days: f64) {
+    raw(&world.path("data"))
+        .execute(
+            "UPDATE documents SET source_deleted_at =
+                 strftime('%Y-%m-%dT%H:%M:%fZ', source_deleted_at, ?1)",
+            [format!("-{} seconds", days * 86_400.0)],
+        )
+        .unwrap();
+}
+
+#[test]
+fn reappearing_source_deleted_again() {
+    let mut world = World::new();
+    let source = world.drop_file("scan", "content");
+    let time = modified(&source);
+    world.pass(0);
+    let copies = world.files.calls(Step::Copy);
+    // The second time, seven days have passed since the first deletion, but not
+    // since the second one. A restart changes nothing.
+    for round in 1..=2 {
+        age_deletions(&world, 6.9);
+        world.restart();
+        bring_back(&source, "content", time);
+        let from = 20 * round;
+        world.tick(from);
+        assert!(source.exists(), "not quiet yet");
+        world.tick(from + QUIET);
+        assert!(!source.exists());
+        let events = world.events("document.source_reappeared");
+        assert_eq!(events, vec![json!({"input_id": "one"}); round as usize]);
+        assert_eq!(world.status("one"), InputStatus::default());
+    }
+    assert_eq!(world.documents().len(), 1);
+    assert_eq!(world.files.calls(Step::Copy), copies);
+    assert_eq!(world.events("document.taken").len(), 1);
+    let linked: Vec<i64> = world.query(
+        "SELECT COUNT(*) FROM journal_events e JOIN documents d ON d.id = e.document_id
+         WHERE e.kind = 'document.source_reappeared' AND e.actor_id = 'intake'",
+    );
+    assert_eq!(linked, [2]);
+}
+
+#[test]
+fn a_file_that_comes_back_with_other_content_is_taken() {
+    let mut world = World::new();
+    let source = world.drop_file("scan", "content");
+    let time = modified(&source);
+    world.pass(0);
+    bring_back(&source, "CONTENT", time);
+    world.pass(20);
+    assert!(!source.exists());
+    assert_eq!(world.contents(), ["content", "CONTENT"]);
+    assert_eq!(holds(&world), ["queued", "queued"]);
+    assert_eq!(world.events("document.source_reappeared").len(), 0);
+}
+
+#[test]
+fn a_file_that_comes_back_outside_the_window_is_held() {
+    for (days, age, is_held) in [
+        (None, 6.9, false),
+        (None, 7.1, true),
+        (Some(0), 0.0, true),
+        (Some(2), 1.9, false),
+        (Some(2), 2.1, true),
+    ] {
+        let mut world = World::new();
+        if let Some(days) = days {
+            let text = world.configuration().replace(
+                "scan_interval",
+                &format!("reappear_days = {days}\nscan_interval"),
+            );
+            world.activate(&text);
+        }
+        let source = world.drop_file("scan", "content");
+        let time = modified(&source);
+        world.pass(0);
+        age_deletions(&world, age);
+        bring_back(&source, "content", time);
+        world.pass(20);
+        assert!(!source.exists());
+        assert_eq!(world.documents().len(), 1 + usize::from(is_held), "{age}");
+        assert_eq!(world.events("document.held").len(), usize::from(is_held));
+        let reappeared = world.events("document.source_reappeared").len();
+        assert_eq!(reappeared, usize::from(!is_held));
+    }
+}
+
+#[test]
+fn a_file_that_comes_back_is_kept_when_its_stored_copy_is_damaged() {
+    for damage in [
+        |stored: &Path| fs::write(stored, "CONTENT").unwrap(),
+        |stored: &Path| fs::remove_file(stored).unwrap(),
+    ] {
+        let mut world = World::new();
+        let source = world.drop_file("scan", "content");
+        let time = modified(&source);
+        world.pass(0);
+        damage(&world.store.documents_folder().join(&world.documents()[0]));
+        bring_back(&source, "content", time);
+        let deletions = world.files.calls(Step::Delete);
+        world.pass(20);
+        world.tick(40);
+        assert_eq!(fs::read_to_string(&source).unwrap(), "content");
+        assert_eq!(world.files.calls(Step::Delete), deletions);
+        assert_eq!(world.documents().len(), 1);
+        let kept = world.status("one").source_kept;
+        assert_eq!(kept, Some(SourceKept::Unverified));
+        assert_eq!(
+            world.events("document.source_kept"),
+            [json!({"input_id": "one", "reason": "copy_unverified"})]
+        );
+        assert_eq!(world.events("document.source_reappeared").len(), 0);
+    }
+}
+
+#[test]
+fn a_file_that_comes_back_and_cannot_be_deleted_is_shown_and_tried_again() {
+    let mut world = World::new();
+    let source = world.drop_file("scan", "content");
+    let time = modified(&source);
+    world.pass(0);
+    bring_back(&source, "content", time);
+    set_mode(&world.path("one"), 0o555);
+    world.pass(20);
+    let kept = Some(SourceKept::PermissionDenied);
+    assert_eq!(world.status("one").source_kept, kept);
+    let hashed = world.files.calls(Step::SourceFingerprint);
+    assert_eq!(hashed, 1);
+    let attempts = world.files.calls(Step::Delete);
+    world.tick(32);
+    world.tick(34);
+    assert_eq!(world.files.calls(Step::SourceFingerprint), hashed);
+    assert_eq!(world.files.calls(Step::Delete), attempts + 2);
+
+    world.restart();
+    world.pass(40);
+    assert_eq!(world.status("one").source_kept, kept);
+    assert_eq!(world.events("document.source_reappeared").len(), 0);
+    assert_eq!((world.documents().len(), world.pending()), (1, 0));
+
+    set_mode(&world.path("one"), 0o755);
+    world.tick(60);
+    assert!(!source.exists());
+    assert_eq!(world.events("document.source_reappeared").len(), 1);
+    assert_eq!(world.documents().len(), 1);
+    world.tick(62);
+    assert_eq!(world.status("one"), InputStatus::default());
+}
+
+#[test]
+fn a_returned_file_that_stayed_past_its_window_is_held() {
+    for is_turned_off in [false, true] {
+        for is_damaged in [false, true] {
+            let mut world = World::new();
+            let source = world.drop_file("scan", "content");
+            let time = modified(&source);
+            world.pass(0);
+            bring_back(&source, "content", time);
+            if is_damaged {
+                let stored = world.store.documents_folder().join(&world.documents()[0]);
+                fs::write(stored, "CONTENT").unwrap();
+            }
+            set_mode(&world.path("one"), 0o555);
+            world.pass(20);
+            let kept = if is_damaged {
+                SourceKept::Unverified
+            } else {
+                SourceKept::PermissionDenied
+            };
+            assert_eq!(world.status("one").source_kept, Some(kept));
+            let hashed = world.files.calls(Step::SourceFingerprint);
+
+            if is_turned_off {
+                let text = world
+                    .configuration()
+                    .replace("scan_interval", "reappear_days = 0\nscan_interval");
+                world.activate(&text);
+            } else {
+                age_deletions(&world, 7.1);
+            }
+            set_mode(&world.path("one"), 0o755);
+            world.tick(32);
+            assert!(!source.exists());
+            let held = format!("held duplicate {}", world.documents()[0]);
+            assert_eq!(holds(&world), ["queued".to_owned(), held]);
+            assert_eq!(world.contents()[1], "content");
+            assert_eq!(world.files.calls(Step::SourceFingerprint), hashed);
+            assert_eq!(world.events("document.source_reappeared").len(), 0);
+            assert_eq!(world.pending(), 0);
+        }
+    }
+}
+
+#[test]
+fn a_file_that_comes_back_is_not_deleted_once_it_changed() {
+    let mut world = World::new();
+    let source = world.drop_file("scan", "content");
+    let time = modified(&source);
+    world.pass(0);
+    bring_back(&source, "content", time);
+    // After its fingerprint was read.
+    let path = source.clone();
+    world
+        .files
+        .before(Step::ReadBack, move |_| fs::write(&path, "newer"));
+    world.pass(20);
+    world.files.repair();
+    assert_eq!(fs::read_to_string(&source).unwrap(), "newer");
+    assert_eq!(world.events("document.source_reappeared").len(), 0);
+    world.pass(40);
+    assert_eq!(world.contents(), ["content", "newer"]);
+}
+
+#[test]
+fn a_file_that_comes_back_and_goes_by_itself_is_not_journaled() {
+    let mut world = World::new();
+    let source = world.drop_file("scan", "content");
+    let time = modified(&source);
+    world.pass(0);
+    bring_back(&source, "content", time);
+    world
+        .files
+        .before(Step::Delete, |path| fs::remove_file(path));
+    world.pass(20);
+    assert!(!source.exists());
+    assert_eq!(world.events("document.source_reappeared").len(), 0);
+    assert_eq!(world.status("one"), InputStatus::default());
 }
 
 #[test]
@@ -947,14 +1264,14 @@ fn the_task_runs_until_it_is_stopped() {
     let intake = Intake::with_files(world.store.clone(), world.files.clone(), clock).unwrap();
     assert!(monitor.status().is_empty());
     let monitor = intake.monitor();
-    let task = intake.start().unwrap();
+    let task = Task::start(intake).unwrap();
     let deadline = Instant::now() + Duration::from_secs(8);
     while monitor.status().len() < 2 && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(monitor.status().len(), 2);
     let stopping = Instant::now();
-    task.stop(Duration::from_secs(8));
+    Task::stop_all([task], Duration::from_secs(8));
     assert!(stopping.elapsed() < Duration::from_secs(8));
 }
 

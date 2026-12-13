@@ -169,6 +169,81 @@ fn a_running_server_takes_a_file_and_its_queue_can_no_longer_be_removed() {
     }
 }
 
+/// Runs the server until the condition holds, stops it, and returns its log.
+fn serve_until(data: &Path, condition: impl Fn(u16) -> bool) -> String {
+    let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    let mut server = pointsman(&port.to_string())
+        .env(DATA, data)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let held =
+        wait_until(|| TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_ok() && condition(port));
+    let signalled = Command::new("kill")
+        .args(["-TERM", &server.id().to_string()])
+        .status();
+    let stopped = wait_until(|| server.try_wait().unwrap().is_some());
+    let _ = server.kill();
+    assert!(signalled.unwrap().success() && stopped);
+    let mut log = String::new();
+    server.stdout.unwrap().read_to_string(&mut log).unwrap();
+    assert!(held, "{log}");
+    log
+}
+
+#[test]
+fn a_server_started_on_a_snapshot_holds_its_documents() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = |name| folder.path().join(name);
+    let (data, input) = (path("secret-data"), path("secret-input"));
+    fs::create_dir(&data).unwrap();
+    fs::create_dir(&input).unwrap();
+    fs::write(input.join("secret-name.txt"), "secret-content").unwrap();
+    let configuration = format!(
+        "schema = 1\n[[queue]]\nid = \"inbox\"\nlabel = \"Inbox\"\n\
+         [[input]]\nid = \"scans\"\npath = \"{}\"\nqueue = \"inbox\"\n\
+         scan_interval = 2\nquiet_period = 5\n",
+        input.display()
+    );
+    assert!(import(&data, configuration.as_bytes()).success);
+    let taken = |port| page(port, "/queues/inbox").contains("secret-name.txt");
+    let mut log = serve_until(&data, taken);
+    // The first start wrote a snapshot without the document.
+    fs::remove_dir_all(data.join("snapshot")).unwrap();
+    let snapshot = data.join("snapshot");
+    log += &serve_until(&data, |_| snapshot.exists());
+
+    let restored = path("secret-restored");
+    fs::rename(snapshot, &restored).unwrap();
+    // The repair command leaves the hold to the server.
+    assert!(
+        import(
+            &restored,
+            format!("{configuration}ignore = [\"x\"]\n").as_bytes()
+        )
+        .success
+    );
+    let is_held = |port| page(port, "/config").contains("1 document is held after a restore.");
+    for _ in 0..2 {
+        log += &serve_until(&restored, is_held);
+    }
+    let count = |kind: &str| -> i64 {
+        rusqlite::Connection::open(restored.join("pointsman.db"))
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM journal_events WHERE kind = ?1",
+                [kind],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!((count("document.held"), count("system.restored")), (1, 1));
+    assert!(log.contains("snapshot written"), "{log}");
+    assert!(!log.contains("secret"), "{log}");
+}
+
 #[test]
 fn unusable_data_folder_stops_the_start_and_names_the_variable() {
     let parent = tempfile::tempdir().unwrap();

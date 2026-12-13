@@ -2,16 +2,19 @@ use axum::body::Body;
 use axum::http::HeaderMap;
 use axum::http::header::{ACCEPT_LANGUAGE, CONTENT_DISPOSITION, HOST, LOCATION, ORIGIN, VARY};
 use http_body_util::BodyExt;
+use jiff::SignedDuration;
 use tempfile::TempDir;
 use tower::ServiceExt;
+
+mod configurator;
 
 use super::*;
 use crate::auth::PersonActor;
 use crate::config::IMPORT_LIMIT;
 use crate::intake::tests::Fake;
 use crate::intake::{InputStatus, Reason, SourceKept, Unavailable};
-use crate::store::tests::{MINIMAL, add_document, configuration, leave_queue, raw};
-use crate::store::{Activation, Source};
+use crate::store::tests::{MINIMAL, add_document, add_duplicate, configuration, leave_queue, raw};
+use crate::store::{Activation, SnapshotFailure, SnapshotOutcome, Source};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -113,6 +116,21 @@ impl App {
     /// Adds a document to the queue `inbox`.
     fn add(&self, name: &str, content: &[u8]) -> String {
         add_document(&self.store, name, content)
+    }
+
+    /// Adds a document with the content of another one: it is held.
+    fn add_duplicate(&self, name: &str, of: &str) -> String {
+        add_duplicate(&self.store, name, b"x", of)
+    }
+
+    fn states(&self) -> Vec<String> {
+        raw(self.folder.path())
+            .prepare("SELECT state FROM documents ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
     }
 
     fn set_status(&self, input: &str, status: InputStatus) {
@@ -274,7 +292,7 @@ async fn health_reports_ok_and_the_version() {
         assert_eq!(health.headers[CONTENT_TYPE], "application/json");
         assert_eq!(
             health.body,
-            format!(r#"{{"status":"ok","version":"{VERSION}"}}"#)
+            format!(r#"{{"status":"ok","version":"{VERSION}","snapshot_last_ok_at":null}}"#)
         );
     }
 }
@@ -1113,4 +1131,285 @@ async fn with_an_invalid_configuration_the_documents_stay_within_reach() {
         &["a.pdf", &id, "The active configuration has errors"],
     );
     assert!(!page.contains("This queue has no entries yet."));
+}
+
+#[tokio::test]
+async fn a_held_document_says_why_and_leads_to_the_earlier_one() {
+    let app = App::with_queue();
+    let first = app.add("first <1>.pdf", b"x");
+    let held = app.add_duplicate("second.pdf", &first);
+    let uri = format!("/documents/{held}");
+    let link = format!("<a href=\"/documents/{first}\">");
+    let page = app.get(&uri).await.body;
+    let title = "Held: same content already waiting";
+    contains_all(
+        &page,
+        &[
+            "is already waiting in À &#60;trier&#62; (file first &#60;1&#62;.pdf). \
+             Routing both may deliver it twice.",
+            &format!("{link}See the earlier document</a>"),
+            "<iframe",
+            "Skip to next document",
+        ],
+    );
+    assert_eq!(page.matches(title).count(), 2, "badge and panel: {page}");
+    assert!(position(&page, title) < position(&page, "second.pdf</h1>") + 200);
+    let panel = position(&page, "class=\"condition-panel\"");
+    assert!(position(&page, "class=\"entry-column\"") < panel);
+    assert!(panel < position(&page, "class=\"entry\""));
+    // No way out but the skip, the file and the other documents.
+    assert_eq!(page.matches("<form").count(), 1);
+    for text in ["Discard", "discard", "Delete", "delete", "Trash", "trash"] {
+        assert!(!page.contains(text), "{text}: {page}");
+    }
+    contains_all(
+        &app.get_in(&uri, "fr").await.body,
+        &[
+            "Retenu : même contenu déjà en attente",
+            "attend déjà dans À &#60;trier&#62; (fichier first &#60;1&#62;.pdf)",
+            &format!("{link}Voir le document précédent</a>"),
+        ],
+    );
+    let page = app.get(&format!("/documents/{first}")).await.body;
+    assert!(!page.contains("condition-"), "{page}");
+
+    leave_queue(app.folder.path(), &first);
+    let page = app.get(&uri).await.body;
+    contains_all(
+        &page,
+        &[
+            "Held: same content taken before",
+            "Pointsman took a file with the same content before.",
+        ],
+    );
+    assert!(!page.contains(&first), "{page}");
+    assert!(!page.contains(title), "{page}");
+    contains_all(
+        &app.get_in(&uri, "fr").await.body,
+        &["Retenu : même contenu déjà pris"],
+    );
+}
+
+#[tokio::test]
+async fn a_held_document_needs_attention_on_every_page() {
+    let app = App::with_queue();
+    let first = app.add("a.pdf", b"x");
+    let dot = "class=\"attention-dot\"";
+    assert!(!app.get("/config").await.body.contains(dot));
+    assert_eq!(app.get("/").await.status, StatusCode::SEE_OTHER);
+
+    app.add_duplicate("b.pdf", &first);
+    let page = app.get("/").await;
+    assert_eq!(page.status, StatusCode::OK);
+    contains_all(&page.body, &["2 documents<", ">1 held<", dot]);
+    contains_all(&app.get_in("/", "fr").await.body, &[">1 retenu<"]);
+    contains_all(&app.get("/config").await.body, &[dot, "needs attention"]);
+    contains_all(
+        &app.get_in("/config", "fr").await.body,
+        &["demande votre attention"],
+    );
+
+    let list = app.get("/queues/inbox/documents").await.body;
+    assert_eq!(list.matches("class=\"condition-badge\"").count(), 1);
+    assert!(position(&list, "b.pdf") < position(&list, "Held: same content already waiting"));
+}
+
+#[tokio::test]
+async fn no_request_releases_a_held_document() {
+    let app = App::with_queue();
+    let first = app.add("a.pdf", b"x");
+    let held = app.add_duplicate("b.pdf", &first);
+    let last = app.add("c.pdf", b"y");
+    let states = app.states();
+    assert_eq!(states, ["queued", "held", "queued"]);
+
+    // In its place: the skip of the first leads to it, its own to the last.
+    for (current, next) in [(&first, &held), (&held, &last), (&last, &first)] {
+        let answer = app.post(&format!("/documents/{current}/skip")).await;
+        assert_eq!(answer.headers[LOCATION], *format!("/documents/{next}"));
+    }
+    for (uri, expected) in [("", 200), ("/file", 200)] {
+        let answer = app.get(&format!("/documents/{held}{uri}")).await;
+        assert_eq!(answer.status.as_u16(), expected, "{uri}");
+    }
+    for (action, expected) in [
+        ("claim", 204),
+        ("route", 404),
+        ("confirm", 404),
+        ("discard", 404),
+    ] {
+        let uri = format!("/documents/{held}/{action}?confirm_hold=true");
+        assert_eq!(app.post(&uri).await.status.as_u16(), expected, "{action}");
+    }
+    for uri in ["/", "/queues/inbox", "/queues/inbox/documents", "/config"] {
+        assert_eq!(app.get(uri).await.status, StatusCode::OK, "{uri}");
+    }
+    app.activate(&with_entries().replace("Scanner", "Other"));
+    assert_eq!(app.states(), states);
+}
+
+#[tokio::test]
+async fn an_earlier_document_in_a_queue_out_of_sight_is_not_revealed() {
+    let app = App::with_queue();
+    let first = app.add("secret-name.pdf", b"x");
+    let held = app.add_duplicate("b.pdf", &first);
+    // As for a person who may not see its queue: the context lacks it.
+    raw(app.folder.path())
+        .execute(
+            "UPDATE documents SET queue_id = 'elsewhere' WHERE id = ?1",
+            [&first],
+        )
+        .unwrap();
+    let page = app.get(&format!("/documents/{held}")).await.body;
+    contains_all(
+        &page,
+        &["Pointsman took a file with the same content before."],
+    );
+    let list = app.get("/queues/inbox/documents").await.body;
+    for (body, titles) in [(page, 2), (list, 1)] {
+        let title = "Held: same content taken before";
+        assert_eq!(body.matches(title).count(), titles, "{body}");
+        for text in ["already waiting", "secret-name", "elsewhere", &first] {
+            assert!(!body.contains(text), "{text}: {body}");
+        }
+    }
+}
+
+/// What the job does at the end of a snapshot.
+fn record(app: &App, outcome: SnapshotOutcome, hours_ago: i64) {
+    let at = Timestamp::now() - SignedDuration::from_hours(hours_ago);
+    app.store.record_snapshot(outcome, at).unwrap();
+}
+
+const WRITTEN: SnapshotOutcome = SnapshotOutcome::Written {
+    documents: 1,
+    seconds: 0,
+};
+
+#[tokio::test]
+async fn a_failed_snapshot_shows_on_every_page_until_the_next_success() {
+    let mut app = App::with_queue();
+    let document = format!("/documents/{}", app.add("a.pdf", b"x"));
+    assert_eq!(app.get("/").await.status, StatusCode::SEE_OTHER);
+    let pages = ["/", "/queues/inbox", &document, "/config", "/queues/none"];
+
+    let failed = SnapshotOutcome::Failed(SnapshotFailure::LowSpace);
+    record(&app, failed, 1);
+    for uri in pages {
+        let notice = "The snapshot failed (not enough space). There is no good snapshot yet.";
+        contains_all(&app.get(uri).await.body, &[notice]);
+    }
+    record(&app, WRITTEN, 1);
+    for uri in pages {
+        assert!(
+            !app.get(uri).await.body.contains("snapshot failed"),
+            "{uri}"
+        );
+    }
+    for failure in SnapshotFailure::ALL {
+        record(&app, SnapshotOutcome::Failed(failure), 0);
+        // `send` refuses a page with a missing text.
+        app.get("/config").await;
+        app.get_in("/config", "fr").await;
+    }
+    record(&app, failed, 0);
+    app.store = Arc::new(Store::open(app.folder.path()).unwrap());
+    for uri in pages {
+        contains_all(
+            &app.get(uri).await.body.replace("&#39;", "'"),
+            &["Last night's snapshot failed (not enough space). The last good snapshot is from "],
+        );
+        contains_all(
+            &app.get_in(uri, "fr").await.body.replace("&#39;", "'"),
+            &["L'instantané de cette nuit a échoué (espace insuffisant). Le dernier"],
+        );
+    }
+
+    app.activate(&format!("{}[snapshot]\nenabled = false\n", with_entries()));
+    assert!(!app.get("/config").await.body.contains("snapshot failed"));
+    assert_eq!(app.get("/").await.status, StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn health_is_degraded_without_a_recent_snapshot() {
+    let app = App::configured();
+    let health = async || -> (u16, serde_json::Value) {
+        let answer = app.get("/health").await;
+        let body = serde_json::from_str(&answer.body).unwrap();
+        (answer.status.as_u16(), body)
+    };
+    let shift = |sql: &str| raw(app.folder.path()).execute(sql, []).unwrap();
+    let (_, body) = health().await;
+    assert_eq!(body["status"], "ok");
+    assert_eq!(body["snapshot_last_ok_at"], serde_json::Value::Null);
+
+    // Since the first event, as long as there is no success.
+    shift("UPDATE journal_events SET at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-37 hours')");
+    let (status, body) = health().await;
+    assert_eq!((status, &body["status"]), (200, &"degraded".into()));
+
+    record(&app, WRITTEN, 37);
+    record(&app, SnapshotOutcome::Failed(SnapshotFailure::Other), 1);
+    let (status, body) = health().await;
+    assert_eq!((status, &body["status"]), (200, &"degraded".into()));
+    assert!(body["snapshot_last_ok_at"].is_string());
+    record(&app, WRITTEN, 35);
+    assert_eq!(health().await.1["status"], "ok");
+    record(&app, WRITTEN, 37);
+    app.activate("schema = 1\nsnapshot.enabled = false");
+    assert_eq!(health().await.1["status"], "ok");
+
+    shift("DROP TABLE config_revisions");
+    let (status, body) = health().await;
+    assert_eq!((status, &body["status"]), (503, &"degraded".into()));
+    assert_eq!(body["version"], VERSION);
+}
+
+#[tokio::test]
+async fn documents_held_after_a_restore_say_so() {
+    let app = App::with_queue();
+    let first = app.add("a.pdf", b"x");
+    raw(app.folder.path())
+        .execute(
+            "INSERT INTO meta VALUES ('restored_mark', '2026-12-10T02:00:00.000Z')",
+            [],
+        )
+        .unwrap();
+    assert_eq!(app.store.hold_after_restore().unwrap(), Some(1));
+    let notice = "1 document is held after a restore. It needs a check before routing.";
+    contains_all(&app.get("/config").await.body, &[notice]);
+
+    let uri = format!("/documents/{first}");
+    let page = app.get(&uri).await.body;
+    let title = "Verify before routing";
+    assert_eq!(page.matches(title).count(), 2, "badge and panel: {page}");
+    contains_all(
+        &page,
+        &[
+            notice,
+            "Pointsman was restored from a backup taken on ",
+            " Dec 2026, ",
+            "Check its destinations before you route it.",
+            "<iframe",
+        ],
+    );
+    contains_all(
+        &app.get_in(&uri, "fr").await.body.replace("&#39;", "'"),
+        &[
+            "1 document est retenu après une restauration.",
+            "À vérifier avant l'envoi",
+            "restauré à partir d'une sauvegarde du ",
+        ],
+    );
+    let list = app.get("/queues/inbox/documents").await.body;
+    assert_eq!(list.matches(title).count(), 1);
+    contains_all(&app.get("/").await.body, &[notice, ">1 held<"]);
+
+    raw(app.folder.path())
+        .execute(
+            "UPDATE documents SET state = 'queued', held_reason = NULL",
+            [],
+        )
+        .unwrap();
+    assert!(!app.get("/config").await.body.contains("after a restore"));
 }

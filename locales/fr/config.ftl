@@ -1,7 +1,5 @@
 # ---- The /config page ----
 
-firstrun-title = Configurer Pointsman
-firstrun-import = Aucune configuration pour l'instant. Importez un fichier de configuration pour commencer.
 configurator-active-revision = Révision active { $number } · enregistrée le { $time } · par { $actor }
 configurator-invalid-active = La configuration active contient des erreurs. Pointsman ne prend aucun nouveau fichier et n'envoie rien tant qu'elles ne sont pas corrigées.
 configurator-invalid-title =

@@ -1,0 +1,31 @@
+        <section class="panel" id="{{ section.kind.name() }}">
+          <div class="section-head">
+            <h2>{{ section.title }}</h2>
+            <a class="button" href="/config/{{ section.kind.name() }}/new">{{ section.add }}</a>
+          </div>
+          {% if section.count == 0 %}
+          <p class="muted">{{ section.none }}</p>
+          {% endif %}
+          {% for group in section.groups %}
+          {% if let Some(title) = group.title %}<h3>{{ title }}</h3>{% endif %}
+          <ul class="rows">
+            {% for row in group.rows %}
+            <li>
+              <a class="row-title" href="{{ row.href }}">{{ row.name }}</a>
+              <span class="mono muted">{{ row.id }}</span>
+              {% if let Some(path) = row.path %}<span class="mono">{{ path }}</span>{% endif %}
+              {% if let Some(leads_to) = row.leads_to %}<span>→ {{ leads_to }}</span>{% endif %}
+              {% for tag in row.tags %}<span class="tag{% if tag.is_warning %} tag-warning{% endif %}">{{ tag.text }}</span>{% endfor %}
+              {% if let Some((state, is_problem)) = row.state %}<span><span aria-hidden="true">{% if *is_problem %}⚠{% else %}✓{% endif %}</span> {{ state }}</span>{% endif %}
+              {% if let Some(moves) = row.moves %}
+              <form class="moves" method="post" action="/config/{{ section.kind.name() }}/{{ row.id }}/move">
+                <input type="hidden" name="base_revision" value="{{ base_revision }}">
+                <button class="button button-icon" name="direction" value="up" aria-label="{{ moves.up }}"{% if moves.is_first %} disabled{% endif %}>↑</button>
+                <button class="button button-icon" name="direction" value="down" aria-label="{{ moves.down }}"{% if moves.is_last %} disabled{% endif %}>↓</button>
+              </form>
+              {% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+          {% endfor %}
+        </section>

@@ -2,82 +2,88 @@
 
 use std::fmt::Write;
 
-use super::{Action, Config, Consumer, OnNameTaken, SCHEMA};
+use super::{
+    Action, Config, Destination, Draft, Entry, Input, Queue, SCHEMA, SnapshotSettings,
+    StoreSettings,
+};
 
 /// Writes a configuration with every default, in a fixed order, so that equal
 /// configurations have equal texts.
 pub fn to_canonical_toml(config: &Config) -> String {
-    let mut text = Writer(format!("schema = {SCHEMA}\n"));
+    Draft::new(config).to_toml()
+}
 
-    text.table("[store]");
-    text.value("min_free_mb", config.store.min_free_mb);
+/// The first line of every configuration text.
+pub fn schema() -> String {
+    format!("schema = {SCHEMA}\n")
+}
 
-    text.table("[snapshot]");
-    text.value("enabled", config.snapshot.enabled);
-    text.string("at", &config.snapshot.at);
-
-    for destination in &config.destinations {
-        text.table("[[destination]]");
-        text.string("id", &destination.id);
-        text.optional_string("label", destination.label.as_deref());
-        text.string("path", &destination.path);
-        text.string("consumer", name(&Consumer::ALL, destination.consumer));
-        text.value("allow_delete", destination.allow_delete);
-        text.string(
-            "on_name_taken",
-            name(&OnNameTaken::ALL, destination.on_name_taken),
-        );
-        text.optional_string("marker", destination.marker.as_deref());
-        text.value("marker_in_parent", destination.marker_in_parent);
-        text.optional_string("staging", destination.staging.as_deref());
-        text.value("watches_subfolders", destination.watches_subfolders);
-        text.optional_string("file_mode", destination.file_mode.as_deref());
-        if let Some(group) = destination.file_group {
-            text.value("file_group", group);
-        }
-        text.value("copy_timeout", destination.copy_timeout);
-    }
-
-    for queue in &config.queues {
-        text.table("[[queue]]");
-        text.string("id", &queue.id);
-        text.string("label", &queue.label);
-    }
-
-    for input in &config.inputs {
-        text.table("[[input]]");
-        text.string("id", &input.id);
-        text.optional_string("label", input.label.as_deref());
-        text.string("path", &input.path);
-        text.string("queue", &input.queue);
-        text.value("scan_interval", input.scan_interval);
-        text.value("quiet_period", input.quiet_period);
-        text.value("check_complete", input.check_complete);
-        text.value("reappear_days", input.reappear_days);
-        let patterns: Vec<String> = input.ignore.iter().map(|pattern| quoted(pattern)).collect();
-        text.value("ignore", format_args!("[{}]", patterns.join(", ")));
-    }
-
-    for entry in &config.entries {
-        text.table("[[entry]]");
-        text.string("id", &entry.id);
-        text.string("queue", &entry.queue);
-        text.string("label", &entry.label);
-        text.string("description", &entry.description);
-        text.0.push_str("route = [\n");
-        for action in &entry.route {
-            match action {
-                Action::Copy(id) => text.line(format_args!("  {{ copy = {} }},", quoted(id))),
-                Action::Release => text.line(format_args!("  {{ release = true }},")),
-            }
-        }
-        text.0.push_str("]\n");
-    }
-
+pub fn store(store: &StoreSettings) -> String {
+    let mut text = Writer::table("[store]");
+    text.value("min_free_mb", store.min_free_mb);
     text.0
 }
 
-struct Writer(String);
+pub fn snapshot(snapshot: &SnapshotSettings) -> String {
+    let mut text = Writer::table("[snapshot]");
+    text.value("enabled", snapshot.enabled);
+    text.string("at", &snapshot.at);
+    text.0
+}
+
+pub fn destination(destination: &Destination) -> String {
+    let mut text = Writer::table("[[destination]]");
+    text.string("id", &destination.id);
+    text.optional_string("label", destination.label.as_deref());
+    text.string("path", &destination.path);
+    text.string("consumer", destination.consumer.as_str());
+    text.value("allow_delete", destination.allow_delete);
+    text.string("on_name_taken", destination.on_name_taken.as_str());
+    text.optional_string("marker", destination.marker.as_deref());
+    text.value("marker_in_parent", destination.marker_in_parent);
+    text.optional_string("staging", destination.staging.as_deref());
+    text.value("watches_subfolders", destination.watches_subfolders);
+    text.optional_string("file_mode", destination.file_mode.as_deref());
+    if let Some(group) = destination.file_group {
+        text.value("file_group", group);
+    }
+    text.value("copy_timeout", destination.copy_timeout);
+    text.0
+}
+
+pub fn queue(queue: &Queue) -> String {
+    let mut text = Writer::table("[[queue]]");
+    text.string("id", &queue.id);
+    text.string("label", &queue.label);
+    text.0
+}
+
+pub fn input(input: &Input) -> String {
+    let mut text = Writer::table("[[input]]");
+    text.string("id", &input.id);
+    text.optional_string("label", input.label.as_deref());
+    text.string("path", &input.path);
+    text.string("queue", &input.queue);
+    text.value("scan_interval", input.scan_interval);
+    text.value("quiet_period", input.quiet_period);
+    text.value("check_complete", input.check_complete);
+    text.value("reappear_days", input.reappear_days);
+    text.strings("ignore", input.ignore.iter().map(String::as_str));
+    text.0
+}
+
+pub fn entry(entry: &Entry) -> String {
+    let mut text = Writer::table("[[entry]]");
+    text.string("id", &entry.id);
+    text.string("queue", &entry.queue);
+    text.string("label", &entry.label);
+    text.string("description", &entry.description);
+    text.route(&entry.route);
+    text.0
+}
+
+/// One table of a configuration text.
+pub struct Writer(pub String);
 
 impl Writer {
     fn line(&mut self, line: std::fmt::Arguments) {
@@ -85,15 +91,15 @@ impl Writer {
         let _ = writeln!(self.0, "{line}");
     }
 
-    fn table(&mut self, header: &str) {
-        self.line(format_args!("\n{header}"));
+    pub fn table(header: &str) -> Self {
+        Self(format!("\n{header}\n"))
     }
 
-    fn value(&mut self, key: &str, value: impl std::fmt::Display) {
+    pub fn value(&mut self, key: &str, value: impl std::fmt::Display) {
         self.line(format_args!("{key} = {value}"));
     }
 
-    fn string(&mut self, key: &str, value: &str) {
+    pub fn string(&mut self, key: &str, value: &str) {
         self.value(key, quoted(value));
     }
 
@@ -102,13 +108,22 @@ impl Writer {
             self.string(key, value);
         }
     }
-}
 
-fn name<T: PartialEq>(names: &[(&'static str, T)], value: T) -> &'static str {
-    names
-        .iter()
-        .find(|(_, known)| *known == value)
-        .map_or("", |(name, _)| name)
+    pub fn strings<'a>(&mut self, key: &str, values: impl Iterator<Item = &'a str>) {
+        let values: Vec<String> = values.map(quoted).collect();
+        self.value(key, format_args!("[{}]", values.join(", ")));
+    }
+
+    pub fn route(&mut self, route: &[Action]) {
+        self.line(format_args!("route = ["));
+        for action in route {
+            match action {
+                Action::Copy(id) => self.line(format_args!("  {{ copy = {} }},", quoted(id))),
+                Action::Release => self.line(format_args!("  {{ release = true }},")),
+            }
+        }
+        self.line(format_args!("]"));
+    }
 }
 
 /// A TOML basic string.

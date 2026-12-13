@@ -25,9 +25,23 @@ pub struct Actor {
 impl Actor {
     /// The task that takes files from the inputs.
     pub fn intake() -> Self {
+        Self::system("intake")
+    }
+
+    /// The task that writes the nightly snapshot.
+    pub fn jobs() -> Self {
+        Self::system("jobs")
+    }
+
+    /// What Pointsman does before it serves anything.
+    pub fn startup() -> Self {
+        Self::system("startup")
+    }
+
+    fn system(id: &str) -> Self {
         Self {
             kind: ActorKind::System,
-            id: "intake".to_owned(),
+            id: id.to_owned(),
         }
     }
 
@@ -64,10 +78,7 @@ pub struct ConfigActor(Actor);
 
 impl ConfigActor {
     pub fn cli() -> Self {
-        Self(Actor {
-            kind: ActorKind::System,
-            id: "cli".to_owned(),
-        })
+        Self(Actor::system("cli"))
     }
 
     pub fn actor(&self) -> &Actor {
