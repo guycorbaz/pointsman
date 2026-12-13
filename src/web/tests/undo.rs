@@ -51,7 +51,7 @@ impl App {
     }
 
     /// The field of the choice for the copy at a destination.
-    fn choice(&self, document: &str, destination: &str) -> String {
+    pub fn choice(&self, document: &str, destination: &str) -> String {
         format!("copy.{}", self.copy_id(document, destination))
     }
 
@@ -64,7 +64,7 @@ impl App {
     }
 
     /// The address that a page leads to.
-    async fn leads_to(&self, uri: &str) -> String {
+    pub async fn leads_to(&self, uri: &str) -> String {
         let answer = self.get(uri).await;
         assert_eq!(answer.status, StatusCode::SEE_OTHER, "{}", answer.body);
         answer.headers[LOCATION].to_str().unwrap().to_owned()

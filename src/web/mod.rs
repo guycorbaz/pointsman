@@ -3,6 +3,7 @@
 mod banner;
 mod condition;
 mod config;
+mod discard;
 mod file;
 mod guard;
 mod incidents;
@@ -10,6 +11,7 @@ mod overview;
 mod page;
 mod queue;
 mod routing;
+mod take_back;
 mod undo;
 mod words;
 
@@ -74,11 +76,17 @@ pub fn router(store: Arc<Store>, monitor: Monitor, desk: Desk) -> Router {
         .route("/documents/{id}/skip", post(queue::skip))
         .route("/documents/{id}/route", post(routing::choose))
         .route(
+            "/documents/{id}/discard",
+            get(discard::ask).post(discard::confirm),
+        )
+        .route(
             "/documents/{id}/copies/{copy_id}/remove",
             post(routing::remove_copy),
         )
         .route("/routings/{id}", get(routing::show))
         .route("/routings/{id}/undo", get(undo::ask).post(undo::confirm))
+        .route("/discards/{id}", get(discard::show))
+        .route("/discards/{id}/return", post(discard::take_back))
         .route("/history", get(routing::history))
         .route("/incidents", get(incidents::list))
         .route("/incidents/{id}/settle", post(incidents::settle))

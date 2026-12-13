@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::store::RoutingState;
-use crate::store::tests::add_file;
+use crate::store::tests::{add_file, routings};
 use crate::task::Task;
 
 /// Three destinations, `one` with a label, and the entries `both` (one and two) and
@@ -41,7 +41,7 @@ route = [{ copy = "three" }, { release = true }]
 const NAME: &str = "scan <1>.pdf";
 
 impl App {
-    fn with_routes() -> Self {
+    pub fn with_routes() -> Self {
         Self::empty().and_routes()
     }
 
@@ -96,7 +96,7 @@ impl App {
     }
 
     /// Leaves the document with its copy in `one` and none in `two`.
-    async fn partly_deliver(&self) -> String {
+    pub async fn partly_deliver(&self) -> String {
         let id = self.file(NAME);
         // The name is taken by another file, and this destination wants no other name.
         let root = self.shares.path().to_str().unwrap();
@@ -496,7 +496,7 @@ async fn a_late_second_tap_shows_how_the_first_ended() {
     let first = app.leads(&uri, &tap).await;
     fs::create_dir(app.path("two")).unwrap();
     assert_eq!(app.leads(&uri, &tap).await, first);
-    assert_eq!(app.store.routings(None, 10).unwrap().len(), 1);
+    assert_eq!(routings(&app.store).len(), 1);
     assert!(!app.path("one").join(NAME).exists());
 }
 

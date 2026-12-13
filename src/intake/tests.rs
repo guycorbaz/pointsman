@@ -776,6 +776,31 @@ fn reappearing_source_deleted_again() {
 }
 
 #[test]
+fn a_discarded_document_does_not_come_back_with_its_source() {
+    let mut world = World::new();
+    let source = world.drop_file("scan", "content");
+    let time = modified(&source);
+    world.pass(0);
+    let id: String = world.query("SELECT id FROM documents").remove(0);
+    let store = crate::store::Store::open(&world.path("data")).unwrap();
+    let person = crate::auth::PersonActor::local();
+    let discarded = store.discard_document(&id, &Default::default(), &person);
+    assert!(discarded.unwrap().is_some());
+
+    bring_back(&source, "content", time);
+    world.pass(20);
+    assert!(!source.exists());
+    assert_eq!(holds(&world), ["discarded"]);
+    assert_eq!(world.events("document.source_reappeared").len(), 1);
+
+    // Dropped again as another file, it is a new document, which names the discarded one.
+    world.drop_file("other", "content");
+    world.pass(40);
+    let held = format!("held duplicate {id}");
+    assert_eq!(holds(&world), ["discarded".to_owned(), held]);
+}
+
+#[test]
 fn a_file_that_comes_back_with_other_content_is_taken() {
     let mut world = World::new();
     let source = world.drop_file("scan", "content");

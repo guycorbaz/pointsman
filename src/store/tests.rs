@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+
+use rusqlite::OptionalExtension;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -12,6 +15,16 @@ pub const MINIMAL: &str = "schema = 1\n";
 /// Changes the database behind the back of the store.
 pub fn raw(folder: &Path) -> Connection {
     Connection::open(folder.join(DATABASE_FILE)).unwrap()
+}
+
+/// Every routing, the latest first.
+pub fn routings(store: &Store) -> Vec<Routing> {
+    let history = store.history(None, 100).unwrap().into_iter();
+    let routing = |item| match item {
+        HistoryItem::Routing(routing) => Some(routing),
+        HistoryItem::Discard(_) => None,
+    };
+    history.filter_map(routing).collect()
 }
 
 /// A valid configuration that differs from the others by `min_free_mb`.
@@ -47,7 +60,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap()
     };
-    assert_eq!(version(), 4);
+    assert_eq!(version(), 5);
 
     let store = Store::open(folder.path()).unwrap();
     store
@@ -55,7 +68,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
         .unwrap();
     drop(store);
     let store = Store::open(folder.path()).unwrap();
-    assert_eq!(version(), 4);
+    assert_eq!(version(), 5);
     assert_eq!(store.active().unwrap().unwrap().number, 1);
 }
 
@@ -83,15 +96,15 @@ fn a_database_of_a_newer_version_is_left_alone() {
     let (folder, store) = open();
     drop(store);
     raw(folder.path())
-        .pragma_update(None, "user_version", 5)
+        .pragma_update(None, "user_version", 6)
         .unwrap();
     let error = Store::open(folder.path()).err().unwrap();
     assert!(
         matches!(
             error,
             Error::NewerDatabase {
-                found: 5,
-                supported: 4
+                found: 6,
+                supported: 5
             }
         ),
         "{error}"
@@ -353,7 +366,7 @@ fn a_database_of_version_0_5_0_keeps_its_routings_and_offers_their_undo() {
         .unwrap();
 
     let store = Store::open(folder.path()).unwrap();
-    let routings = store.routings(None, 10).unwrap();
+    let routings = routings(&store);
     let offered: Vec<_> = routings
         .iter()
         .map(|routing| (routing.id.as_str(), routing.can_undo, routing.undo))
@@ -366,6 +379,268 @@ fn a_database_of_version_0_5_0_keeps_its_routings_and_offers_their_undo() {
     assert!(store.undoable("r1").unwrap().is_none());
     assert_eq!(store.copies("d1").unwrap().len(), 2);
     assert!(store.open_incidents().unwrap().is_empty());
+}
+
+/// Every row of every table, and the indexes of `documents`.
+fn all_rows(folder: &Path) -> Vec<String> {
+    let database = raw(folder);
+    let list = |query: &str| -> Vec<String> {
+        let mut statement = database.prepare(query).unwrap();
+        let columns = statement.column_count();
+        let row = |row: &rusqlite::Row| {
+            let values: Result<Vec<_>, _> = (0..columns)
+                .map(|column| row.get::<_, rusqlite::types::Value>(column))
+                .collect();
+            Ok(format!("{:?}", values?))
+        };
+        let rows = statement.query_map([], row).unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    };
+    let mut all = list(
+        "SELECT name, sql FROM sqlite_schema
+         WHERE type = 'index' AND tbl_name = 'documents' ORDER BY name",
+    );
+    for table in [
+        "config_revisions",
+        "documents",
+        "claims",
+        "routings",
+        "steps",
+        "copies",
+        "undos",
+        "incidents",
+        "journal_events",
+    ] {
+        let rows = list(&format!("SELECT * FROM {table} ORDER BY rowid"));
+        assert!(!rows.is_empty(), "{table}");
+        all.extend(rows);
+    }
+    all
+}
+
+/// A database as version 0.7.0 left it, with documents in every state, and rows in every
+/// table that refers to them.
+fn database_0_7_0() -> TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    let at = "'2026-12-12T08:00:00.000Z'";
+    let document = |id: &str, state: &str, reason: &str, earlier: &str| {
+        format!(
+            "INSERT INTO documents VALUES ('{id}', '{state}', {reason}, {earlier}, 'inbox', 'scans',
+                 'a.pdf', 1, '{:064}', '/a', 1, 1, {at}, 'c', {at}, {at});",
+            1
+        )
+    };
+    raw(folder.path())
+        .execute_batch(&format!(
+            "{}{}{}{}
+             INSERT INTO config_revisions VALUES ('c', 1, 1, 'schema = 1', 'import', 'person',
+                 'local', {at});
+             {}
+             INSERT INTO claims VALUES ('d2', 'person', 'local', {at}, {at});
+             INSERT INTO routings VALUES ('r', 'd4', 'c', 'inbox', 'both', 'Both', 'done', NULL,
+                 NULL, 'person', 'local', {at}, {at});
+             INSERT INTO steps (id, routing_id, position, action, destination_id, consumer, state)
+                 VALUES ('s', 'r', 0, 'copy', 'one', 'takes', 'published');
+             INSERT INTO copies VALUES ('k', 'd4', 'r', 's', 'one', '/one', 'a.pdf', 0, 'left',
+                 {at}, {at});
+             INSERT INTO undos (id, routing_id, document_id, queue_id, destinations, state,
+                 actor_kind, actor_id, started_at)
+                 VALUES ('u', 'r', 'd4', 'inbox', '[]', 'running', 'person', 'local', {at});
+             INSERT INTO incidents (id, document_id, routing_id, copy_id, kind, opened_at)
+                 VALUES ('i', 'd4', 'r', 'k', 'correction_needed', {at});
+             INSERT INTO journal_events (id, at, kind, actor_kind, actor_id, document_id, data)
+                 VALUES ('0197a000-0000-7000-8000-000000000001', {at}, 'document.taken', 'system',
+                     'intake', 'd1', '{{}}');
+             PRAGMA user_version = 4;",
+            include_str!("../../migrations/0001_config_and_journal.sql"),
+            include_str!("../../migrations/0002_documents_and_claims.sql"),
+            include_str!("../../migrations/0003_routings_steps_copies.sql"),
+            include_str!("../../migrations/0004_undos_incidents.sql"),
+            [
+                document("d1", "queued", "NULL", "NULL"),
+                document("d2", "held", "'duplicate'", "'d1'"),
+                document("d3", "held", "'restored'", "NULL"),
+                document("d4", "routed", "NULL", "'d2'"),
+                document("d5", "routing", "NULL", "NULL"),
+                document("d6", "expired", "NULL", "NULL"),
+            ]
+            .concat(),
+        ))
+        .unwrap();
+    folder
+}
+
+#[test]
+fn a_database_of_version_0_7_0_keeps_every_row() {
+    let folder = database_0_7_0();
+    let before = all_rows(folder.path());
+    let store = Store::open(folder.path()).unwrap();
+    assert_eq!(all_rows(folder.path()), before);
+    let database = raw(folder.path());
+    let broken = database.query_row("PRAGMA foreign_key_check", [], |_| Ok(()));
+    assert!(broken.optional().unwrap().is_none());
+    // The references still lead to the table of this name.
+    let references: i64 = database
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_schema WHERE sql LIKE '%documents_new%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(references, 0);
+    let missing = database.execute(
+        "INSERT INTO claims VALUES ('missing', 'person', 'local', '', '')",
+        [],
+    );
+    assert!(missing.is_err());
+
+    let person = PersonActor::local();
+    for id in ["d1", "d2", "d3"] {
+        let discarded = store.discard_document(id, &HashMap::new(), &person);
+        assert!(discarded.unwrap().is_some(), "{id}");
+    }
+    for id in ["d4", "d5", "d6"] {
+        let discarded = store.discard_document(id, &HashMap::new(), &person);
+        assert!(discarded.unwrap().is_none(), "{id}");
+    }
+}
+
+#[test]
+fn a_migration_that_fails_leaves_the_database_as_it_was() {
+    let folder = database_0_7_0();
+    raw(folder.path())
+        .execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             UPDATE documents SET duplicate_of = 'missing' WHERE id = 'd2'",
+        )
+        .unwrap();
+    let before = all_rows(folder.path());
+    let unchanged = || {
+        let version: i64 = raw(folder.path())
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 4);
+        assert_eq!(all_rows(folder.path()), before);
+        assert!(
+            raw(folder.path())
+                .prepare("SELECT * FROM discards")
+                .is_err()
+        );
+    };
+    let error = Store::open(folder.path()).err().unwrap();
+    assert!(
+        matches!(error, Error::Migration { version: 5, .. }),
+        "{error}"
+    );
+    unchanged();
+
+    let mut migrations = migrations::MIGRATIONS.to_vec();
+    let broken = format!("{}; SELECT * FROM nothing;", migrations[4]);
+    migrations[4] = &broken;
+    let mut connection = raw(folder.path());
+    let error = migrations::run_all(&mut connection, &migrations);
+    assert!(matches!(error, Err(Error::Migration { version: 5, .. })));
+    drop(connection);
+    unchanged();
+}
+
+#[test]
+fn an_earlier_document_that_is_discarded_is_named_last() {
+    let (_folder, store, ids) = with_documents(1);
+    let person = PersonActor::local();
+    let discard = |id: &str| {
+        let discarded = store.discard_document(id, &HashMap::new(), &person);
+        discarded.unwrap().unwrap()
+    };
+    let named = |id: &str| match store.find_document(id).unwrap() {
+        Some(Place::InQueue(Document {
+            hold: Some(Hold::Duplicate(duplicate)),
+            ..
+        })) => (duplicate.earlier_id, duplicate.earlier_discard_id),
+        other => panic!("{other:?}"),
+    };
+    let second = add_duplicate(&store, "copy.pdf", b"x", &ids[0]);
+    discard(&second);
+    // The latest one is discarded, and the one before it is not.
+    let third = add_duplicate(&store, "copy.pdf", b"x", &ids[0]);
+    assert_eq!(named(&third), (ids[0].clone(), None));
+    let first_discard = discard(&ids[0]);
+    let expected = (ids[0].clone(), Some(first_discard.clone()));
+    assert_eq!(named(&third), expected);
+
+    // Once another one is routed, it counts more.
+    let last = add_duplicate(&store, "copy.pdf", b"x", &ids[0]);
+    assert_eq!(named(&last), (third.clone(), None));
+    let discarded = discard(&third);
+    assert_eq!(named(&last), (third, Some(discarded)));
+    let returned = store.return_document(&first_discard, "inbox", 1, &person);
+    assert_eq!(returned.unwrap(), Return::Done);
+    leave_queue(store.data_folder(), &ids[0]);
+    assert_eq!(named(&last), (ids[0].clone(), None));
+}
+
+#[test]
+fn a_discarded_document_counts_nowhere_and_keeps_no_queue() {
+    let (folder, store, ids) = with_documents(2);
+    let person = PersonActor::local();
+    assert!(store.claim(&ids[0], person.actor()).unwrap());
+    for id in &ids {
+        let discarded = store.discard_document(id, &HashMap::new(), &person);
+        let discard_id = discarded.unwrap().unwrap();
+        let queue_id = "inbox".to_owned();
+        let place = Place::Discarded {
+            queue_id,
+            discard_id,
+        };
+        assert_eq!(store.find_document(id).unwrap(), Some(place));
+        // Twice changes nothing.
+        let again = store.discard_document(id, &HashMap::new(), &person);
+        assert_eq!(again.unwrap(), None);
+    }
+    assert!(store.waiting().unwrap().is_empty());
+    assert!(store.documents("inbox").unwrap().is_empty());
+    assert_eq!(count(folder.path(), "claims"), 0);
+    store
+        .activate_revision(MINIMAL, Source::Import, None, &local())
+        .unwrap();
+}
+
+#[test]
+fn the_history_has_routings_and_discards_in_one_order() {
+    let (folder, store, ids) = with_documents(3);
+    let person = PersonActor::local();
+    for id in &ids {
+        store
+            .discard_document(id, &HashMap::new(), &person)
+            .unwrap();
+    }
+    let revision = store.active().unwrap().unwrap().id.clone();
+    let mut data = String::new();
+    for number in 1..=3 {
+        data += &format!(
+            "INSERT INTO routings VALUES ('r{number}', '{}', '{revision}', 'inbox', 'both', 'Both',
+                 'failed', NULL, NULL, 'person', 'local', '2026-12-12T08:0{number}:00.000Z', NULL);
+             UPDATE discards SET discarded_at = '2026-12-12T08:0{number}:00.000Z',
+                 id = '{}{number}' WHERE document_id = '{}';",
+            ids[number - 1],
+            if number == 2 { "a" } else { "z" },
+            ids[number - 1],
+        );
+    }
+    raw(folder.path()).execute_batch(&data).unwrap();
+    // At the same time, the id decides.
+    let order = ["z3", "r3", "r2", "a2", "z1", "r1"];
+    let listed = |before: Option<&str>, limit| -> Vec<String> {
+        let items = store.history(before, limit).unwrap().into_iter();
+        items.map(|item| item.id().to_owned()).collect()
+    };
+    assert_eq!(listed(None, 10), order);
+    for (place, id) in order.iter().enumerate() {
+        assert_eq!(listed(Some(id), 10), order[place + 1..]);
+        assert_eq!(listed(None, place), order[..place]);
+    }
+    assert_eq!(listed(Some("r2"), 1), ["a2"]);
+    assert!(listed(Some("unknown"), 10).is_empty());
 }
 
 const WITH_QUEUE: &str = "schema = 1\n[[queue]]\nid = \"inbox\"\nlabel = \"Inbox\"\n";
@@ -453,6 +728,7 @@ fn a_duplicate_is_held_in_its_place_in_the_queue() {
             earlier_id: earlier.clone(),
             earlier_name: name.to_owned(),
             earlier_queue_id: Some("inbox".to_owned()),
+            earlier_discard_id: None,
         }))
     };
     let listed: Vec<_> = documents

@@ -1,0 +1,38 @@
+{% extends "layout.html" %}
+{% block title %}{{ words.title }} · {% endblock %}
+{% block main %}
+    <h1>{{ words.title }}</h1>
+    <p class="muted file-name">{{ file }}</p>
+    {% if let Some(refusal) = refusal %}
+    {% include "refusal.html" %}
+    <p>
+      <a class="button" href="{{ address }}">{{ page.language.text("undo-try-again") }}</a>
+      <a class="button" href="{{ back }}">{{ page.language.text("undo-cancel") }}</a>
+    </p>
+    {% else %}
+    {% if let Some(notice) = notice %}
+    <p class="box box-warning" role="alert"><span aria-hidden="true">⚠</span> {{ notice }}</p>
+    {% endif %}
+    <form class="panel confirm" method="post" action="{{ address }}">
+      {% for prompt in words.prompts %}
+      <p>{{ prompt }}</p>
+      {% endfor %}
+      {% for copy in copies %}
+      {% if copy.has_choice %}
+      <fieldset>
+        <legend>{{ copy.text }}</legend>
+        <label><input type="radio" name="copy.{{ copy.id }}" value="leave" checked> {{ page.language.text("undo-copy-leave") }}</label>
+        <label><input type="radio" name="copy.{{ copy.id }}" value="remove"> {{ page.language.text("undo-copy-remove") }}</label>
+      </fieldset>
+      {% else %}
+      <p>{{ copy.text }}</p>
+      {% if copy.is_announced %}<input type="hidden" name="announced" value="{{ copy.id }}">{% endif %}
+      {% endif %}
+      {% endfor %}
+      {% if words.tells_of_copies %}<p class="muted">{{ page.language.text("undo-explanation") }}</p>{% endif %}
+      <input type="hidden" name="confirm" value="yes">
+      <button class="button {% if words.tells_of_copies %}button-danger{% else %}button-primary{% endif %}">{{ words.confirm }}</button>
+      <a class="button" href="{{ back }}">{{ page.language.text("undo-cancel") }}</a>
+    </form>
+    {% endif %}
+{% endblock %}

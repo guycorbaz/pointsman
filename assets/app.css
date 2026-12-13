@@ -1068,10 +1068,22 @@ main.wide > .box {
   white-space: nowrap;
 }
 
+/* Side by side where they fit. */
+.other-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.other-actions > * {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
 .skip {
   justify-content: center;
   width: 100%;
-  margin-top: 12px;
 }
 
 @media (max-width: 1023px) {
@@ -1125,6 +1137,13 @@ main.wide > .box {
 }
 
 .banner summary:not(.button) {
+  color: var(--primary);
+}
+
+.banner a:not(.button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
   color: var(--primary);
 }
 

@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde_json::{Value, json};
 
+use super::ids::IdGenerator;
 use super::incidents::{self, IncidentKind, Subject};
 use super::journal::{Event, record};
 use super::routings::{CopyState, Delivered, delivered, leave_copy, one, revision_id, states};
@@ -204,27 +205,9 @@ impl Store {
         let (at, actor) = (now(), person.actor());
         let document_id = &undo.document_id;
 
-        let mut copies: Vec<Value> = Vec::new();
-        for (copy, outcome) in told(&transaction, undo, outcomes)? {
-            if outcome == CopyOutcome::Left {
-                leave_copy(&transaction, ids, &at, document_id, &copy.id, actor)?;
-            }
-            if !matches!(outcome, CopyOutcome::Removed | CopyOutcome::AlreadyPresent) {
-                let subject = Subject {
-                    document_id,
-                    routing_id: &undo.routing_id,
-                    copy: Some(&copy),
-                };
-                let kind = IncidentKind::CorrectionNeeded;
-                incidents::open(&transaction, ids, &at, actor, kind, &subject)?;
-            }
-            copies.push(json!({
-                "copy_id": copy.id,
-                "destination_id": copy.destination_id,
-                "final_name": copy.final_name,
-                "outcome": outcome.as_str(),
-            }));
-        }
+        let told = told(&transaction, undo, outcomes)?;
+        let subject = (document_id.as_str(), Some(undo.routing_id.as_str()));
+        let copies = settle_copies(&transaction, ids, &at, actor, subject, &told)?;
         incidents::close_undo(&transaction, ids, &at, actor, document_id)?;
 
         one(transaction.execute(
@@ -322,6 +305,41 @@ impl Store {
     }
 }
 
+/// Records which copies a person left, opens an incident for each one that somebody has to
+/// correct downstream, and returns what the journal tells of them all. The incidents name
+/// this routing, or the one that made the copy.
+pub(super) fn settle_copies(
+    transaction: &Transaction,
+    ids: &mut IdGenerator,
+    at: &str,
+    actor: &Actor,
+    (document_id, routing_id): (&str, Option<&str>),
+    told: &[(Delivered, CopyOutcome)],
+) -> rusqlite::Result<Vec<Value>> {
+    let mut copies = Vec::new();
+    for (copy, outcome) in told {
+        if *outcome == CopyOutcome::Left {
+            leave_copy(transaction, ids, at, document_id, &copy.id, actor)?;
+        }
+        if !matches!(outcome, CopyOutcome::Removed | CopyOutcome::AlreadyPresent) {
+            let subject = Subject {
+                document_id,
+                routing_id: routing_id.unwrap_or(&copy.routing_id),
+                copy: Some(copy),
+            };
+            let kind = IncidentKind::CorrectionNeeded;
+            incidents::open(transaction, ids, at, actor, kind, &subject)?;
+        }
+        copies.push(json!({
+            "copy_id": copy.id,
+            "destination_id": copy.destination_id,
+            "final_name": copy.final_name,
+            "outcome": outcome.as_str(),
+        }));
+    }
+    Ok(copies)
+}
+
 /// The copies that the end of an undo tells of, the first one first: those that stay,
 /// and those that this undo removed, or an earlier one of the same routing that did not
 /// end.
@@ -377,17 +395,27 @@ pub(super) fn last_undo(
     let Some(mut undo) = undo else {
         return Ok(None);
     };
-    undo.copies = connection
-        .prepare_cached(
+    let of_undo = "journal_events.kind = 'routing.undone' AND routing_id = ?1";
+    undo.copies = told_outcomes(connection, of_undo, routing_id)?;
+    Ok(Some(undo))
+}
+
+/// What became of each copy, as the journal events that meet this condition tell it.
+pub(super) fn told_outcomes(
+    connection: &Connection,
+    condition: &str,
+    value: &str,
+) -> rusqlite::Result<Vec<UndoneCopy>> {
+    connection
+        .prepare_cached(&format!(
             "SELECT json_extract(value, '$.destination_id'), json_extract(value, '$.final_name'),
                  json_extract(value, '$.outcome'),
                  (SELECT consumer FROM steps JOIN copies ON copies.step_id = steps.id
                   WHERE copies.id = json_extract(value, '$.copy_id'))
              FROM journal_events, json_each(data, '$.copies')
-             WHERE routing_id = ?1 AND journal_events.kind = 'routing.undone'
-             ORDER BY json_each.key",
-        )?
-        .query_map([routing_id], |row| {
+             WHERE {condition} ORDER BY json_each.key"
+        ))?
+        .query_map([value], |row| {
             Ok(UndoneCopy {
                 destination_id: row.get(0)?,
                 final_name: row.get(1)?,
@@ -395,6 +423,5 @@ pub(super) fn last_undo(
                 consumer: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
             })
         })?
-        .collect::<Result<_, _>>()?;
-    Ok(Some(undo))
+        .collect()
 }

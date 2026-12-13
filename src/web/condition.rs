@@ -2,12 +2,14 @@
 
 use super::Server;
 use super::banner::Removable;
+use super::discard;
 use super::page::Page;
 use super::words;
 use crate::config::Entry;
 use crate::i18n::FluentValue;
 use crate::store::{
-    CopyState, Delivered, Document, Duplicate, Error, Hold, RoutingState, destinations, left_out,
+    CopyState, Delivered, Discard, Document, Duplicate, Error, Hold, RoutingState, destinations,
+    left_out,
 };
 
 /// Why a document waits for a person, beyond its turn.
@@ -105,6 +107,24 @@ fn duplicate_condition(
             copies: Vec::new(),
         });
     }
+    if let Some(discard) = earlier_discard(server, page, duplicate)? {
+        return Ok(Condition {
+            title: language.text("document-held-duplicate-discarded-title"),
+            text: language.text_with(
+                "document-held-duplicate-discarded",
+                [
+                    ("time", words::time(language, &discard.discarded_at)),
+                    ("actor", discard.actor_id),
+                    ("file", file),
+                ],
+            ),
+            link: Some(Link {
+                address: format!("/discards/{}", discard.id),
+                text: language.text("document-held-discard-link"),
+            }),
+            copies: Vec::new(),
+        });
+    }
     if let Some(routing) = earlier_routing(server, page, duplicate)? {
         return Ok(Condition {
             title: language.text("document-held-duplicate-title"),
@@ -129,6 +149,18 @@ fn duplicate_condition(
         link: None,
         copies: Vec::new(),
     })
+}
+
+/// The discard of the earlier document, when the person may see it.
+fn earlier_discard(
+    server: &Server,
+    page: &Page,
+    duplicate: &Duplicate,
+) -> Result<Option<Discard>, Error> {
+    match &duplicate.earlier_discard_id {
+        Some(id) => discard::find(server, page, id),
+        None => Ok(None),
+    }
 }
 
 /// The routing that sent the earlier document, when the person may see it.
@@ -286,9 +318,11 @@ pub fn confirmation(
         None => {}
         Some(Hold::Restored { .. }) => prompts.push(ask("document-held-restore-confirm")),
         Some(Hold::Duplicate(duplicate)) => {
-            let is_routed = waits_in(page, duplicate).is_none()
-                && earlier_routing(server, page, duplicate)?.is_some();
-            prompts.push(ask(if is_routed {
+            prompts.push(ask(if waits_in(page, duplicate).is_some() {
+                "document-held-taken-confirm-prompt"
+            } else if earlier_discard(server, page, duplicate)?.is_some() {
+                "document-held-discarded-confirm-prompt"
+            } else if earlier_routing(server, page, duplicate)?.is_some() {
                 "document-held-confirm-prompt"
             } else {
                 "document-held-taken-confirm-prompt"

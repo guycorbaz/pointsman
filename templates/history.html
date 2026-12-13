@@ -22,11 +22,11 @@
           {% for row in rows %}
           <tr>
             <td>{{ row.time }}</td>
-            <td><a href="/routings/{{ row.id }}" title="{{ row.name }}">{{ row.short_name }}</a></td>
+            <td><a href="{{ row.address }}" title="{{ row.name }}">{{ row.short_name }}</a></td>
             <td>{{ row.entry }}</td>
             <td><span aria-hidden="true">{{ row.mark }}</span> {{ row.outcome }}</td>
             <td>{{ row.actor }}{% if let Some(confirmed_by) = row.confirmed_by %} · {{ confirmed_by }}{% endif %}</td>
-            <td>{% if let Some(undo) = row.undo %}<a href="/routings/{{ row.id }}/undo">{{ undo }}</a>{% endif %}</td>
+            <td>{% if let Some(action) = row.action %}<a href="{{ action.address }}">{{ action.text }}</a>{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>

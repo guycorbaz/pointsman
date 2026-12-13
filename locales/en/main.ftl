@@ -11,7 +11,7 @@ error-title = Error
 error-internal = Pointsman could not complete this request because of an internal error. The log of the container tells more.
 
 # $month is m1 to m12; $time is written HH:MM.
-date-time =
+date =
     { $day } { $month ->
         [m1] Jan
         [m2] Feb
@@ -25,7 +25,8 @@ date-time =
         [m10] Oct
         [m11] Nov
        *[m12] Dec
-    } { $year }, { $time }
+    } { $year }
+date-time = { date }, { $time }
 
 age-now = less than 1 minute
 age-minutes =

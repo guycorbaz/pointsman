@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::journal::{Event, record};
 use super::routings::{Reservations, RoutingState, documents_needing};
-use super::{Database, Error, Store, now, stored_time, write};
+use super::{Database, Error, Revision, Store, now, stored_time, write};
 use crate::auth::Actor;
 use crate::config::{Code, Config, Finding};
 
@@ -80,27 +80,57 @@ pub struct Duplicate {
     pub earlier_name: String,
     /// The queue of the earlier document, while it is in one.
     pub earlier_queue_id: Option<String>,
+    /// The discard of the earlier document, while it is discarded.
+    pub earlier_discard_id: Option<String>,
 }
 
-const DUPLICATE: &str = "duplicate";
+pub(super) const DUPLICATE: &str = "duplicate";
 pub(super) const RESTORED: &str = "restored";
 
-/// What `Document::read` reads, in its order. A restore changes the state of its
-/// documents and writes its event at the same time; that event holds the time of the
-/// snapshot.
+/// The id of the document that a duplicate names, as an SQL expression: the one that was
+/// found when it was held, unless that one is discarded since and another one was routed.
+macro_rules! earlier {
+    () => {
+        "coalesce((SELECT routed.id FROM documents AS named
+             JOIN documents AS routed ON routed.fingerprint = named.fingerprint
+                 AND routed.state IN ('routed', 'routing') AND routed.id <> documents.id
+             WHERE named.id = documents.duplicate_of AND named.state = 'discarded'
+             ORDER BY routed.taken_at DESC, routed.id DESC LIMIT 1), documents.duplicate_of)"
+    };
+}
+
+/// What `Document::read` reads, in its order. The hold after a restore began with its
+/// event, also when the document was discarded and returned since, or with the return that
+/// held it; the last restore before holds the time of the snapshot.
 pub(super) const COLUMNS: &str = concat!(
     "id, queue_id, input_id, original_name, size, taken_at,
-     iif(held_reason = 'duplicate', duplicate_of, NULL),
+     iif(held_reason = 'duplicate', ",
+    earlier!(),
+    ", NULL),
      (SELECT earlier.original_name FROM documents AS earlier
-      WHERE earlier.id = documents.duplicate_of),
+      WHERE earlier.id = ",
+    earlier!(),
+    "),
      (SELECT earlier.queue_id FROM documents AS earlier
-      WHERE earlier.id = documents.duplicate_of AND earlier.state IN ",
+      WHERE earlier.id = ",
+    earlier!(),
+    " AND earlier.state IN ",
     in_queue!(),
     "),
      iif(held_reason = 'restored', coalesce(
          (SELECT json_extract(data, '$.snapshot_at') FROM journal_events
-          WHERE kind = 'system.restored' AND at = documents.state_changed_at
-          ORDER BY id DESC LIMIT 1),
+          WHERE kind = 'system.restored' AND at <= coalesce(
+              (SELECT held.at FROM journal_events AS held
+               WHERE held.document_id = documents.id
+                 AND (held.kind = 'document.held'
+                     AND json_extract(held.data, '$.reason') = 'restored'
+                   OR held.kind = 'document.returned'
+                     AND json_extract(held.data, '$.held_reason') = 'restored'
+                     AND (SELECT discards.held_reason FROM discards WHERE discards.id =
+                         json_extract(held.data, '$.discard_id')) IS NULL)
+               ORDER BY held.id DESC LIMIT 1),
+              documents.state_changed_at)
+          ORDER BY at DESC, id DESC LIMIT 1),
          state_changed_at), NULL),
      state = 'routing',
      ",
@@ -112,7 +142,11 @@ pub(super) const COLUMNS: &str = concat!(
      AND EXISTS (SELECT 1 FROM copies
          WHERE copies.document_id = documents.id AND copies.state <> 'removed')
      AND EXISTS (SELECT 1 FROM routings
-         WHERE routings.document_id = documents.id AND routings.state = 'undone')"
+         WHERE routings.document_id = documents.id AND routings.state = 'undone'),
+     (SELECT discards.id FROM discards
+      WHERE discards.returned_at IS NULL AND discards.document_id = ",
+    earlier!(),
+    ")"
 );
 
 impl Document {
@@ -130,6 +164,7 @@ impl Document {
                     earlier_id,
                     earlier_name: row.get(7)?,
                     earlier_queue_id: row.get(8)?,
+                    earlier_discard_id: row.get(14)?,
                 })),
                 (None, Some(snapshot_at)) => Some(Hold::Restored { snapshot_at }),
                 (None, None) => None,
@@ -157,6 +192,11 @@ pub(super) const EARLIER_DOCUMENTS: &str = "
 #[derive(Debug, PartialEq, Eq)]
 pub enum Place {
     InQueue(Document),
+    /// A person took it out of this queue, and did not return it.
+    Discarded {
+        queue_id: String,
+        discard_id: String,
+    },
     /// It left the queue of this id.
     Left(String),
 }
@@ -227,7 +267,8 @@ impl Store {
     }
 
     /// Adds a document to its queue, with its journal events. It is held when an
-    /// earlier document has the same content.
+    /// earlier document has the same content: the latest one, but a discarded one only
+    /// when there is no other.
     pub fn take_document(&self, document: &NewDocument) -> Result<Taking, Error> {
         let mut database = self.database();
         let Database { connection, ids } = &mut *database;
@@ -246,7 +287,7 @@ impl Store {
         let duplicate_of: Option<String> = transaction
             .query_row(
                 "SELECT id FROM documents WHERE fingerprint = ?1
-                 ORDER BY taken_at DESC, id DESC LIMIT 1",
+                 ORDER BY state = 'discarded', taken_at DESC, id DESC LIMIT 1",
                 [document.fingerprint],
                 |row| row.get(0),
             )
@@ -454,13 +495,21 @@ impl Store {
             .connection
             .query_row(
                 &format!(
-                    "SELECT {COLUMNS}, state IN {IN_QUEUE} AS waits FROM documents WHERE id = ?1"
+                    "SELECT {COLUMNS}, state IN {IN_QUEUE} AS waits,
+                         (SELECT discards.id FROM discards WHERE document_id = documents.id
+                          AND returned_at IS NULL) AS discard_id
+                     FROM documents WHERE id = ?1"
                 ),
                 [id],
                 |row| {
                     let document = Document::read(row)?;
                     Ok(if row.get("waits")? {
                         Place::InQueue(document)
+                    } else if let Some(discard_id) = row.get("discard_id")? {
+                        Place::Discarded {
+                            queue_id: document.queue_id,
+                            discard_id,
+                        }
                     } else {
                         Place::Left(document.queue_id)
                     })
@@ -471,12 +520,14 @@ impl Store {
     }
 
     /// An error for each queue, entry and destination that a document still needs and
-    /// that `config` lacks.
+    /// that `config` removes.
     pub fn removed_in_use(&self, config: &Config) -> Result<Vec<Finding>, Error> {
         let database = self.database();
+        let active = self.read_active(&database.connection)?;
         Ok(removed_in_use(
             &database.connection,
             &self.reservations(),
+            active.as_ref(),
             config,
         )?)
     }
@@ -485,17 +536,24 @@ impl Store {
 pub(super) fn removed_in_use(
     connection: &Connection,
     reservations: &Reservations,
+    active: Option<&Revision>,
     config: &Config,
 ) -> rusqlite::Result<Vec<Finding>> {
-    let exists = |kind: &str, id: &str| match kind {
+    let exists = |config: &Config, kind: &str, id: &str| match kind {
         "queue" => config.queues.iter().any(|queue| queue.id == id),
         "entry" => config.entries.iter().any(|entry| entry.id == id),
         _ => config.destinations.iter().any(|one| one.id == id),
     };
+    let active = active.and_then(|active| active.config.as_ref().ok());
+    // What the active revision lacks already is not removed: a document that came back may
+    // have a copy there.
+    let is_removed = |kind: &str, id: &str| {
+        !exists(config, kind, id) && active.is_none_or(|active| exists(active, kind, id))
+    };
     let needs = documents_needing(connection, reservations, IN_QUEUE)?;
     Ok(needs
         .iter()
-        .filter(|((kind, id), _)| !exists(kind, id))
+        .filter(|((kind, id), _)| is_removed(kind, id))
         .map(|((kind, id), documents)| {
             let count = documents.len().to_string();
             let args = [("kind", *kind), ("id", id.as_str()), ("count", &count)];

@@ -14,7 +14,7 @@ use super::*;
 use crate::auth::PersonActor;
 use crate::intake::tests::{Fake, Log};
 use crate::store::tests::{add_document, add_duplicate, leave_queue, raw};
-use crate::store::{Hold, SnapshotHistory, Source};
+use crate::store::{Hold, Return, SnapshotHistory, Source};
 
 /// In every path and file name of these tests: no log may hold it.
 const SECRET: &str = "SECRET";
@@ -752,6 +752,71 @@ fn a_second_restore_keeps_the_time_of_the_first_for_its_documents() {
             (true, restored("2026-12-14T01:30:00.000Z")),
         ]
     );
+}
+
+#[test]
+fn a_discarded_document_is_still_discarded_after_a_restore() {
+    let mut world = World::with_snapshot();
+    let discarded = world.add("discarded");
+    let person = PersonActor::local();
+    let discard = world
+        .store
+        .discard_document(&discarded, &Default::default(), &person)
+        .unwrap()
+        .unwrap();
+    world.at("2026-12-14T01:30:00Z");
+    assert_eq!(world.restore(), Some(1));
+    assert_eq!(world.states(), ["held restored", "discarded "]);
+    let file = world.store.documents_folder().join(&discarded);
+    assert_eq!(fs::read(file).unwrap(), b"discarded");
+    let back = world.store.return_document(&discard, "inbox", 1, &person);
+    assert_eq!(back.unwrap(), Return::Done);
+    // It may have been returned and routed since the snapshot.
+    assert_eq!(world.states(), ["held restored", "held restored"]);
+    let expected = Hold::Restored {
+        snapshot_at: "2026-12-14T01:30:00.000Z".to_owned(),
+    };
+    let hold = |world: &World| world.store.documents("inbox").unwrap().remove(1).hold;
+    assert_eq!(hold(&world), Some(expected.clone()));
+    // Discarded and returned again, it keeps the hold that it has.
+    let again = world
+        .store
+        .discard_document(&discarded, &Default::default(), &person)
+        .unwrap()
+        .unwrap();
+    let back = world.store.return_document(&again, "inbox", 1, &person);
+    assert_eq!(back.unwrap(), Return::Done);
+    assert_eq!(hold(&world), Some(expected));
+}
+
+#[test]
+fn a_document_held_by_its_return_names_the_last_snapshot() {
+    let mut world = World::with_snapshot();
+    assert_eq!(world.restore(), Some(1));
+    // Released from the hold of the first restore, then discarded before the second.
+    let id: String = world.query("SELECT id FROM documents").remove(0);
+    raw(&world.data())
+        .execute(
+            "UPDATE documents SET state = 'queued', held_reason = NULL",
+            [],
+        )
+        .unwrap();
+    let person = PersonActor::local();
+    let discard = world
+        .store
+        .discard_document(&id, &Default::default(), &person)
+        .unwrap()
+        .unwrap();
+    world.at("2026-12-14T01:30:00Z");
+    fs::remove_dir_all(world.root.path().join("old")).unwrap();
+    assert_eq!(world.restore(), Some(0));
+    let back = world.store.return_document(&discard, "inbox", 1, &person);
+    assert_eq!(back.unwrap(), Return::Done);
+    let expected = Hold::Restored {
+        snapshot_at: "2026-12-14T01:30:00.000Z".to_owned(),
+    };
+    let hold = world.store.documents("inbox").unwrap().remove(0).hold;
+    assert_eq!(hold, Some(expected));
 }
 
 #[test]

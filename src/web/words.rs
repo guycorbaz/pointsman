@@ -22,12 +22,21 @@ pub fn time(language: Language, stored: &str) -> String {
 }
 
 fn time_in(language: Language, stored: &str, zone: &TimeZone) -> String {
-    let Ok(time) = stored.parse::<Timestamp>() else {
-        return quote(stored);
-    };
+    match stored.parse() {
+        Ok(time) => in_words(language, "date-time", time, zone),
+        Err(_) => quote(stored),
+    }
+}
+
+/// The day of a time, in the time zone of the container.
+pub fn date(language: Language, time: Timestamp) -> String {
+    in_words(language, "date", time, &TimeZone::system())
+}
+
+fn in_words(language: Language, key: &str, time: Timestamp, zone: &TimeZone) -> String {
     let time = time.to_zoned_datetime(zone.clone());
     language.text_with(
-        "date-time",
+        key,
         [
             ("day", time.day().to_string()),
             ("month", format!("m{}", time.month())),

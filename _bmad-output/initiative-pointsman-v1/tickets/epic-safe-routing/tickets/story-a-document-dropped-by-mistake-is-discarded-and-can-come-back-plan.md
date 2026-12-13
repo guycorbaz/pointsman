@@ -3,14 +3,14 @@ title: 'A document dropped by mistake is discarded and can come back'
 type: feature
 ticket: 2
 created: '2026-12-13'
-status: ready-for-dev
-baseline_revision: ''
+status: built
+baseline_revision: '93a40cc8827c2c07e3558784a50743ac22e7777d'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - AGENTS.md
@@ -58,12 +58,12 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `migrations/0005_discards.sql`, `src/store/migrations.rs`, `src/store/mod.rs` -- state `discarded` in `documents`, table `discards`
-- [ ] `src/store/discards.rs`, `documents.rs`, `history.rs` -- discard, return, reading, history with both kinds of rows
-- [ ] `src/routing/` -- share the survey and the treatment of the copies; discard and return on the `Desk`
-- [ ] `src/auth/`, `src/web/`, `templates/`, `locales/`, `assets/` -- button, confirmation, page of a discard, history rows, condition of a duplicate, notices
-- [ ] Tests for every row of the verification table marked "Automated test"
-- [ ] The documents of the Code Map; spine rules are dated
+- [x] `migrations/0005_discards.sql`, `src/store/migrations.rs`, `src/store/mod.rs` -- state `discarded` in `documents`, table `discards`
+- [x] `src/store/discards.rs`, `documents.rs`, `history.rs` -- discard, return, reading, history with both kinds of rows
+- [x] `src/routing/` -- share the survey and the treatment of the copies; discard and return on the `Desk`
+- [x] `src/auth/`, `src/web/`, `templates/`, `locales/`, `assets/` -- button, confirmation, page of a discard, history rows, condition of a duplicate, notices
+- [x] Tests for every row of the verification table marked "Automated test"
+- [x] The documents of the Code Map; spine rules are dated
 
 **Acceptance Criteria:**
 - WHEN Pointsman stops at any file operation or store write of a discard, the next start shall leave the original in place and the document either waiting in its queue or discarded.
@@ -73,9 +73,25 @@ context:
 
 ## Implementation Notes
 
+- The survey and the treatment of copies are in `src/routing/copies.rs`, shared by `undo.rs` and `discard.rs`; the confirmation page of both is `src/web/take_back.rs` with `templates/take_back.html`, in place of `undo.html`.
+- A document held as a duplicate of a discarded one names a routed document with the same content instead, as soon as there is one. This is computed when it is read; `duplicate_of` does not change.
+- A discard is also refused while a step of an earlier routing is uncertain: its copy may still arrive.
+- The texts of `allow_delete` (help, warning) now name the discard.
+- A removal that fails is tested on the `Desk`, not through the web page.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Quick review of 2026-12-14, one fresh reviewer, five findings. Each one was checked in the code; all patched.
+
+| # | Finding | Verdict | Evidence |
+|---|---|---|---|
+| 1 | A document returned after a restore comes back without a hold, although it may have been routed (INV-3) | high | `hold_after_restore` marks `queued` documents only, and the return did not look at `system.restored` |
+| 2 | A returned document can block every later revision | medium | A `present` copy at a destination that the active revision lacks counted as needed; also possible after an undo |
+| 3 | Copies that a failed first attempt removed are not told (E03-REQ-12) | medium | Outcomes were compared with the start of the current attempt |
+| 4 | The confirmation does not show a copy whose arrival is uncertain, and then refuses | low | The survey read the copies, not the open steps |
+| 5 | Design documents still give the "trash entry" as current | low | `DESIGN.md`, `EXPERIENCE.md`, `arch-epic-first-switch.md`: dated notes |
 
 ## Design Notes
 

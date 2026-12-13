@@ -1,19 +1,26 @@
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::Error;
 
 /// The files of `migrations/`, in order: the n-th one brings the database to version n.
 /// A released file never changes.
-const MIGRATIONS: &[&str] = &[
+pub(super) const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0001_config_and_journal.sql"),
     include_str!("../../migrations/0002_documents_and_claims.sql"),
     include_str!("../../migrations/0003_routings_steps_copies.sql"),
     include_str!("../../migrations/0004_undos_incidents.sql"),
+    include_str!("../../migrations/0005_discards.sql"),
 ];
 
+/// Brings the database up to date. Foreign keys must be off: a migration that builds a
+/// table again drops the old one, and each is checked as a whole instead.
 pub fn run(connection: &mut Connection) -> Result<(), Error> {
-    let supported = MIGRATIONS.len() as i64;
-    for (version, migration) in (1..).zip(MIGRATIONS) {
+    run_all(connection, MIGRATIONS)
+}
+
+pub(super) fn run_all(connection: &mut Connection, migrations: &[&str]) -> Result<(), Error> {
+    let supported = migrations.len() as i64;
+    for (version, migration) in (1..).zip(migrations) {
         // Immediate: a second process starting now waits, then sees the new version.
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let found: i64 = transaction.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -21,10 +28,25 @@ pub fn run(connection: &mut Connection) -> Result<(), Error> {
             return Err(Error::NewerDatabase { found, supported });
         }
         if found < version {
-            transaction.execute_batch(migration)?;
-            transaction.pragma_update(None, "user_version", version)?;
+            // Without its commit, the transaction leaves the database as it was.
+            apply(transaction, migration, version).map_err(|cause| Error::Migration {
+                version,
+                cause: Box::new(cause),
+            })?;
         }
-        transaction.commit()?;
     }
+    Ok(())
+}
+
+fn apply(transaction: Transaction, migration: &str, version: i64) -> Result<(), Error> {
+    transaction.execute_batch(migration)?;
+    let broken = transaction
+        .query_row("PRAGMA foreign_key_check", [], |_| Ok(()))
+        .optional()?;
+    if broken.is_some() {
+        return Err(Error::BrokenReference);
+    }
+    transaction.pragma_update(None, "user_version", version)?;
+    transaction.commit()?;
     Ok(())
 }

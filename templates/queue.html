@@ -128,9 +128,12 @@
         {% else if !page.context.is_invalid() %}
         <p>{{ page.language.text("queue-no-entries") }} <a href="/config">{{ page.language.text("nav-configuration") }}</a></p>
         {% endif %}
-        <form method="post" action="/documents/{{ document.id }}/skip">
-          <button class="button skip"{% if document.is_chosen %} disabled{% endif %}>{{ page.language.text("queue-skip") }}</button>
-        </form>
+        <div class="other-actions">
+          <form method="post" action="/documents/{{ document.id }}/skip">
+            <button class="button skip"{% if document.is_chosen %} disabled{% endif %}>{{ page.language.text("queue-skip") }}</button>
+          </form>
+          {% if document.can_discard %}<a class="button" href="/documents/{{ document.id }}/discard">{{ page.language.text("discard-ask") }}</a>{% endif %}
+        </div>
       </section>
     </div>
     {% endmatch %}
