@@ -18,8 +18,8 @@ const LONGEST_DESCRIPTION: usize = 200;
 const LONGEST_PATTERN: usize = 200;
 
 /// A file of 1 MiB can hold millions of overlapping folder pairs; past this
-/// many errors, the rest is not reported. The titles of the lists, in `config.ftl`,
-/// name this number.
+/// many errors, the rest is not reported. The titles of the lists, in `config.ftl`
+/// and `configurator.ftl`, name this number.
 const MOST_ERRORS: usize = 1000;
 
 /// A configuration text as parsed, before any rule is applied.
@@ -269,7 +269,7 @@ impl Check<'_> {
                 .value(table, "file_group")
                 .is_some()
                 .then(|| self.integer(table, "file_group", 0, 0, 4_294_967_294)),
-            copy_timeout: self.integer(table, "copy_timeout", 300, 10, 3600),
+            copy_timeout: self.integer(table, "copy_timeout", Destination::COPY_TIMEOUT, 10, 3600),
         };
         if destination.allow_delete && destination.consumer != Consumer::Takes {
             let path = table.key_path("allow_delete");
@@ -308,10 +308,10 @@ impl Check<'_> {
             label: self.line_of_text(table, "label", LONGEST_LABEL),
             path: self.required(table, "path", Self::folder),
             queue: self.required(table, "queue", Self::filled_string),
-            scan_interval: self.integer(table, "scan_interval", 10, 2, 3600),
-            quiet_period: self.integer(table, "quiet_period", 60, 5, 86_400),
+            scan_interval: self.integer(table, "scan_interval", Input::SCAN_INTERVAL, 2, 3600),
+            quiet_period: self.integer(table, "quiet_period", Input::QUIET_PERIOD, 5, 86_400),
             check_complete: self.boolean(table, "check_complete", true),
-            reappear_days: self.integer(table, "reappear_days", 7, 0, 90),
+            reappear_days: self.integer(table, "reappear_days", Input::REAPPEAR_DAYS, 0, 90),
             ignore: self.ignore(table),
         }
     }

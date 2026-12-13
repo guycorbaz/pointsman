@@ -6,6 +6,8 @@ use jiff::SignedDuration;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+mod configurator;
+
 use super::*;
 use crate::auth::PersonActor;
 use crate::config::IMPORT_LIMIT;
@@ -1299,7 +1301,10 @@ async fn a_failed_snapshot_shows_on_every_page_until_the_next_success() {
     }
     record(&app, WRITTEN, 1);
     for uri in pages {
-        assert!(!app.get(uri).await.body.contains("snapshot"), "{uri}");
+        assert!(
+            !app.get(uri).await.body.contains("snapshot failed"),
+            "{uri}"
+        );
     }
     for failure in SnapshotFailure::ALL {
         record(&app, SnapshotOutcome::Failed(failure), 0);

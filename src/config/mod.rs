@@ -1,8 +1,10 @@
 //! The configuration: its types, its one validator and its one written form.
 
 mod canonical;
+mod draft;
 mod finding;
 mod folders;
+mod form;
 mod validate;
 
 use std::collections::BTreeMap;
@@ -11,8 +13,10 @@ use std::path::PathBuf;
 use toml::de::DeTable;
 
 pub use canonical::to_canonical_toml;
+pub use draft::{Draft, Kind, locate};
 pub use finding::{Code, Finding, Severity, quote};
 pub use folders::check_folders;
+pub use form::Fields;
 
 /// The schema this version reads and writes.
 pub const SCHEMA: i64 = 1;
@@ -20,7 +24,8 @@ pub const SCHEMA: i64 = 1;
 /// Largest file an import accepts, in bytes.
 pub const IMPORT_LIMIT: usize = 1024 * 1024;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The default is the empty configuration, which a file holding only `schema` gives.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
     pub store: StoreSettings,
     pub snapshot: SnapshotSettings,
@@ -71,6 +76,10 @@ impl Consumer {
         ("keeps", Self::Keeps),
         ("unknown", Self::Unknown),
     ];
+
+    pub fn as_str(self) -> &'static str {
+        name(&Self::ALL, self)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +90,17 @@ pub enum OnNameTaken {
 
 impl OnNameTaken {
     const ALL: [(&str, Self); 2] = [("suffix", Self::Suffix), ("refuse", Self::Refuse)];
+
+    pub fn as_str(self) -> &'static str {
+        name(&Self::ALL, self)
+    }
+}
+
+fn name<T: PartialEq>(names: &[(&'static str, T)], value: T) -> &'static str {
+    names
+        .iter()
+        .find(|(_, known)| *known == value)
+        .map_or("", |(name, _)| name)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,6 +122,15 @@ pub struct Destination {
     pub copy_timeout: i64,
 }
 
+impl Destination {
+    pub const COPY_TIMEOUT: i64 = 300;
+
+    /// The name shown.
+    pub fn name(&self) -> &str {
+        self.label.as_ref().unwrap_or(&self.id)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Queue {
     pub id: String,
@@ -121,6 +150,17 @@ pub struct Input {
     pub check_complete: bool,
     pub reappear_days: i64,
     pub ignore: Vec<String>,
+}
+
+impl Input {
+    pub const SCAN_INTERVAL: i64 = 10;
+    pub const QUIET_PERIOD: i64 = 60;
+    pub const REAPPEAR_DAYS: i64 = 7;
+
+    /// The name shown.
+    pub fn name(&self) -> &str {
+        self.label.as_ref().unwrap_or(&self.id)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

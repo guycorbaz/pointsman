@@ -1,0 +1,27 @@
+{% macro described(field) %}{% if !field.errors.is_empty() %} aria-invalid="true"{% endif %}{% if !field.described_by().is_empty() %} aria-describedby="{{ field.described_by() }}"{% endif %}{% endmacro %}
+
+{% macro notes(field) %}
+              {% if let Some(help) = field.help %}<p class="muted" id="{{ field.id }}-help">{{ help }}</p>{% endif %}
+              {% if field.has_notes() %}
+              <ul class="notes" id="{{ field.id }}-notes">
+                {% for note in field.errors %}
+                <li class="note-error"><span aria-hidden="true">✗</span> {{ note.text }} <span class="code">{{ note.code }}</span></li>
+                {% endfor %}
+                {% for note in field.warnings %}
+                <li class="note-warning"><span aria-hidden="true">⚠</span> {{ note.text }}{% if !note.code.is_empty() %} <span class="code">{{ note.code }}</span>{% endif %}</li>
+                {% endfor %}
+              </ul>
+              {% endif %}
+{% endmacro %}
+
+{% macro radios(field, choices) %}
+              {% for choice in choices %}
+              <label class="choice"><input type="radio" name="{{ field.name }}" value="{{ choice.value }}"{% if choice.is_selected %} checked{% endif %}> {{ choice.label }}</label>
+              {% endfor %}
+{% endmacro %}
+
+{% macro options(choices) %}
+                {% for choice in choices %}
+                <option value="{{ choice.value }}"{% if choice.is_selected %} selected{% endif %}>{{ choice.label }}</option>
+                {% endfor %}
+{% endmacro %}

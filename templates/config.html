@@ -1,15 +1,31 @@
 {% extends "layout.html" %}
 {% import "findings.html" as findings %}
 {% block title %}{{ page.language.text("nav-configuration") }} · {% endblock %}
+{% block head %}
+  <script src="/assets/js/configurator.js" defer></script>
+{% endblock %}
+{% block main_class %} class="configurator"{% endblock %}
 {% block main %}
-    {% match revision %}
-    {% when Some(revision) %}
+    {% if checklist.is_empty() %}
     <h1>{{ page.language.text("nav-configuration") }}</h1>
-    <p class="muted">{{ revision }}</p>
-    {% when None %}
+    {% else %}
     <h1>{{ page.language.text("firstrun-title") }}</h1>
-    <p class="muted">{{ page.language.text("firstrun-import") }}</p>
-    {% endmatch %}
+    {% endif %}
+    {% if let Some(revision) = revision %}
+    <p class="muted">{{ revision }}</p>
+    {% endif %}
+
+    {% if !checklist.is_empty() %}
+    <section class="panel">
+      <p class="muted">{{ page.language.text("firstrun-help") }}</p>
+      <ol class="checklist">
+        {% for item in checklist %}
+        <li{% if item.is_done %} class="done"{% endif %}><a href="/config#{{ item.kind.name() }}"><span class="mark" aria-hidden="true">{% if item.is_done %}✓{% else %}{{ loop.index }}{% endif %}</span> {{ item.text }}{% if item.is_done %} <span class="visually-hidden">{{ page.language.text("firstrun-done") }}</span>{% endif %}</a></li>
+        {% endfor %}
+      </ol>
+      <p><a href="/config#import">{{ page.language.text("firstrun-or-import") }}</a></p>
+    </section>
+    {% endif %}
 
     {% include "input_notices.html" %}
 
@@ -19,16 +35,25 @@
     {% when Outcome::Problem { text, reload } %}
     <div class="box box-danger" role="alert" tabindex="-1" autofocus>
       <p><span aria-hidden="true">✗</span> {{ text }}</p>
-      {% if *reload %}<p><a class="button" href="/config">{{ page.language.text("configurator-reload") }}</a></p>{% endif %}
+      {% if let Some(reload) = reload %}<p><a class="button" href="{{ reload }}">{{ page.language.text("configurator-reload") }}</a></p>{% endif %}
     </div>
     {% when Outcome::Errors { title, errors } %}
     <div class="box box-danger" role="alert" tabindex="-1" autofocus>
       <h2><span aria-hidden="true">✗</span> {{ title }}</h2>
       {% call findings::list(errors) %}{% endcall %}
     </div>
-    {% when Outcome::Done { text } %}
+    {% when Outcome::NotSaved { title, errors } %}
+    <div class="box box-danger" role="alert" tabindex="-1" autofocus>
+      <h2><span aria-hidden="true">✗</span> {{ title }}</h2>
+      {% call findings::links(errors) %}{% endcall %}
+    </div>
+    {% when Outcome::Done { text, warnings_title, warnings } %}
     <div class="box box-success" role="status" tabindex="-1" autofocus>
       <p><span aria-hidden="true">✓</span> {{ text }}</p>
+      {% if let Some(title) = warnings_title %}
+      <h2><span aria-hidden="true">⚠</span> {{ title }}</h2>
+      {% call findings::links(warnings) %}{% endcall %}
+      {% endif %}
     </div>
     {% when Outcome::Valid(valid) %}
     <div class="box box-warning" role="status" tabindex="-1" autofocus>
@@ -52,6 +77,13 @@
     </div>
     {% endmatch %}
 
+    {% if let Some(ready) = ready %}
+    <div class="box box-success">
+      <p><strong>{{ ready.text }}</strong></p>
+      <p><a class="button" href="/queues/{{ ready.queue_id }}">{{ ready.link }}</a></p>
+    </div>
+    {% endif %}
+
     {% if let Some(title) = invalid_title %}
     <section class="panel">
       <h2>{{ title }}</h2>
@@ -60,23 +92,55 @@
     </section>
     {% endif %}
 
-    {% if page.context.active.is_some() %}
-    <section class="panel">
-      <h2>{{ page.language.text("export-title") }}</h2>
-      <p class="muted">{{ page.language.text("export-help") }}</p>
-      <p><a class="button" href="/config/export">{{ page.language.text("export-active") }}</a></p>
-    </section>
-    {% endif %}
+    <div class="sections">
+      {% if !sections.is_empty() %}
+      <nav class="section-nav" aria-label="{{ page.language.text("configurator-sections") }}">
+        {% for section in sections %}
+        <a href="/config#{{ section.kind.name() }}"{% if form.is_some() && section.is_shown %} aria-current="true"{% endif %}>{{ section.title }} <span class="count">{{ section.count }}</span></a>
+        {% endfor %}
+        <a href="/config/settings"{% if let Some(form) = form %}{% if form.is_settings() %} aria-current="true"{% endif %}{% endif %}>{{ page.language.text("configurator-settings") }}</a>
+        <a href="/config#import">{{ page.language.text("configurator-exchange") }}</a>
+      </nav>
+      {% endif %}
+      <div class="section-content">
+        {% if let Some(form) = form %}
+        {% include "config_form.html" %}
+        {% endif %}
+        {% for section in sections %}
+        {% if section.is_shown %}
+        {% include "config_section.html" %}
+        {% endif %}
+        {% endfor %}
 
-    <section class="panel">
-      <h2>{{ page.language.text("import-title") }}</h2>
-      <p class="muted" id="import-help">{{ page.language.text("import-help") }}</p>
-      <form method="post" action="/config/import" enctype="multipart/form-data">
-        <p>
-          <label for="import-file">{{ page.language.text("import-file") }}</label>
-          <input type="file" id="import-file" name="file" accept=".toml" required aria-describedby="import-help">
-        </p>
-        <p><button class="button button-primary">{{ page.language.text("import-check") }}</button></p>
-      </form>
-    </section>
+        {% if form.is_none() %}
+        {% if !sections.is_empty() %}
+        <section class="panel" id="settings">
+          <h2>{{ page.language.text("configurator-settings") }}</h2>
+          <p class="muted">{{ page.language.text("configurator-settings-help") }}</p>
+          <p><a class="button" href="/config/settings">{{ page.language.text("configurator-settings-open") }}</a></p>
+        </section>
+        {% endif %}
+
+        {% if page.context.active.is_some() %}
+        <section class="panel">
+          <h2>{{ page.language.text("export-title") }}</h2>
+          <p class="muted">{{ page.language.text("export-help") }}</p>
+          <p><a class="button" href="/config/export">{{ page.language.text("export-active") }}</a></p>
+        </section>
+        {% endif %}
+
+        <section class="panel" id="import">
+          <h2>{{ page.language.text("import-title") }}</h2>
+          <p class="muted" id="import-help">{{ page.language.text("import-help") }}</p>
+          <form method="post" action="/config/import" enctype="multipart/form-data">
+            <p>
+              <label for="import-file">{{ page.language.text("import-file") }}</label>
+              <input type="file" id="import-file" name="file" accept=".toml" required aria-describedby="import-help">
+            </p>
+            <p><button class="button button-primary">{{ page.language.text("import-check") }}</button></p>
+          </form>
+        </section>
+        {% endif %}
+      </div>
+    </div>
 {% endblock %}

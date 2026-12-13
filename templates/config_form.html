@@ -1,0 +1,27 @@
+        <section class="panel">
+          <h2>{{ form.title }}</h2>
+          {# `autocomplete` off also keeps a browser from restoring an old revision number. #}
+          <form class="object-form" method="post" action="{{ form.action }}" autocomplete="off" data-object-form{% if form.is_unsaved %} data-unsaved{% endif %}>
+            {# The Enter key presses the first button of a form: it must save, not change a step. #}
+            <button class="visually-hidden" tabindex="-1" aria-hidden="true">{{ page.language.text("configurator-save") }}</button>
+            <input type="hidden" name="base_revision" value="{{ form.base_revision }}">
+            {% for field in form.fields %}
+            {% include "config_field.html" %}
+            {% endfor %}
+            {% if !form.advanced.is_empty() %}
+            <details class="advanced"{% if form.is_advanced_open %} open{% endif %}>
+              <summary>{{ page.language.text("configurator-destination-advanced") }}</summary>
+              {% for field in form.advanced %}
+              {% include "config_field.html" %}
+              {% endfor %}
+            </details>
+            {% endif %}
+            <div class="form-actions">
+              <button class="button button-primary">{{ page.language.text("configurator-save") }}</button>
+              <a class="button" href="/config">{{ page.language.text("configurator-cancel") }}</a>
+              {% if let Some(remove) = form.remove %}
+              <button class="button button-danger" formaction="{{ remove }}">{{ page.language.text("configurator-remove") }}</button>
+              {% endif %}
+            </div>
+          </form>
+        </section>

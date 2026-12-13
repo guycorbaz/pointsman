@@ -433,6 +433,22 @@ fn an_input_is_listed_once_per_scan_interval() {
     }
 }
 
+/// E02-REQ-04: no restart between the two revisions.
+#[test]
+fn a_changed_quiet_period_applies_to_the_next_scan() {
+    let mut world = World::new();
+    world.drop_file("a.pdf", "a");
+    world.tick(0);
+    world.tick(4);
+    assert_eq!(world.documents().len(), 0);
+    let shorter = world
+        .configuration()
+        .replace(&format!("quiet_period = {QUIET}"), "quiet_period = 5");
+    world.activate(&shorter);
+    world.tick(6);
+    assert_eq!(world.documents().len(), 1);
+}
+
 #[test]
 fn growing_file_not_taken() {
     let mut world = World::new();

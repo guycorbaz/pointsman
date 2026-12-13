@@ -1,25 +1,24 @@
-//! The `/config` page: import in two steps, export.
+//! The import of a configuration file, in two steps.
 
 use std::sync::Arc;
 
-use askama::Template;
 use axum::Extension;
 use axum::extract::multipart::{Multipart, MultipartError, MultipartRejection};
 use axum::extract::rejection::FormRejection;
-use axum::extract::{Form, FromRequestParts, State};
+use axum::extract::{Form, State};
 use axum::http::StatusCode;
-use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
-use axum::http::request::Parts;
-use axum::response::{IntoResponse, Redirect, Response};
-use jiff::ZonedDateTime;
+use axum::response::Response;
 use serde::Deserialize;
 
-use super::page::{Context, Failure, Page, blocking, render};
-use super::{Server, words};
-use crate::auth::{self, Action, ConfigActor, PersonActor, Scope};
-use crate::config::{self, Checked, Code, Finding, IMPORT_LIMIT, quote};
+use super::{
+    Administrator, FindingLine, Outcome, config_page, editable, finding_lines, message,
+    page_with_form, ready,
+};
+use crate::config::{self, Checked, Code, Finding, IMPORT_LIMIT};
 use crate::i18n::Language;
 use crate::store::{Activation, ActivationError, Error, Source, Store};
+use crate::web::Server;
+use crate::web::page::{Context, Failure, Page, blocking};
 
 /// Largest confirmation form, in bytes. The form carries the canonical text, which
 /// must pass whenever the check accepted the file: the defaults written out make a
@@ -31,96 +30,13 @@ pub const CONFIRM_LIMIT: usize = 64 * IMPORT_LIMIT;
 /// shows no answer before its upload ends, only a broken connection.
 const DRAIN_LIMIT: usize = 256 * IMPORT_LIMIT;
 
-#[derive(Template)]
-#[template(path = "config.html")]
-struct ConfigPage {
-    page: Page,
-    /// The active revision in words.
-    revision: Option<String>,
-    invalid_title: Option<String>,
-    invalid: Vec<FindingLine>,
-    outcome: Outcome,
-}
-
-/// What the last request did, shown at the top of the page.
-enum Outcome {
-    None,
-    Problem {
-        text: String,
-        reload: bool,
-    },
-    Errors {
-        title: String,
-        errors: Vec<FindingLine>,
-    },
-    Done {
-        text: String,
-    },
-    Valid(ValidImport),
-}
-
 /// A checked file that waits for its confirmation.
-struct ValidImport {
-    counts: Vec<String>,
-    warnings_title: Option<String>,
-    warnings: Vec<FindingLine>,
-    toml: String,
-    base_revision: i64,
-}
-
-struct FindingLine {
-    text: String,
-    code: &'static str,
-    /// The line of the file, with its number.
-    excerpt: Option<(usize, String)>,
-}
-
-/// The actor of a request that may read and change the configuration.
-pub struct Administrator(ConfigActor);
-
-impl<S: Sync> FromRequestParts<S> for Administrator {
-    type Rejection = StatusCode;
-
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, StatusCode> {
-        let Ok(person) = PersonActor::from_request_parts(parts, state).await;
-        let actor = ConfigActor::from(person);
-        if auth::may(actor.actor(), Action::Configure, Scope::Install) {
-            Ok(Self(actor))
-        } else {
-            Err(StatusCode::FORBIDDEN)
-        }
-    }
-}
-
-pub async fn show(
-    language: Language,
-    _: Administrator,
-    Extension(context): Extension<Arc<Context>>,
-) -> Response {
-    let page = Page::new(language, context);
-    config_page(StatusCode::OK, page, Outcome::None)
-}
-
-pub async fn export(_: Administrator, Extension(context): Extension<Arc<Context>>) -> Response {
-    let Some(revision) = &context.active else {
-        return Redirect::to("/config").into_response();
-    };
-    let name = format!(
-        "pointsman-config-rev-{}-{}.toml",
-        revision.number,
-        ZonedDateTime::now().date()
-    );
-    (
-        [
-            (CONTENT_TYPE, "text/plain; charset=utf-8".to_owned()),
-            (
-                CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{name}\""),
-            ),
-        ],
-        revision.toml.clone(),
-    )
-        .into_response()
+pub struct ValidImport {
+    pub counts: Vec<String>,
+    pub warnings_title: Option<String>,
+    pub warnings: Vec<FindingLine>,
+    pub toml: String,
+    pub base_revision: i64,
 }
 
 /// First step of the import: checks the file and stores nothing.
@@ -142,7 +58,7 @@ pub async fn check_import(
         Upload::TooLarge => {
             let outcome = Outcome::Problem {
                 text: language.text("import-too-large"),
-                reload: false,
+                reload: None,
             };
             return Ok(config_page(StatusCode::PAYLOAD_TOO_LARGE, page, outcome));
         }
@@ -153,7 +69,7 @@ pub async fn check_import(
 fn no_file(page: Page) -> Response {
     let outcome = Outcome::Problem {
         text: page.language.text("import-no-file"),
-        reload: false,
+        reload: None,
     };
     config_page(StatusCode::BAD_REQUEST, page, outcome)
 }
@@ -215,7 +131,7 @@ fn check_file(store: &Store, page: Page, bytes: &[u8]) -> Result<Response, Error
         .is_some_and(|active| active.toml == toml)
     {
         let text = language.text("import-no-change");
-        return Ok(config_page(StatusCode::OK, page, Outcome::Done { text }));
+        return Ok(config_page(StatusCode::OK, page, Outcome::done(text)));
     }
     let in_use = store.removed_queues_in_use(&checked.config)?;
     if !in_use.is_empty() {
@@ -272,18 +188,22 @@ pub async fn confirm_import(
             server
                 .store
                 .activate_revision(&toml, Source::Import, Some(base_revision), &actor);
-        let context = Context::load(&server, actor.actor())?;
-        let page = Page::new(language, Arc::new(context));
-        let done = |text| Outcome::Done { text };
+        let current = Context::load(&server, actor.actor())?;
+        let page = Page::new(language, Arc::new(current));
         Ok(match result {
             Ok(Activation::Added { number }) => {
                 let number = [("number", number.to_string())];
-                let text = language.text_with("import-done", number);
-                config_page(StatusCode::OK, page, done(text))
+                let done = Outcome::done(language.text_with("import-done", number));
+                let before = editable(&context);
+                let after = page.context.config();
+                let ready = before
+                    .zip(after)
+                    .and_then(|(before, after)| ready(language, &before, after));
+                page_with_form(StatusCode::OK, page, done, None, ready)
             }
             Ok(Activation::Unchanged { .. }) => {
                 let text = language.text("import-no-change");
-                config_page(StatusCode::OK, page, done(text))
+                config_page(StatusCode::OK, page, Outcome::done(text))
             }
             Err(ActivationError::Refused(findings)) => refused(page, &findings, &toml),
             Err(ActivationError::Store(error)) => return Err(error),
@@ -300,7 +220,7 @@ fn refused(page: Page, findings: &[Finding], text: &str) -> Response {
     {
         let outcome = Outcome::Problem {
             text: message(language, stale),
-            reload: true,
+            reload: Some("/config".to_owned()),
         };
         return config_page(StatusCode::CONFLICT, page, outcome);
     }
@@ -309,70 +229,4 @@ fn refused(page: Page, findings: &[Finding], text: &str) -> Response {
         errors: finding_lines(language, findings, text),
     };
     config_page(StatusCode::UNPROCESSABLE_ENTITY, page, outcome)
-}
-
-fn config_page(status: StatusCode, page: Page, outcome: Outcome) -> Response {
-    let language = page.language;
-    let revision = page.context.active.as_ref().map(|active| {
-        let time = words::time(language, &active.created_at);
-        language.text_with(
-            "configurator-active-revision",
-            [
-                ("number", active.number.to_string()),
-                ("time", time),
-                ("actor", active.actor_id.clone()),
-            ],
-        )
-    });
-    let (invalid_title, invalid) = match page.context.active.as_deref() {
-        Some(active) if let Err(errors) = &active.config => (
-            Some(language.text_with("configurator-invalid-title", [("count", errors.len())])),
-            finding_lines(language, errors, &active.toml),
-        ),
-        _ => (None, Vec::new()),
-    };
-    render(
-        status,
-        &ConfigPage {
-            page,
-            revision,
-            invalid_title,
-            invalid,
-            outcome,
-        },
-    )
-}
-
-fn message(language: Language, finding: &Finding) -> String {
-    language.text_with(&finding.message_key(), finding.message_args())
-}
-
-fn finding_lines(language: Language, findings: &[Finding], text: &str) -> Vec<FindingLine> {
-    let source: Vec<&str> = text.lines().collect();
-    findings
-        .iter()
-        .map(|finding| {
-            let message = message(language, finding);
-            let text = match finding.line {
-                None => message,
-                Some(line) => {
-                    let line = ("line", line.to_string());
-                    if finding.path.is_empty() {
-                        let args = [line, ("message", message)];
-                        language.text_with("import-error-file-line", args)
-                    } else {
-                        let args = [line, ("key", finding.path.clone()), ("message", message)];
-                        language.text_with("import-error-line", args)
-                    }
-                }
-            };
-            FindingLine {
-                text,
-                code: finding.code.as_str(),
-                excerpt: finding
-                    .line
-                    .and_then(|line| Some((line, quote(source.get(line - 1)?)))),
-            }
-        })
-        .collect()
 }

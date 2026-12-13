@@ -32,7 +32,7 @@ A configuration revision was stored and became the active one. Refers to `revisi
 | Key | Content |
 | --- | --- |
 | `number` | Number of the revision |
-| `source` | `import` from the web page, or `cli` |
+| `source` | `configurator` for a form of the web page, `import` for a file imported there, or `cli` |
 | `schema` | Schema of the configuration |
 
 ### `document.taken`

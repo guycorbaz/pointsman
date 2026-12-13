@@ -1,0 +1,149 @@
+# ---- First run ----
+
+firstrun-title = Set up Pointsman
+firstrun-help = Add these in order, or import a configuration file.
+firstrun-destination = Add a destination
+firstrun-queue = Add a queue
+firstrun-input = Add an input
+firstrun-entry = Add an entry and its route
+firstrun-done = done
+firstrun-or-import = Or import a configuration file
+firstrun-ready = Pointsman is ready. Documents dropped into { $input } appear in its queue after about a minute.
+firstrun-open-queue = Open { $queue }
+
+# ---- The sections ----
+
+configurator-sections = Configuration sections
+configurator-exchange = Import and export
+configurator-destination-list = Destinations
+configurator-destination-add = Add a destination
+configurator-destination-none = No destination yet. A destination is a folder that receives copies of the documents.
+configurator-queue-list = Queues
+configurator-queue-add = Add a queue
+configurator-queue-none = No queue yet. A queue holds the documents that wait for a choice.
+configurator-input-list = Inputs
+configurator-input-add = Add an input
+configurator-input-none = No input yet. An input is a folder that Pointsman takes files from.
+configurator-entry-list = Entries
+configurator-entry-add = Add an entry
+configurator-entry-none = No entry yet. An entry is a choice that a queue offers, with the route that the document then takes.
+configurator-entry-up = Move { $entry } up
+configurator-entry-down = Move { $entry } down
+configurator-destination-tag-takes = takes files
+configurator-destination-tag-keeps = keeps files
+configurator-destination-tag-unknown = not known
+configurator-destination-tag-removes = removes without asking
+
+# ---- Saving a form ----
+
+configurator-save = Save
+configurator-remove = Remove
+configurator-saved = Saved. Active revision is now { $number }.
+configurator-warnings-title =
+    { $count ->
+        [one] 1 warning. It does not prevent anything from being saved.
+       *[other] { $count } warnings. They do not prevent anything from being saved.
+    }
+configurator-errors-summary =
+    { $count ->
+        [one] The configuration was not saved. Fix 1 error:
+        [1000] The configuration was not saved. Fix 1,000 errors or more. The first 1,000 found:
+       *[other] The configuration was not saved. Fix { $count } errors:
+    }
+# $place is a field, or another object.
+configurator-finding = { $place }: { $message }
+configurator-object = { $object } { $name }
+configurator-object-step = { $place }, step { $number }
+configurator-not-found = The active configuration has no such object. It may have been removed or renamed.
+configurator-form-unreadable = This form could not be read. Nothing was saved.
+
+# ---- The forms ----
+
+configurator-form-title = { $object } · { $name }
+configurator-destination-title = Destination
+configurator-destination-new = New destination
+configurator-queue-title = Queue
+configurator-queue-new = New queue
+configurator-input-title = Input
+configurator-input-new = New input
+configurator-entry-title = Entry
+configurator-entry-new = New entry
+configurator-choose = Choose…
+configurator-label = Label
+configurator-label-help = The name shown, on one line of at most 80 characters.
+configurator-label-optional = Label (optional)
+configurator-label-optional-help = The name shown, on one line of at most 80 characters. The id shows when it is empty.
+configurator-id = Id
+configurator-id-help = Lowercase letters, digits and single hyphens. It cannot change after the first save.
+configurator-id-fixed = Id
+configurator-id-fixed-help = An id cannot change after the first save.
+
+configurator-destination-path = Folder
+configurator-destination-path-help = The folder that receives the copies. Pointsman never creates it.
+configurator-destination-consumer = What happens to files here
+configurator-destination-consumer-takes = The receiving application takes each file away
+configurator-destination-consumer-keeps = Files stay in the folder
+configurator-destination-consumer-unknown = Not known
+configurator-destination-consumer-help = Pointsman uses this to word its reports and to decide what it may clean up after a failed routing. When unsure, keep "Not known": Pointsman then treats every copy here as possibly taken.
+configurator-destination-allow-delete = Pointsman may remove its own unchanged copies here without asking
+configurator-destination-allow-delete-help = Only after a failed routing (and, later, an undo). Leave it off if anything besides the receiving application relies on files here. When off, Pointsman leaves the copy and asks a person.
+configurator-destination-marker = Marker file (optional)
+configurator-destination-marker-help = While the marker file is missing, Pointsman refuses to route here: it shows the share is not mounted. If the receiving application picks up or removes unknown files, put the marker in the folder above.
+configurator-destination-marker-place = Where the marker file is
+configurator-destination-marker-inside = In this folder
+configurator-destination-marker-parent = In the folder above it
+configurator-destination-marker-resolved = Pointsman looks for { $path }
+configurator-destination-staging = Staging folder (optional)
+configurator-destination-staging-help = Pointsman writes each copy here first and moves it into the destination only when it is complete and verified. Use a folder next to the destination, not inside it, if the receiving application also looks into subfolders.
+configurator-destination-advanced = Advanced
+configurator-destination-watches-subfolders = The application also looks into subfolders
+configurator-destination-watches-subfolders-help = Tick this if the receiving application also picks up files in subfolders. Pointsman then refuses a staging folder inside the destination.
+configurator-destination-collision = When a file with the same name is already there
+configurator-destination-collision-suffix = Add a number: invoice (2).pdf
+configurator-destination-collision-refuse = Do not deliver: the routing fails
+configurator-destination-collision-help = Pointsman never overwrites a file. Choose "Do not deliver" if the receiving application cannot cope with a changed name.
+configurator-destination-file-mode = File mode (optional)
+configurator-destination-file-mode-help = Permissions given to each copy, so the receiving application can read and remove it. Leave empty to keep Pointsman's default.
+configurator-destination-file-group = File group (optional)
+configurator-destination-file-group-help = Numeric group given to each copy. Pointsman's container must belong to it.
+configurator-destination-copy-timeout = Time limit per copy (seconds)
+configurator-destination-copy-timeout-help = A copy that takes longer fails, so a share that stopped answering does not block every routing.
+
+configurator-input-path = Folder
+configurator-input-path-help = The folder that Pointsman takes files from. Its subfolders are not watched.
+configurator-input-queue = Queue
+configurator-input-queue-help = The queue that the documents enter.
+configurator-input-scan-interval = Time between two looks at the folder (seconds)
+configurator-input-scan-interval-help = From 2 to 3600.
+configurator-input-quiet-period = Time without change before a file is taken (seconds)
+configurator-input-quiet-period-help = From 5 to 86400. Choose a longer time for a folder that a synchronisation tool fills.
+configurator-input-check-complete = Check that PDF and JPEG files are complete
+configurator-input-check-complete-help = A file that does not end like a complete file stays in the input and is checked again at each scan, so a scan or upload still in progress is not taken.
+configurator-input-reappear = Delete again a file that comes back within (days)
+configurator-input-reappear-help = Some sync tools put a deleted file back. Pointsman deletes such a file again, without a new document, if it is identical to one it took. 0 turns this off.
+configurator-input-ignore = File names to leave alone (optional)
+configurator-input-ignore-help = One pattern per line, such as *.tmp.
+
+configurator-entry-description = One-line description
+configurator-entry-description-help = Shown under the label in the queue view, at most 200 characters.
+configurator-entry-queue = Queue
+configurator-entry-queue-help = The queue that offers this entry.
+configurator-entry-route = Route
+configurator-entry-route-help = What happens to a document for which this entry is chosen, in this order. Each destination appears at most once.
+configurator-route-step = Step { $number }: copy to
+configurator-route-up = Move step { $number } up
+configurator-route-down = Move step { $number } down
+configurator-route-remove = Remove step { $number }
+configurator-route-add-copy = Add a copy step
+configurator-route-release = Release the original
+
+configurator-settings = Settings
+configurator-settings-help = The free space to keep, and the nightly snapshot.
+configurator-settings-open = Change the settings
+configurator-settings-min-free = Minimum free space for Pointsman's data (MiB)
+configurator-settings-min-free-help = Below this, Pointsman takes no new file and skips the nightly snapshot. A warning shows below twice this value.
+configurator-settings-snapshot = Write a snapshot each night
+configurator-settings-snapshot-help = A consistent copy of Pointsman's database and documents, for your backup to save. The restore procedure uses it.
+configurator-settings-snapshot-at = Snapshot time
+configurator-settings-snapshot-at-help = Local time of the container, written HH:MM.
+configurator-settings-snapshot-off = Without a snapshot, a lost data folder loses every document still waiting.

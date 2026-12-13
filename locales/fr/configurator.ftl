@@ -1,0 +1,149 @@
+# ---- First run ----
+
+firstrun-title = Configurer Pointsman
+firstrun-help = Ajoutez ces éléments dans l'ordre, ou importez un fichier de configuration.
+firstrun-destination = Ajouter une destination
+firstrun-queue = Ajouter une file
+firstrun-input = Ajouter un dossier d'entrée
+firstrun-entry = Ajouter une entrée et son envoi
+firstrun-done = fait
+firstrun-or-import = Ou importer un fichier de configuration
+firstrun-ready = Pointsman est prêt. Les documents déposés dans { $input } apparaissent dans sa file après environ une minute.
+firstrun-open-queue = Ouvrir { $queue }
+
+# ---- The sections ----
+
+configurator-sections = Sections de la configuration
+configurator-exchange = Import et export
+configurator-destination-list = Destinations
+configurator-destination-add = Ajouter une destination
+configurator-destination-none = Pas encore de destination. Une destination est un dossier qui reçoit des copies des documents.
+configurator-queue-list = Files
+configurator-queue-add = Ajouter une file
+configurator-queue-none = Pas encore de file. Une file contient les documents qui attendent un choix.
+configurator-input-list = Dossiers d'entrée
+configurator-input-add = Ajouter un dossier d'entrée
+configurator-input-none = Pas encore de dossier d'entrée. C'est un dossier dans lequel Pointsman prend des fichiers.
+configurator-entry-list = Entrées
+configurator-entry-add = Ajouter une entrée
+configurator-entry-none = Pas encore d'entrée. Une entrée est un choix que propose une file, avec l'envoi que suit alors le document.
+configurator-entry-up = Monter { $entry }
+configurator-entry-down = Descendre { $entry }
+configurator-destination-tag-takes = enlève les fichiers
+configurator-destination-tag-keeps = garde les fichiers
+configurator-destination-tag-unknown = inconnu
+configurator-destination-tag-removes = supprime sans demander
+
+# ---- Saving a form ----
+
+configurator-save = Enregistrer
+configurator-remove = Supprimer
+configurator-saved = Enregistré. La révision active est maintenant la { $number }.
+configurator-warnings-title =
+    { $count ->
+        [one] { $count } avertissement. Il n'empêche pas l'enregistrement.
+       *[other] { $count } avertissements. Ils n'empêchent pas l'enregistrement.
+    }
+configurator-errors-summary =
+    { $count ->
+        [one] La configuration n'a pas été enregistrée. Corrigez { $count } erreur :
+        [1000] La configuration n'a pas été enregistrée. Corrigez au moins 1000 erreurs. Les 1000 premières trouvées :
+       *[other] La configuration n'a pas été enregistrée. Corrigez { $count } erreurs :
+    }
+# $place is a field, or another object.
+configurator-finding = { $place } : { $message }
+configurator-object = { $object } { $name }
+configurator-object-step = { $place }, étape { $number }
+configurator-not-found = La configuration active ne contient pas cet élément. Il a peut-être été supprimé ou renommé.
+configurator-form-unreadable = Ce formulaire n'a pas pu être lu. Rien n'a été enregistré.
+
+# ---- The forms ----
+
+configurator-form-title = { $object } · { $name }
+configurator-destination-title = Destination
+configurator-destination-new = Nouvelle destination
+configurator-queue-title = File
+configurator-queue-new = Nouvelle file
+configurator-input-title = Dossier d'entrée
+configurator-input-new = Nouveau dossier d'entrée
+configurator-entry-title = Entrée
+configurator-entry-new = Nouvelle entrée
+configurator-choose = Choisir…
+configurator-label = Libellé
+configurator-label-help = Le nom affiché, sur une ligne d'au plus 80 caractères.
+configurator-label-optional = Libellé (facultatif)
+configurator-label-optional-help = Le nom affiché, sur une ligne d'au plus 80 caractères. S'il est vide, l'identifiant s'affiche.
+configurator-id = Identifiant
+configurator-id-help = Lettres minuscules sans accent, chiffres et traits d'union simples. Il ne peut plus changer après le premier enregistrement.
+configurator-id-fixed = Identifiant
+configurator-id-fixed-help = Un identifiant ne peut plus changer après le premier enregistrement.
+
+configurator-destination-path = Dossier
+configurator-destination-path-help = Le dossier qui reçoit les copies. Pointsman ne le crée jamais.
+configurator-destination-consumer = Ce que deviennent les fichiers ici
+configurator-destination-consumer-takes = L'application qui reçoit enlève chaque fichier
+configurator-destination-consumer-keeps = Les fichiers restent dans le dossier
+configurator-destination-consumer-unknown = Inconnu
+configurator-destination-consumer-help = Pointsman s'en sert pour formuler ses comptes rendus et pour savoir ce qu'il peut nettoyer après un envoi échoué. En cas de doute, gardez « Inconnu » : Pointsman considère alors que chaque copie ici a peut-être été prise.
+configurator-destination-allow-delete = Pointsman peut supprimer ici ses propres copies inchangées sans demander
+configurator-destination-allow-delete-help = Seulement après un envoi échoué (et, plus tard, une annulation). Laissez décoché si autre chose que l'application qui reçoit s'appuie sur les fichiers d'ici. Décoché, Pointsman laisse la copie et demande à une personne.
+configurator-destination-marker = Fichier témoin (facultatif)
+configurator-destination-marker-help = Tant que le fichier témoin manque, Pointsman refuse d'envoyer ici : cela montre que le partage n'est pas monté. Si l'application qui reçoit prend ou supprime les fichiers inconnus, placez le témoin dans le dossier parent.
+configurator-destination-marker-place = Emplacement du fichier témoin
+configurator-destination-marker-inside = Dans ce dossier
+configurator-destination-marker-parent = Dans le dossier parent
+configurator-destination-marker-resolved = Pointsman cherche { $path }
+configurator-destination-staging = Dossier de préparation (facultatif)
+configurator-destination-staging-help = Pointsman écrit d'abord chaque copie ici et ne la place dans la destination qu'une fois complète et vérifiée. Utilisez un dossier à côté de la destination, pas à l'intérieur, si l'application qui reçoit regarde aussi les sous-dossiers.
+configurator-destination-advanced = Avancé
+configurator-destination-watches-subfolders = L'application regarde aussi dans les sous-dossiers
+configurator-destination-watches-subfolders-help = Cochez si l'application qui reçoit prend aussi les fichiers des sous-dossiers. Pointsman refuse alors un dossier de préparation placé dans la destination.
+configurator-destination-collision = Quand un fichier du même nom s'y trouve déjà
+configurator-destination-collision-suffix = Ajouter un numéro : facture (2).pdf
+configurator-destination-collision-refuse = Ne pas livrer : l'envoi échoue
+configurator-destination-collision-help = Pointsman n'écrase jamais un fichier. Choisissez « Ne pas livrer » si l'application qui reçoit ne supporte pas un nom modifié.
+configurator-destination-file-mode = Mode des fichiers (facultatif)
+configurator-destination-file-mode-help = Droits donnés à chaque copie, pour que l'application qui reçoit puisse la lire et la supprimer. Laissez vide pour garder le réglage par défaut de Pointsman.
+configurator-destination-file-group = Groupe des fichiers (facultatif)
+configurator-destination-file-group-help = Groupe numérique donné à chaque copie. Le conteneur de Pointsman doit en faire partie.
+configurator-destination-copy-timeout = Délai par copie (secondes)
+configurator-destination-copy-timeout-help = Une copie qui dure plus longtemps échoue, pour qu'un partage qui ne répond plus ne bloque pas tous les envois.
+
+configurator-input-path = Dossier
+configurator-input-path-help = Le dossier dans lequel Pointsman prend des fichiers. Ses sous-dossiers ne sont pas surveillés.
+configurator-input-queue = File
+configurator-input-queue-help = La file dans laquelle entrent les documents.
+configurator-input-scan-interval = Temps entre deux passages dans le dossier (secondes)
+configurator-input-scan-interval-help = De 2 à 3600.
+configurator-input-quiet-period = Temps sans changement avant de prendre un fichier (secondes)
+configurator-input-quiet-period-help = De 5 à 86400. Choisissez un temps plus long pour un dossier rempli par un outil de synchronisation.
+configurator-input-check-complete = Vérifier que les fichiers PDF et JPEG sont complets
+configurator-input-check-complete-help = Un fichier qui ne se termine pas comme un fichier complet reste dans l'entrée et est revérifié à chaque passage ; un scan ou un transfert encore en cours n'est donc pas pris.
+configurator-input-reappear = Supprimer à nouveau un fichier qui revient dans les (jours)
+configurator-input-reappear-help = Certains outils de synchronisation remettent un fichier supprimé. Pointsman supprime à nouveau un tel fichier, sans nouveau document, s'il est identique à un fichier déjà pris. 0 désactive ce contrôle.
+configurator-input-ignore = Noms de fichiers à ignorer (facultatif)
+configurator-input-ignore-help = Un motif par ligne, par exemple *.tmp.
+
+configurator-entry-description = Description sur une ligne
+configurator-entry-description-help = Affichée sous le libellé dans la vue de la file, au plus 200 caractères.
+configurator-entry-queue = File
+configurator-entry-queue-help = La file qui propose cette entrée.
+configurator-entry-route = Envoi
+configurator-entry-route-help = Ce qui arrive, dans cet ordre, à un document pour lequel cette entrée est choisie. Chaque destination apparaît au plus une fois.
+configurator-route-step = Étape { $number } : copier vers
+configurator-route-up = Monter l'étape { $number }
+configurator-route-down = Descendre l'étape { $number }
+configurator-route-remove = Supprimer l'étape { $number }
+configurator-route-add-copy = Ajouter une copie
+configurator-route-release = Libérer l'original
+
+configurator-settings = Réglages
+configurator-settings-help = L'espace libre à garder et l'instantané de la nuit.
+configurator-settings-open = Modifier les réglages
+configurator-settings-min-free = Espace libre minimum pour les données de Pointsman (Mio)
+configurator-settings-min-free-help = En dessous, Pointsman ne prend plus de nouveau fichier et saute l'instantané de la nuit. Un avertissement apparaît en dessous du double de cette valeur.
+configurator-settings-snapshot = Écrire un instantané chaque nuit
+configurator-settings-snapshot-help = Une copie cohérente de la base et des documents de Pointsman, que votre sauvegarde conserve. La procédure de restauration s'en sert.
+configurator-settings-snapshot-at = Heure de l'instantané
+configurator-settings-snapshot-at-help = Heure locale du conteneur, au format HH:MM.
+configurator-settings-snapshot-off = Sans instantané, la perte du dossier de données fait perdre tous les documents en attente.

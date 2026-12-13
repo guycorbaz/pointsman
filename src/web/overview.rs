@@ -104,6 +104,20 @@ fn needs_attention(context: &Context) -> bool {
 }
 
 fn input_row(language: Language, input: &InputLine, is_paused: bool) -> InputRow {
+    let (state, is_problem) = input_state(language, input, is_paused);
+    InputRow {
+        label: input.label.clone(),
+        state,
+        is_problem,
+        not_taken: input
+            .status
+            .as_ref()
+            .and_then(|status| not_taken(language, status)),
+    }
+}
+
+/// The state of an input in words, and whether it is a problem.
+pub fn input_state(language: Language, input: &InputLine, is_paused: bool) -> (String, bool) {
     let (state, is_problem) = match &input.status {
         None => ("pending", false),
         Some(status) if status.unavailable.is_some() => ("unavailable", true),
@@ -114,15 +128,7 @@ fn input_row(language: Language, input: &InputLine, is_paused: bool) -> InputRow
         Some(_) if is_paused => ("paused", true),
         Some(_) => ("available", false),
     };
-    InputRow {
-        label: input.label.clone(),
-        state: language.text(&format!("input-status-{state}")),
-        is_problem,
-        not_taken: input
-            .status
-            .as_ref()
-            .and_then(|status| not_taken(language, status)),
-    }
+    (language.text(&format!("input-status-{state}")), is_problem)
 }
 
 fn not_taken(language: Language, status: &InputStatus) -> Option<NotTaken> {

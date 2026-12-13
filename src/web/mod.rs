@@ -72,6 +72,24 @@ pub fn router(store: Arc<Store>, monitor: Monitor) -> Router {
             "/config/import/confirm",
             post(config::confirm_import).layer(DefaultBodyLimit::max(config::CONFIRM_LIMIT)),
         )
+        .route(
+            "/config/settings",
+            get(config::open_settings).post(config::save_settings),
+        )
+        .route("/config/{kind}", get(config::leave).post(config::add))
+        // `GET /config/{kind}/new` too: see `config::open`.
+        .route(
+            "/config/{kind}/{id}",
+            get(config::open).post(config::change),
+        )
+        .route(
+            "/config/{kind}/{id}/remove",
+            get(config::leave).post(config::remove),
+        )
+        .route(
+            "/config/{kind}/{id}/move",
+            get(config::leave).post(config::shift),
+        )
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(from_fn(guard::same_origin_only))
         .layer(from_fn_with_state(server.clone(), with_context))

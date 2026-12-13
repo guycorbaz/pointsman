@@ -2,14 +2,39 @@
 
 Pointsman keeps its whole configuration in its database, as numbered revisions. A
 revision never changes: each change adds a new one, and the highest number is active.
-TOML is the exchange format, to import a configuration and to keep a readable copy.
+
+There are two ways to change it, with the same rules, errors and warnings:
+
+- **the forms of the page `/config`**, one object at a time;
+- **the import of a TOML file**, which replaces everything at once.
 
 [`examples/pointsman.toml`](../examples/pointsman.toml) is a complete example with
 placeholder paths.
 
+## In the browser
+
+While there is no configuration, every page leads to `/config`, which lists what to add, in
+this order: a destination, a queue, an input, and an entry with its route. Afterwards the
+same page lists every object, with a form for each and one for the settings.
+
+- Each save adds a revision that changes that object only. A save with an error changes
+  nothing, and the form keeps what was typed.
+- If another revision became active since the form was opened, the save is refused.
+  *Reload* shows the current values.
+- An **id** is chosen once. The form proposes one from the label; it cannot change after
+  the first save.
+- An object that another one uses cannot be removed, nor can a queue that still holds
+  documents.
+- The arrows of an entry change the order in which its queue offers it.
+
+The forms work without JavaScript. When the active configuration has errors, for example
+after an update of Pointsman, the forms are not available: the page lists the errors, and an
+import repairs them.
+
 ## Import and export
 
-The page `/config` does both. While there is no configuration, every page leads there.
+TOML is the exchange format, to import a configuration and to keep a readable copy. The page
+`/config` does both.
 
 - **Import** takes a UTF-8 TOML file of at most 1 MiB, in two steps. *Check file* lists
   every error with its line, or shows what the file holds with its warnings. Nothing is
@@ -236,7 +261,8 @@ in the queues are not affected.
 
 ## Warnings
 
-A warning never prevents an import.
+A warning never prevents a save or an import. After a save, the form stays open and shows
+each warning at its field.
 
 | Code | Meaning |
 | --- | --- |

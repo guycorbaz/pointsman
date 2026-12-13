@@ -343,14 +343,15 @@ web:
     - { method: GET,  path: "/routings/{routing_id}",       story: S3, does: "routing outcome fragment with its steps and copies (pending poll, Details disclosure, earlier routing of a duplicate)" }
     - { method: GET,  path: /history,                       story: S3, does: "read-only list of routings, newest first, ?before=<routing_id> paging, 50 per page (E02-REQ-68, kept by E02-OQ-8)" }
     - { method: GET,  path: /config,                        story: S4, does: "configurator page: active revision line, errors of an invalid active revision, export and import (S4); sections and first-run checklist added by S1" }
-    - { method: GET,  path: "/config/{kind}/new",           story: S1, kinds: [destination, queue, input, entry], does: "fragment: empty object form" }
-    - { method: GET,  path: "/config/{kind}/{id}",          story: S1, does: "fragment: object form filled from the active revision" }
-    - { method: GET,  path: "/config/settings",             story: S1, does: "fragment: form for [store] and [snapshot]" }
+    - { method: GET,  path: "/config/{kind}/new",           story: S1, kinds: [destination, queue, input, entry], does: "the /config page with an empty object form open; with ?existing, the form of the object whose id is new" }
+    - { method: GET,  path: "/config/{kind}/{id}",          story: S1, does: "the /config page with the form of the object open, filled from the active revision; 404 for an unknown id" }
+    - { method: GET,  path: "/config/settings",             story: S1, does: "the /config page with the form for [store] and [snapshot] open" }
     - { method: POST, path: "/config/settings",             story: S1, form: "store and snapshot fields + base_revision", does: "replace [store] and [snapshot]; validate; activate" }
     - { method: POST, path: "/config/{kind}",               story: S1, form: "object fields + base_revision", does: "add the object; validate the whole result; activate (AD-23)" }
     - { method: POST, path: "/config/{kind}/{id}",          story: S1, form: "object fields + base_revision", does: "replace the object; validate; activate" }
-    - { method: POST, path: "/config/{kind}/{id}/remove",   story: S1, form: { base_revision: int }, does: "remove the object; validate; activate" }
+    - { method: POST, path: "/config/{kind}/{id}/remove",   story: S1, form: "base_revision, and the object fields, shown again after a refusal", does: "remove the object; validate; activate" }
     - { method: POST, path: "/config/{kind}/{id}/move",     story: S1, form: { direction: "up|down", base_revision: int }, does: "entries only: move within its queue; validate; activate" }
+    - { method: GET,  path: "/config/{kind}, /config/{kind}/{id}/remove, /config/{kind}/{id}/move", story: S1, does: "303 to /config: the address that a browser shows after an add, a removal or a move; 404 for an unknown kind" }
     - { method: GET,  path: /config/export,                 story: S4, does: "canonical TOML of the active revision; attachment pointsman-config-rev-<number>-<yyyy-mm-dd>.toml; text/plain; charset=utf-8" }
     - { method: POST, path: /config/import,                 story: S4, form: "multipart file (≤ 1 MiB)", does: "step 1: validate, add nothing; respond with findings (line, path, quoted line) or a summary plus a hidden copy of the canonical text" }
     - { method: POST, path: /config/import/confirm,         story: S4, form: { toml: "canonical text from step 1", base_revision: int }, does: "step 2: validate again and activate" }
@@ -372,7 +373,10 @@ web:
   language:
     rule: "until E06: Accept-Language, first of fr or en by q-value on the primary subtag, else en; Vary: Accept-Language; <html lang> matches (E02-OQ-20)"
   form_field_names:
-    rule: "object form fields are the configuration path relative to the object: id, label, path, consumer, allow_delete, queue, scan_interval, ignore (one pattern per line), description, route[0].copy …"
+    rule: "object form fields are the configuration path relative to the object: id, label, path, consumer, allow_delete, queue, scan_interval, ignore (one pattern per line), description, route[0].copy …; those of the settings: store.min_free_mb, snapshot.enabled, snapshot.at"
+    id: "read when an object is added only; a submitted id never changes an existing object"
+    step: "entry form only: a submit button named step (add, up-<n>, down-<n>, remove-<n>, 0-based) shows the form again with its steps changed, and saves nothing"
+    responses: "200 the page, with the form still open when the save has warnings; 409 revision.stale; 422 other findings; 400 a form without a readable base_revision, or a move whose direction is neither up nor down; 303 to /config while the active revision is invalid"
     error_mapping: "a finding whose path lies inside the edited object shows under its field; any other finding shows in the summary with the object's label and a link to /config/{kind}/{id}"
   preview_allowlist:
     inline: { pdf: application/pdf, jpg: image/jpeg, jpeg: image/jpeg, png: image/png, gif: image/gif, webp: image/webp }

@@ -10,3 +10,10 @@
         {% endfor %}
       </ul>
 {% endmacro %}
+{% macro links(findings) %}
+      <ul class="findings">
+        {% for finding in findings %}
+        <li>{% if let Some(href) = finding.href %}<a href="{{ href }}">{{ finding.text }}</a>{% else %}{{ finding.text }}{% endif %}{% if !finding.code.is_empty() %} <span class="code">{{ finding.code }}</span>{% endif %}</li>
+        {% endfor %}
+      </ul>
+{% endmacro %}

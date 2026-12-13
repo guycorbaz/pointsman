@@ -65,6 +65,7 @@ fn database_error_kind(error: &rusqlite::Error) -> String {
 /// What added a revision.
 #[derive(Clone, Copy, Debug)]
 pub enum Source {
+    Configurator,
     Import,
     Cli,
 }
@@ -72,6 +73,7 @@ pub enum Source {
 impl Source {
     fn as_str(self) -> &'static str {
         match self {
+            Self::Configurator => "configurator",
             Self::Import => "import",
             Self::Cli => "cli",
         }
@@ -209,10 +211,7 @@ impl Store {
         if let Some(base) = base
             && base != active
         {
-            let (base, active) = (base.to_string(), active.to_string());
-            let args = [("base", base.as_str()), ("active", active.as_str())];
-            let stale = Finding::new(Code::RevisionStale, "", None, &args);
-            return Err(ActivationError::Refused(vec![stale]));
+            return Err(ActivationError::Refused(vec![stale(base, active)]));
         }
         let unchanged: bool = transaction.query_row(
             "SELECT EXISTS (SELECT 1 FROM config_revisions WHERE number = ?1 AND toml = ?2)",
@@ -286,6 +285,13 @@ impl Store {
             revision
         }))
     }
+}
+
+/// The refusal of a change that started from revision `base` when `active` is newer.
+pub fn stale(base: i64, active: i64) -> Finding {
+    let (base, active) = (base.to_string(), active.to_string());
+    let args = [("base", base.as_str()), ("active", active.as_str())];
+    Finding::new(Code::RevisionStale, "", None, &args)
 }
 
 fn open_database(path: &Path) -> Result<Connection, Error> {
