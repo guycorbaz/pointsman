@@ -107,7 +107,8 @@ routing-copy-remove-keep = La garder
 routing-copy-removed-by-person = { $destination } : copie supprimée par { $actor }
 routing-copy-not-removed = Pointsman n'a pas pu vérifier ou supprimer la copie { $file } dans { $destination } : son dossier n'est pas disponible, ou la suppression a échoué. La copie reste inscrite. Réessayez plus tard.
 routing-copy-not-ours = Pointsman n'a pas créé le fichier { $file } dans { $destination } ; il l'a laissé en place.
-routing-copy-busy = Rien n'a été supprimé : ce document est en cours d'envoi, ou une autre de ses copies est en cours de suppression. Regardez à nouveau le document.
+routing-copy-busy = Rien n'a été supprimé : ce document est en cours d'envoi, ou une autre action le concernant est en cours. Regardez à nouveau le document.
+routing-copy-shared = Rien n'a été supprimé : un autre document envoyé utilise le même fichier. Pointsman le laisse en place.
 
 # ---- Un document partiellement livré, retenu ou déjà choisi ----
 
@@ -144,9 +145,9 @@ document-badge-failed = Dernier envoi échoué
 document-badge-incomplete = Dernier envoi interrompu
 document-badge-routing = En cours d'envoi
 
-# ---- Envois récents ----
+# ---- Historique ----
 
-history-title = Envois récents
+history-title = Historique
 history-empty = Aucun envoi pour l'instant.
 history-outcome-partial = partiellement livré
 history-outcome-remaining = copies manquantes
@@ -156,10 +157,14 @@ history-document = Document
 history-entry = Entrée
 history-outcome = Issue
 history-actor = Par
+history-action = Action
 history-outcome-running = en cours
 history-outcome-done = terminé
 history-outcome-refused = refusé
 history-outcome-failed = échoué
 history-outcome-incomplete = interrompu par un redémarrage
+history-outcome-undone = annulé
+history-outcome-undo-incomplete = annulation non terminée
+history-outcome-undo-running = annulation en cours
 history-older = Plus anciens
 history-routing-line = { $entry } · { $time } · par { $actor }

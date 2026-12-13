@@ -34,6 +34,8 @@ pub struct Context {
     pub snapshot: Option<SnapshotNotice>,
     /// What the executor of the routings does.
     pub routing: Option<Health>,
+    /// How many incidents are open, in the queues the actor may see.
+    pub incidents: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -73,6 +75,7 @@ impl Context {
             space: Space::Enough,
             snapshot: None,
             routing: None,
+            incidents: 0,
         }
     }
 
@@ -120,6 +123,12 @@ impl Context {
             None
         };
         queues.retain(|queue| auth::may(actor, Action::View, Scope::Queue(&queue.id)));
+        let incidents = server.store.open_incident_counts()?;
+        let incidents = incidents
+            .iter()
+            .filter(|(queue, _)| auth::may(actor, Action::View, Scope::Queue(queue)))
+            .map(|(_, count)| count)
+            .sum();
         Ok(Self {
             actor: Some(actor.clone()),
             active: Some(revision),
@@ -128,6 +137,7 @@ impl Context {
             space,
             snapshot,
             routing: Some(server.desk.health()),
+            incidents,
         })
     }
 
@@ -183,8 +193,13 @@ impl Page {
     /// Whether the person may see the documents of a queue, also of one that the
     /// configuration no longer has.
     pub fn may_see(&self, queue_id: &str) -> bool {
+        self.may(Action::View, queue_id)
+    }
+
+    /// Whether the person may do this with the documents of a queue.
+    pub fn may(&self, action: Action, queue_id: &str) -> bool {
         let actor = self.context.actor.as_ref();
-        actor.is_some_and(|actor| auth::may(actor, Action::View, Scope::Queue(queue_id)))
+        actor.is_some_and(|actor| auth::may(actor, action, Scope::Queue(queue_id)))
     }
 
     /// The name of a destination, or its id when the configuration has none for it.

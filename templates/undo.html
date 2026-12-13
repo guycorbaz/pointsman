@@ -1,0 +1,45 @@
+{% extends "layout.html" %}
+{% block title %}{{ page.language.text("undo-title") }} · {% endblock %}
+{% block main %}
+    <h1>{{ page.language.text("undo-title") }}</h1>
+    <p class="muted file-name">{{ file }}</p>
+    {% if let Some(refusal) = refusal %}
+    <section class="box box-danger banner" role="alert">
+      <p><span aria-hidden="true">✗</span> {{ refusal.text }}</p>
+      {% if !refusal.reasons.is_empty() %}
+      <ul class="outcome">
+        {% for reason in refusal.reasons %}
+        <li><span aria-hidden="true">✗</span> {{ reason }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+    <p>
+      <a class="button" href="/routings/{{ routing_id }}/undo">{{ page.language.text("undo-try-again") }}</a>
+      <a class="button" href="/routings/{{ routing_id }}">{{ page.language.text("undo-cancel") }}</a>
+    </p>
+    {% else %}
+    {% if let Some(notice) = notice %}
+    <p class="box box-warning" role="alert"><span aria-hidden="true">⚠</span> {{ notice }}</p>
+    {% endif %}
+    <form class="panel confirm" method="post" action="/routings/{{ routing_id }}/undo">
+      <p>{{ page.language.text("undo-prompt") }}</p>
+      {% for copy in copies %}
+      {% if copy.has_choice %}
+      <fieldset>
+        <legend>{{ copy.text }}</legend>
+        <label><input type="radio" name="copy.{{ copy.id }}" value="leave" checked> {{ page.language.text("undo-copy-leave") }}</label>
+        <label><input type="radio" name="copy.{{ copy.id }}" value="remove"> {{ page.language.text("undo-copy-remove") }}</label>
+      </fieldset>
+      {% else %}
+      <p>{{ copy.text }}</p>
+      {% if copy.is_announced %}<input type="hidden" name="announced" value="{{ copy.id }}">{% endif %}
+      {% endif %}
+      {% endfor %}
+      <p class="muted">{{ page.language.text("undo-explanation") }}</p>
+      <input type="hidden" name="confirm" value="yes">
+      <button class="button button-danger">{{ page.language.text("undo-confirm") }}</button>
+      <a class="button" href="/routings/{{ routing_id }}">{{ page.language.text("undo-cancel") }}</a>
+    </form>
+    {% endif %}
+{% endblock %}

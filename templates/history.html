@@ -15,6 +15,7 @@
             <th scope="col">{{ page.language.text("history-entry") }}</th>
             <th scope="col">{{ page.language.text("history-outcome") }}</th>
             <th scope="col">{{ page.language.text("history-actor") }}</th>
+            <th scope="col">{{ page.language.text("history-action") }}</th>
           </tr>
         </thead>
         <tbody>
@@ -25,6 +26,7 @@
             <td>{{ row.entry }}</td>
             <td><span aria-hidden="true">{{ row.mark }}</span> {{ row.outcome }}</td>
             <td>{{ row.actor }}{% if let Some(confirmed_by) = row.confirmed_by %} · {{ confirmed_by }}{% endif %}</td>
+            <td>{% if let Some(undo) = row.undo %}<a href="/routings/{{ row.id }}/undo">{{ undo }}</a>{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>

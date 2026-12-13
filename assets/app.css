@@ -239,6 +239,10 @@ input[type="file"] {
   margin-left: 12px;
 }
 
+.nav-incidents {
+  gap: 6px;
+}
+
 .nav-queue[aria-current] {
   border-bottom: 3px solid var(--surface-raised);
 }

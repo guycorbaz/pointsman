@@ -8,6 +8,20 @@
 {% block main %}
     <h1>{{ file }}</h1>
     {% if let Some(about) = about %}<p class="muted">{{ about }}{% if let Some(confirmed_by) = confirmed_by %} · {{ confirmed_by }}{% endif %}</p>{% endif %}
+    {% if let Some(notice) = notice %}
+    <p class="box box-warning" role="alert"><span aria-hidden="true">⚠</span> {{ notice }}</p>
+    {% endif %}
+    {% if let Some(undo) = undo %}
+    {% if undo.is_running %}
+    <p class="box box-pending" role="status"><span aria-hidden="true">…</span> {{ undo.text }}</p>
+    {% else %}
+    <p class="box box-danger" role="alert"><span aria-hidden="true">✗</span> {{ undo.text }}</p>
+    {% endif %}
+    {% endif %}
     {% include "banner.html" %}
-    <p><a class="button" href="/history">{{ page.language.text("nav-recent-routings") }}</a></p>
+    <p>
+      {% if let Some(link) = document_link %}<a class="button button-primary" href="{{ link.address }}">{{ link.text }}</a>{% endif %}
+      {% if let Some(link) = undo_link %}<a class="button" href="{{ link.address }}">{{ link.text }}</a>{% endif %}
+      <a class="button" href="/history">{{ page.language.text("nav-history") }}</a>
+    </p>
 {% endblock %}

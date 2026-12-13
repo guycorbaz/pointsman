@@ -1,7 +1,7 @@
 ---
 title: "Pointsman v1 — Architecture Spine"
 template: arch-spine
-version: 1.3.0
+version: 1.4.0
 status: final
 created: "2026-12-11"
 updated: "2026-12-13"
@@ -48,6 +48,8 @@ Stakes: launch. Pointsman runs in a household and must also run in an SME (initi
 **Revision 1.2.0 (2026-12-12)** applies the administrator's acceptance of every joint recommendation (initiative and E02 ticket Notes, 2026-12-12): the settings and floors marked pending are kept (AD-5, AD-13, AD-17, AD-34); the publish order, the per-destination reading of "same entry" and the per-copy choice for another entry are decided (AD-11, AD-35); the defaults are decided (`min_free_mb` 1024, `copy_timeout` 300 s, `reappear_days` 7, snapshot at 02:30, journal 365 days); E02 offers no discard exit for a held duplicate and no "take it anyway" for a possibly incomplete file (AD-7, AD-10); E02 builds its stories in the order S4, S2, S5, S6, S3, S1; E06 is split and a new epic **E10 Alerts** owns the alert emails, the digest and OKR-4 (AD-16, Capability map); the digest carries no age (AD-16, OQ-18 settled).
 
 **Revision 1.3.0 (2026-12-12)** applies the [NAS trial J2](../tickets/epic-first-switch/arch-epic-first-switch/nas-trial-j2.md) results and the administrator's decisions (E02 ticket Notes, 2026-12-12): hard links are not used at the destinations, so the executor publishes by `renameat2(RENAME_NOREPLACE)` only (AD-11); a staging folder and its destination sit under the same bind mount (AD-17, AD-34); the input is not fed by Synology Drive, and the reappearance guard stays as a safeguard (AD-7); a file the container deletes does not reach the Synology recycle bin (AD-34). The J2 open question is closed.
+
+**Revision 1.4.0 (2026-12-13)** records what the undo story of E03 builds: an undo is written ahead and ends in one transaction (AD-11), a restart closes it as incomplete and never resumes it (AD-12), an undo checks its destinations, asks, leaves or removes, and opens incidents (AD-18), a copy that a person said was removed downstream no longer counts as delivered (AD-35), and an undo and the answer to an incident are person-only while Pointsman closes what it can check (AD-38).
 
 OKR bounds every AD is checked against:
 
@@ -305,6 +307,8 @@ stateDiagram-v2
 - **Rule:** IF a step fails during the publish phase, THEN the executor removes the copies this routing published only WHERE the destination allows deletion (AD-34), each only if it still matches the fingerprint and is not `already_present`. Every other copy stays, is tracked (AD-35), and the document returns to its queue partially delivered (INV-1 restated, AD-35).
 - **Rule:** WHEN every copy is published, the executor sets the routing to `done` and the document to `routed`; from E03 it adds or refreshes the fingerprint in the fingerprint index. "Done" means delivered and verified, not accepted by the consumer.
 - **Rule:** routing states are `running`, `done`, `failed`, `refused`, `incomplete` and `undone`; no epic adds another without amending this AD.
+- **Rule (2026-12-13, E03):** an undo is written ahead like a routing: its row in `undos` is `running` before it touches a file, and each removal commits before the file moves. One transaction then marks the routing `undone`, queues the document, opens and closes incidents, and writes the journal; until then the document stays `routed`. An undo does not use the executor: it runs on the thread of the page under one total deadline, one demand at a time per document, so the routings of other documents go on. While a document is kept for an undo, a removal or an answer to an incident, it is not routed.
+- **Rule (2026-12-13, E03):** undo states are `running`, `done` and `incomplete`. A revision may not drop the queue and the destinations of an undo that runs or did not end (AD-5).
 - **Rule:** the executor creates only the option list's configured subfolder, inside an existing option folder (INV-6).
 - **Rule (WF-I4):** the executor updates a heartbeat. `/health` and the overview's data (not only `/health`) show whether the executor is idle, running or stalled, and the age of the oldest running routing. From E03, a routing running longer than its deadlines allow opens an incident.
 - **Why:** with 30 documents a week, one executor costs nothing and removes every race. Staging every copy before publishing any moves almost every failure (write, space, verify, timeout) before the first publish, so most failures leave nothing downstream; the rename publish wakes consumers that watch for files moved in.
@@ -316,6 +320,7 @@ stateDiagram-v2
 - **Rule:** at start, before the listener and intake start, `store` finds every routing in `running`. For each, it removes the `.part` files of steps not published, probes each step whose final name was recorded but not committed as published, marks the routing `incomplete`, returns the document to its queue, and (from E03) opens an incident.
 - **Rule:** the probe decides from the file system: the `.part` file still present means not published; the final name present with the fingerprint means published; neither present after a recorded publish means published and already gone (taken or moved). A published copy is tracked as `present` or `gone` (AD-35). The fault test `crash_between_publish_and_commit` covers it.
 - **Rule:** the executor does not delete the finished copies an incomplete routing left; they stay tracked, and the document is partially delivered.
+- **Rule (2026-12-13, E03):** at start, after the routings, `store` finds every undo in `running`. For each, Pointsman settles the removal it was at, marks the undo `incomplete` and opens an incident (`undo_incomplete`); the document stays `routed` and keeps its original, and a person starts the undo again. Nothing is resumed. Only the start does this: the recovery that follows a failure of the executor leaves the undos alone, since one may be running.
 - **Note:** the PRD Epic map (v1.6.0) says E03 reports routes interrupted by a restart "as incomplete, not resumed", in line with INV-9 and this AD; E02 already reports them (E02 AD-29).
 
 ### AD-13 — Three records, three retentions
@@ -381,6 +386,14 @@ stateDiagram-v2
 - **Rule:** undo deletes a copy only WHERE the destination allows deletion (AD-34), or a person confirms it, and only when the file still exists at the recorded path with the fingerprint. Otherwise undo reports the copy as gone (for a destination that takes files: taken; otherwise: may already have been taken) or changed, and each copy left opens an incident ("downstream correction needed") until a person resolves it.
 - **Rule (WF-M2):** undo returns the document to the queue it was routed from, from its retained original. IF that queue no longer exists, THEN to its input's queue; IF neither exists, THEN undo refuses with a message.
 - **Rule:** undo is a person-only action (AD-38).
+- **Rule (2026-12-13, E03):** the history offers the undo on the latest completed routing of a document that is still routed; it covers every copy of the document that was not removed, also those of earlier routings. The check covers each destination that holds such a copy; a hang or a copy that cannot be read refuses the undo like an unreachable destination.
+- **Rule (2026-12-13, E03):** IF a destination is no longer configured, or has another folder while the old one is missing, THEN there is no check and its copy is left.
+- **Rule (2026-12-13, E03):** a person's "leave" wins over `allow_delete`. A copy that needs a choice and has none leads back to the confirmation, and nothing is written.
+- **Rule (2026-12-13, E03):** each copy left, gone or changed opens one incident `correction_needed`, except one that was `already_present`. At most one is open per copy and kind. One that a person answered never opens again; one that Pointsman closed may.
+- **Rule (2026-12-13, E03):** Pointsman removes a copy without a choice only when the confirmation announced its removal; otherwise it asks again.
+- **Rule (2026-12-13, E03):** Pointsman never removes a file that another document counts on: a copy `present` or `left` at the same path, of a document with the same content that is `routed` or `routing`. This holds for every removal, not only in an undo.
+- **Rule (2026-12-13, E03):** IF a removal of a copy is still open, THEN the undo is refused, also when its destination is no longer found.
+- **Rule (2026-12-13, E03):** IF a removal fails, THEN the undo stops, is marked `incomplete` with the destination, and the document stays `routed`.
 
 ### AD-19 — Rust toolchain and edition pinned
 
@@ -404,11 +417,14 @@ stateDiagram-v2
 
 - **Binds:** E02, E03, E05
 - **Prevents:** a document returned to its queue while copies stay downstream unaccounted for (WF-B1); a re-route that delivers a second copy to a consumer that already took one (RM-I3); a different entry leaving a stray copy nobody knows of.
-- **Rule:** `store` keeps one `copies` row per file Pointsman placed in, or found already present at, a destination for a document: destination, folder, final name, routing, step, and `already_present`. A copy's state is `present`, `removed` (Pointsman deleted it, fingerprint matched), `gone` (not at its path when Pointsman looked), `changed` (other content at its path; never deleted) or `left` (a person chose to leave it downstream).
+- **Rule:** `store` keeps one `copies` row per file Pointsman placed in, or found already present at, a destination for a document: destination, folder, final name, routing, step, and `already_present`. A copy's state is `present`, `removed` (Pointsman deleted it, fingerprint matched; from E03 also: a person said that it is no longer there), `gone` (not at its path when Pointsman looked), `changed` (other content at its path; never deleted) or `left` (a person chose to leave it downstream).
 - **Rule:** a copy row commits in the same transaction as the step that published it (AD-11).
 - **Rule (decided by the administrator 2026-12-13):** a copy is **delivered** in every state but `removed`: also when it is `gone`, `changed` or `left`. A document is partially delivered WHILE it waits (`queued` or `held`) with a delivered copy (AD-10).
 - **Rule:** WHEN a routing starts on a partially delivered document, every copy step whose destination already has a delivered copy of this document is skipped; only the missing copies are staged and published. The executor looks whether the copy still matches at its path; IF not, it records and journals the new state, and does not deliver the copy again.
 - **Rule (decided by the administrator 2026-12-13):** Pointsman never delivers twice by itself, whatever the consumer. To deliver a copy again, a person takes the file from Pointsman's page. This replaces the rule that delivered a `gone` or `changed` copy again.
+- **Rule (2026-12-13, E03):** WHEN a person settles an incident about a copy as "removed there", the copy becomes `removed`, and a later routing delivers it again; "kept there" changes no copy. Pointsman cannot check the answer, and says so. This amends the rule above: without such an answer, a person still takes the file from Pointsman's page.
+- **Rule (2026-12-13, E03):** a document is partly delivered when a routing later than its latest undone one delivered a copy that was not removed. Copies that stayed after an undo make it "undone" until then.
+- **Rule (2026-12-13, E03):** a copy with an incident, open or settled, needs no second decision when another entry leaves it out. WHEN a routing ends as `done`, each copy it counted on closes its open `correction_needed`, and each copy its route leaves out opens one, also when the copy was already gone or changed, unless it was `already_present`. WHEN Pointsman removes a copy, its incidents close.
 - **Rule (E02-OQ-23c, decided 2026-12-12):** "same entry" is read per destination: whatever entry is chosen, a destination that already has a delivered copy is skipped.
 - **Rule (E02-OQ-23a, decided 2026-12-12):** IF the chosen entry's route leaves out a destination that has a delivered copy, THEN the routing starts only after one confirmation, with a person's decision for each such copy that is `present`, `leave` preselected (a `gone` or `changed` one is listed without a choice): remove it (AD-34) or leave it (`left`, tracked and reported; from E03 an incident "downstream correction needed").
 - **Rule:** a person may remove a copy of a partially delivered document at any time, with confirmation. Pointsman deletes it only if it still matches the fingerprint and is not `already_present`.
@@ -441,6 +457,7 @@ stateDiagram-v2
 - **Binds:** E02–E06, (E08)
 - **Prevents:** an agent executing a routing or confirming its own proposal; v2 reshaping the store's mutation functions.
 - **Rule:** the `store` functions that start a routing, confirm a hold, remove or leave a copy, undo, trash and resolve an incident take a `PersonActor`, a type that cannot hold an agent or the system. `activate_revision` takes a person, or the system for schema conversion and the repair CLI; never an agent.
+- **Rule (2026-12-13, E03):** Pointsman closes by itself an incident that it can check (it removed the copy, a routing counts on it, the undo ended), with the actor of that change and no answer. Only a person answers an incident about a copy. Nobody settles an unfinished undo by hand: its end closes the incident. At start the actor is `system:startup`.
 - **Rule (v2):** a **Proposal** is its own noun and table, never a routing. An agent never holds a claim and never executes. A person who accepts a proposal is the routing's actor; the routing records the proposing agent.
 - **Why:** the boundary is fixed now (initiative decision) and costs only a type in E02.
 

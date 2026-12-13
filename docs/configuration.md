@@ -115,7 +115,7 @@ A folder that receives copies. Pointsman never creates it.
 | `label` | the id | Name shown |
 | `path` | required | The folder. Two destinations cannot share one |
 | `consumer` | `"unknown"` | What the receiving application does with files here: `"takes"` them away, `"keeps"` them, or `"unknown"` |
-| `allow_delete` | `false` | Pointsman may remove its own unchanged copies here without asking, after a failed routing |
+| `allow_delete` | `false` | Pointsman may remove its own unchanged copies here without asking, after a failed routing or when a routing is undone |
 | `on_name_taken` | `"suffix"` | When another file has the same name: `"suffix"` adds a number, `"refuse"` fails the routing. Pointsman never overwrites a file |
 | `marker` | none | Relative path of a file that must exist before a copy: it shows that the share is mounted |
 | `marker_in_parent` | `false` | Look for the marker in the folder above `path` |
@@ -195,7 +195,7 @@ A document leaves its queue only when a person chooses an entry. Pointsman then:
 3. gives each copy its final name, without ever replacing a file;
 4. marks the document as routed. The original stays in Pointsman's data folder.
 
-Documents are routed one after the other. "Recent routings" lists them with their outcome.
+Documents are routed one after the other. "History" lists them with their outcome.
 
 When a copy fails after another one has its name, that copy stays, unless `allow_delete` is
 on. The document waits in its queue as **partly delivered**. Choose the same entry again, and
@@ -203,8 +203,18 @@ Pointsman delivers only the missing copies. Choose an entry that leaves out a de
 and the page first asks whether to leave that copy or to remove it.
 
 **Pointsman never delivers twice by itself.** A delivered copy that is gone or has changed
-still counts as delivered. To deliver it again, download the document from its page and place
-it in the folder yourself.
+still counts as delivered, until a person says on the page "Incidents" that the document was
+removed there. Where no incident asks, download the document from its page and place it in
+the folder yourself.
+
+**A routing can be undone** from the history, or from its own page. Pointsman checks every
+destination that received a copy, shows what will happen to each copy, and asks for a
+confirmation. It removes its unchanged copies where `allow_delete` is on, or where you choose
+so, and puts the document back in its queue, or in the queue of its input when that one no
+longer exists. Every copy that stays, or that was already taken, opens an incident: the owner
+of the receiving application corrects its records there, then somebody answers here whether
+the document was removed there or kept there. If Pointsman stops during an undo, the document
+stays routed, and the undo can be started again.
 
 After a stop in the middle of a routing, the document is back in its queue, and the page says
 what was delivered. Nothing is resumed by itself. When Pointsman cannot tell whether a copy
@@ -212,7 +222,7 @@ arrived, because the folder is not available, it refuses to route the document u
 
 While a document waits or is being routed, the entry and the destinations it uses cannot be
 removed or renamed (`state.in_use`); neither can a destination where a waiting document has a
-copy.
+copy, nor the queue and the destinations of an undo that did not end.
 
 `GET /health` answers 200 with `"status": "degraded"` when a routing takes longer than its
 deadlines allow, and 503 when nothing can be routed any more until a restart.

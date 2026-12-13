@@ -15,7 +15,8 @@
     <a class="nav-queue" href="/queues/{{ queue.id }}"{% if page.is_current(queue) %} aria-current="page"{% endif %}>{{ queue.label }} <span class="badge">{{ queue.waiting.count }}</span>{% if queue.needs_attention() %} <span class="attention-dot"></span><span class="visually-hidden">{{ page.language.text("nav-needs-attention") }}</span>{% endif %}</a>
     {% endfor %}
     {% if page.context.active.is_some() %}
-    <a class="nav-right" href="/history">{{ page.language.text("nav-recent-routings") }}</a>
+    <a class="nav-right" href="/history">{{ page.language.text("nav-history") }}</a>
+    <a class="nav-incidents" href="/incidents">{{ page.language.text("nav-incidents") }}{% if page.context.incidents > 0 %} <span class="badge">{{ page.context.incidents }}</span>{% endif %}</a>
     <a href="/config">{{ page.language.text("nav-configuration") }}</a>
     {% endif %}
   </nav>

@@ -153,6 +153,30 @@ Pointsman found out what had become of a step that an earlier routing left open.
 | `destination_id`, `final_name` | The copy in question |
 | `state` | `not_published`, `present`, `gone`, `changed` or `removed` |
 
+### `routing.undone`
+
+A person undid the routing: the document is back in a queue. Refers to `document_id` and to
+the `routing_id` that was undone. Written once, when the undo ends.
+
+| Key | Content |
+| --- | --- |
+| `undo_id` | The undo |
+| `queue_id` | The queue where the document returned |
+| `copies` | What became of each copy of the document, as objects with `copy_id`, `destination_id`, `final_name` and `outcome`: `removed`, `left`, `gone`, `changed` or `already_present` (the same file was there before Pointsman) |
+
+A copy that an earlier undo of the same routing removed before it stopped is told here too.
+
+### `routing.undo_incomplete`
+
+An undo began and did not end. The document stays routed, and a person can start the undo
+again. Refers to `document_id` and to the `routing_id` that was to be undone.
+
+| Key | Content |
+| --- | --- |
+| `undo_id` | The undo |
+| `code` | `restarted` (Pointsman stopped meanwhile), `removal_failed` or `internal_error` |
+| `destination_id` | With `removal_failed`: where the copy may still be; `null` otherwise |
+
 ### `copy.removed`
 
 Pointsman deleted its own unchanged copy. This event and the next three refer to
@@ -161,12 +185,12 @@ Pointsman deleted its own unchanged copy. This event and the next three refer to
 | Key | Content |
 | --- | --- |
 | `copy_id`, `destination_id`, `final_name` | The copy |
-| `confirmed_by_person` | `true` when a person asked for it, `false` after a failed routing where `allow_delete` is on |
+| `confirmed_by_person` | `true` when a person asked for it, `false` after a failed routing or in an undo where `allow_delete` is on |
 
 ### `copy.left`
 
-A person routed the document with an entry that leaves out this copy, and chose to leave it.
-Its keys are `copy_id`, `destination_id` and `final_name`.
+A person routed the document with an entry that leaves out this copy, or undid its routing,
+and the copy stayed. Its keys are `copy_id`, `destination_id` and `final_name`.
 
 ### `copy.gone`
 
@@ -178,6 +202,24 @@ said to do with its files.
 
 Another content is at the path of a delivered copy. Pointsman never deletes it, and the copy
 still counts as delivered. Its keys are `copy_id` and `destination_id`.
+
+### `incident.opened`
+
+Something needs a person. Refers to `document_id` and to the `routing_id` it comes from.
+
+| Key | Content |
+| --- | --- |
+| `incident_id` | The incident |
+| `kind` | `correction_needed`: a copy stays downstream, or was taken or changed there, after an undo or a routing with another entry. `undo_incomplete`: an undo did not end |
+| `copy_id`, `destination_id` | The copy in question; `null` for `undo_incomplete` |
+
+### `incident.resolved`
+
+An incident was closed. Its keys are those of `incident.opened`, and `answer`.
+
+| Key | Content |
+| --- | --- |
+| `answer` | What a person said of the copy: `removed_there` (it no longer counts as delivered) or `kept_there`. `null` when Pointsman closed the incident by itself: it removed the copy, a new routing counts on it, or the undo ended |
 
 ### `input.unavailable`
 

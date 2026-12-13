@@ -3,14 +3,14 @@ title: 'A wrong routing is undone from the history'
 type: feature
 ticket: 1
 created: '2026-12-13'
-status: ready-for-dev
-baseline_revision: ''
+status: built
+baseline_revision: 'f10abe9370c40009ea6cee98b907c9710c41dd7d'
 route: full
 route_source: auto
 risk: high
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - AGENTS.md
@@ -61,12 +61,12 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `migrations/0004_undos_incidents.sql`, `src/store/` -- tables `undos` and `incidents`; new module for both (`undos.rs`, `incidents.rs`) -- write-ahead record and the list of what a person must correct.
-- [ ] `src/store/routings.rs`, `src/routing/tools.rs` -- a `left` copy can be looked at and removed again; a reported copy needs no second decision; a routing that ends opens and closes incidents -- shared rules.
-- [ ] `src/routing/` -- preview and undo on the `Desk`, recovery of undos at start only -- the operation itself.
-- [ ] `src/auth/`, `src/web/`, `templates/`, `locales/`, `assets/` -- undo link, confirmation page, result, incident page with settling, counter in the navigation, "History" -- the journey.
-- [ ] Tests for every row of the story's verification table that is marked "Automated test" or "Fault test", in the test modules above.
-- [ ] Documents listed in the Code Map; in the spine, amend AD-11, AD-12, AD-18, AD-35 and AD-38 with dated rules that match what is built.
+- [x] `migrations/0004_undos_incidents.sql`, `src/store/` -- tables `undos` and `incidents`; new module for both (`undos.rs`, `incidents.rs`) -- write-ahead record and the list of what a person must correct.
+- [x] `src/store/routings.rs`, `src/routing/tools.rs` -- a `left` copy can be looked at and removed again; a reported copy needs no second decision; a routing that ends opens and closes incidents -- shared rules.
+- [x] `src/routing/` -- preview and undo on the `Desk`, recovery of undos at start only -- the operation itself.
+- [x] `src/auth/`, `src/web/`, `templates/`, `locales/`, `assets/` -- undo link, confirmation page, result, incident page with settling, counter in the navigation, "History" -- the journey.
+- [x] Tests for every row of the story's verification table that is marked "Automated test" or "Fault test", in the test modules above.
+- [x] Documents listed in the Code Map; in the spine, amend AD-11, AD-12, AD-18, AD-35 and AD-38 with dated rules that match what is built.
 
 **Acceptance Criteria:**
 - WHEN Pointsman stops at any file operation or store write of an undo, the next start shall leave the original in place, every file either at its name or deleted as demanded, the undo incomplete with one open incident, and a second undo shall end.
@@ -76,9 +76,26 @@ context:
 
 ## Implementation Notes
 
+- `undos` has one column more than the design notes: `destinations`, the configured destinations that held a copy when the undo began. Only these are protected from a change of the configuration while the undo is unfinished, so a destination that was already removed does not block a later import.
+- `incidents.document_id` and `incidents.routing_id` may be null, for the kinds of story 3.3 that concern no document.
+- An undo is also refused while the active configuration is invalid.
+- `routing.undone` also tells the copies that an earlier, incomplete undo of the same routing removed.
+- "Delivers only the missing copies" now shows only for an entry that counts on at least one delivered copy; otherwise it would show on every document whose copies were all removed by an undo.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Quick review of 2026-12-13, one fresh reviewer, six findings. Each one was checked in the code.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| 1 | An undo ends while a removal is open, and the document cannot be routed | high | `find_copy` returned `Unconfigured` before it looked at the step; `Executor::settle` then finds the step and answers `Uncertain` for every entry | patch |
+| 2 | The destination of a `left` copy with an open removal can leave the configuration | medium | `documents_needing` read `present` copies and `uncertain` steps only; `remove_copy` now also takes `left` copies | patch |
+| 3 | A confirmed undo removes a copy that the page said would stay | high | Only `Asks` without a choice led back to the confirmation; `(Removable, None)` removed | patch |
+| 4 | An undo deletes the file that another routed document counts on | high | `remove_copy` looked only at `already_present` of its own row | patch; the copy stays, is said to be shared, and opens its incident like any copy that stays. A duplicate that finds the file between this check and the removal is deferred |
+| 5 | An undone document counts as partly delivered in the overview and the navigation | medium | `Store::waiting` did not look at the undone routing | patch, with 6 |
+| 6 | After a refused attempt, an undone document says "Partly delivered" again | medium | `conditions` and `badge` read the outcome of the latest routing only | patch, with 5 |
 
 ## Design Notes
 

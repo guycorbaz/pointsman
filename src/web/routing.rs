@@ -10,13 +10,17 @@ use axum::{Extension, Form};
 use serde::Deserialize;
 
 use super::banner::Banner;
+use super::condition::Link;
 use super::page::{Context, Failure, Page, blocking, message, render};
+use super::undo::{self, Offer};
 use super::{Server, words};
 use crate::auth::{self, Action, Actor, PersonActor, Scope};
 use crate::config::quote;
 use crate::i18n::Language;
 use crate::routing::{Outcome, RemovalAnswer, Submission, Ticket};
-use crate::store::{CopyChoice, Decisions, Error, NotStarted, Place, Routing, RoutingState};
+use crate::store::{
+    CopyChoice, Decisions, Detail, Error, NotStarted, Place, Routing, RoutingState, UndoStop,
+};
 
 /// How many routings a page lists.
 const PAGE_SIZE: usize = 50;
@@ -41,21 +45,22 @@ impl Chosen {
                 "confirm_hold" => chosen.decisions.confirm_hold = value == "true",
                 "confirmed" => chosen.is_confirmed = true,
                 "last_routing" => chosen.known = Some(value),
-                _ => {
-                    let Some(copy_id) = name.strip_prefix("copy.") else {
-                        continue;
-                    };
-                    let choice = match value.as_str() {
-                        "remove" => CopyChoice::Remove,
-                        "leave" => CopyChoice::Leave,
-                        _ => continue,
-                    };
-                    chosen.decisions.copies.insert(copy_id.to_owned(), choice);
-                }
+                _ => chosen.decisions.copies.extend(copy_choice(&name, &value)),
             }
         }
         chosen
     }
+}
+
+/// The choice for a copy that a field of a form holds, if it does.
+pub fn copy_choice(name: &str, value: &str) -> Option<(String, CopyChoice)> {
+    let copy_id = name.strip_prefix("copy.")?;
+    let choice = match value {
+        "remove" => CopyChoice::Remove,
+        "leave" => CopyChoice::Leave,
+        _ => return None,
+    };
+    Some((copy_id.to_owned(), choice))
 }
 
 enum Step {
@@ -63,7 +68,7 @@ enum Step {
     Wait(Ticket),
 }
 
-fn go_to(address: &str) -> Response {
+pub fn go_to(address: &str) -> Response {
     Redirect::to(address).into_response()
 }
 
@@ -176,7 +181,7 @@ fn submit(
     match submission {
         Submission::Taken(ticket) => Ok(Step::Wait(ticket)),
         Submission::Overtaken(id) => answer(after(server, &id, document_id, actor)?),
-        Submission::Removing => answer(page_of("notice=copy-busy")),
+        Submission::Reserved => answer(page_of("notice=copy-busy")),
     }
 }
 
@@ -237,6 +242,7 @@ pub async fn remove_copy(
         }
         let query = match server.desk.remove_copy(&id, &copy_id, &person)? {
             RemovalAnswer::Done => format!("?copy={copy_id}"),
+            RemovalAnswer::Shared => "?notice=copy-shared".to_owned(),
             RemovalAnswer::Busy => "?notice=copy-busy".to_owned(),
             RemovalAnswer::NotFound => String::new(),
         };
@@ -253,7 +259,20 @@ struct RoutingPage {
     /// The entry, the time and the person.
     about: Option<String>,
     confirmed_by: Option<String>,
+    /// Why a demand for an undo changed nothing.
+    notice: Option<String>,
+    /// That an undo runs, or why it did not end.
+    undo: Option<UndoNotice>,
+    /// The way to the undo, when it may be asked for.
+    undo_link: Option<Link>,
+    /// The document in the queue where an undo put it.
+    document_link: Option<Link>,
     banner: Option<Banner>,
+}
+
+struct UndoNotice {
+    is_running: bool,
+    text: String,
 }
 
 /// The part of a page that shows a routing which is not over.
@@ -264,6 +283,11 @@ struct BannerFragment {
     banner: Option<Banner>,
 }
 
+#[derive(Deserialize)]
+pub struct ShowQuery {
+    notice: Option<String>,
+}
+
 /// What became of a routing: a page, or the answer to a page that waits for its end.
 pub async fn show(
     language: Language,
@@ -271,13 +295,15 @@ pub async fn show(
     State(server): State<Server>,
     Extension(context): Extension<Arc<Context>>,
     Path(id): Path<String>,
+    Query(ShowQuery { notice }): Query<ShowQuery>,
     headers: HeaderMap,
 ) -> Result<Response, Failure> {
     let page = Page::new(language, context);
     let asks_for_end = headers.contains_key("hx-request");
     blocking(language, move || {
         let banner = Banner::of(&server, &page, &id, None)?;
-        let routing = server.store.routing(&id)?.map(|detail| detail.routing);
+        let detail = server.store.routing(&id)?;
+        let routing = detail.as_ref().map(|detail| &detail.routing);
         let document_id = match &routing {
             Some(routing) => Some(routing.document_id.clone()),
             None => server.desk.ticket_of(&id).map(|ticket| ticket.document_id),
@@ -294,16 +320,45 @@ pub async fn show(
             let name = HeaderName::from_static("hx-redirect");
             return Ok((StatusCode::OK, [(name, address)]).into_response());
         }
+        let offer = routing.and_then(|routing| undo::offer(&server, &page, routing));
+        let mut document_link = None;
         let file = match server.store.find_document(&document_id)? {
-            Some(Place::InQueue(document)) => document.original_name,
+            Some(Place::InQueue(document)) => {
+                let is_undone = routing.map(|one| one.state) == Some(RoutingState::Undone);
+                if is_undone && page.may_see(&document.queue_id) {
+                    document_link = Some(Link {
+                        address: format!("/documents/{document_id}"),
+                        text: language.text("undo-open-document"),
+                    });
+                }
+                document.original_name
+            }
             _ => routing
-                .as_ref()
                 .map(|routing| routing.document_name.clone())
                 .unwrap_or_default(),
         };
+        let notice = match notice.as_deref() {
+            Some("undo-outdated") => Some(language.text("undo-outdated")),
+            Some("undo-busy") => Some(language.text("undo-busy")),
+            _ => None,
+        };
         let view = RoutingPage {
             file: quote(&file),
-            about: routing.as_ref().map(|routing| {
+            notice,
+            undo: detail
+                .as_ref()
+                .and_then(|detail| undo_notice(&page, detail, offer)),
+            undo_link: match offer {
+                Some(Offer::Undo) => Some("undo-ask"),
+                Some(Offer::Again) => Some("undo-again"),
+                Some(Offer::Running) | None => None,
+            }
+            .map(|key| Link {
+                address: format!("/routings/{id}/undo"),
+                text: language.text(key),
+            }),
+            document_link,
+            about: routing.map(|routing| {
                 let args = [
                     ("entry", routing.entry_label.clone()),
                     ("time", words::time(language, &routing.started_at)),
@@ -311,15 +366,41 @@ pub async fn show(
                 ];
                 language.text_with("history-routing-line", args)
             }),
-            confirmed_by: routing
-                .as_ref()
-                .and_then(|routing| confirmed_by(language, routing)),
+            confirmed_by: routing.and_then(|routing| confirmed_by(language, routing)),
             page,
             banner: Some(banner),
         };
         Ok::<_, Error>(render(StatusCode::OK, &view))
     })
     .await
+}
+
+/// What there is to say of an undo that is not done.
+fn undo_notice(page: &Page, detail: &Detail, offer: Option<Offer>) -> Option<UndoNotice> {
+    let undo = detail.undo.as_ref()?;
+    let language = page.language;
+    let is_running = match offer {
+        Some(Offer::Running) => true,
+        Some(Offer::Again) => false,
+        // It ended, or the person has nothing to do with it.
+        Some(Offer::Undo) | None => return None,
+    };
+    let text = if is_running {
+        language.text("undo-running")
+    } else {
+        let why = undo.reason.unwrap_or(UndoStop::InternalError);
+        let key = format!("undo-incomplete-{}", why.as_str().replace('_', "-"));
+        let destination = undo.reason_destination_id.as_ref();
+        let args = [
+            (
+                "destination",
+                destination.map_or_else(String::new, |id| page.destination(id)),
+            ),
+            ("time", words::time(language, &undo.started_at)),
+        ];
+        language.text_with(&key, args)
+    };
+    Some(UndoNotice { is_running, text })
 }
 
 fn confirmed_by(language: Language, routing: &Routing) -> Option<String> {
@@ -345,6 +426,8 @@ struct HistoryRow {
     outcome: String,
     actor: String,
     confirmed_by: Option<String>,
+    /// What leads to the undo of this routing.
+    undo: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -361,7 +444,7 @@ pub async fn history(
 ) -> Result<Response, Failure> {
     let page = Page::new(language, context);
     let mut routings = {
-        let store = server.store;
+        let store = server.store.clone();
         // One more tells whether there are older ones.
         blocking(language, move || {
             store.routings(before.as_deref(), PAGE_SIZE + 1)
@@ -373,7 +456,7 @@ pub async fn history(
     let last = routings.last().filter(|_| has_older);
     let older = last.map(|last| format!("/history?before={}", last.id));
     routings.retain(|routing| page.may_see(&routing.queue_id));
-    let rows = routings.iter().map(|routing| row(language, routing));
+    let rows = routings.iter().map(|routing| row(&server, &page, routing));
     let view = HistoryPage {
         rows: rows.collect(),
         page,
@@ -382,24 +465,40 @@ pub async fn history(
     Ok(render(StatusCode::OK, &view))
 }
 
-fn row(language: Language, routing: &Routing) -> HistoryRow {
+fn row(server: &Server, page: &Page, routing: &Routing) -> HistoryRow {
+    let language = page.language;
     let mark = match routing.state {
         RoutingState::Running => '…',
         RoutingState::Done => '✓',
         RoutingState::Refused | RoutingState::Failed | RoutingState::Incomplete => '✗',
+        RoutingState::Undone => '↶',
     };
     let key = format!("history-outcome-{}", routing.state.as_str());
     let mut outcome = language.text(&key);
     let more = match routing.state {
         RoutingState::Done => routing.only_missing.then_some("remaining"),
-        RoutingState::Running => None,
+        RoutingState::Running | RoutingState::Undone => None,
         _ => routing.left_copies.then_some("partial"),
     };
     if let Some(more) = more {
         outcome += " · ";
         outcome += &language.text(&format!("history-outcome-{more}"));
     }
+    let offer = undo::offer(server, page, routing);
+    if let Some(more) = match offer {
+        Some(Offer::Again) => Some("undo-incomplete"),
+        Some(Offer::Running) => Some("undo-running"),
+        Some(Offer::Undo) | None => None,
+    } {
+        outcome += " · ";
+        outcome += &language.text(&format!("history-outcome-{more}"));
+    }
     HistoryRow {
+        undo: match offer {
+            Some(Offer::Undo) => Some(language.text("undo-short")),
+            Some(Offer::Again) => Some(language.text("undo-again")),
+            Some(Offer::Running) | None => None,
+        },
         id: routing.id.clone(),
         time: words::time(language, &routing.started_at),
         name: quote(&routing.document_name),

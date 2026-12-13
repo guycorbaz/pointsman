@@ -9,6 +9,7 @@
 mod fs;
 mod recovery;
 mod tools;
+mod undo;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -30,6 +31,7 @@ use crate::task::{Bell, Work};
 use fs::{DestFs, Look, Place, Published, Rights, System};
 pub use tools::Removal;
 use tools::Tools;
+pub use undo::{Found, Obstacle, SettlingAnswer, Survey, UndoAnswer, UndoRefusal};
 
 /// How many names are tried for a copy: the document's own, then ` (2)` to ` (99)`.
 const NAMES: u32 = 99;
@@ -132,8 +134,9 @@ struct State {
     /// The id of the routing that has its turn.
     current: Option<String>,
     running: Option<Running>,
-    /// The documents with a copy that a person is having removed.
-    removing: HashSet<String>,
+    /// The documents that a demand of a person works on: the removal of a copy, an undo,
+    /// or the answer to an incident.
+    reserved: HashSet<String>,
     /// A routing that stopped halfway cannot be ended, and nothing is routed meanwhile.
     is_blocked: bool,
     is_over: bool,
@@ -193,8 +196,8 @@ pub enum Submission {
     Taken(Ticket),
     /// The page of the choice does not know this later routing of the document.
     Overtaken(String),
-    /// A person has a copy of the document removed.
-    Removing,
+    /// Another demand of a person about the document runs.
+    Reserved,
 }
 
 /// What a person's demand to remove a copy came to.
@@ -202,7 +205,9 @@ pub enum Submission {
 pub enum RemovalAnswer {
     /// Removed, or left in place: the state of the copy tells.
     Done,
-    /// The document is being routed, or another removal runs.
+    /// Left in place: another document that was sent counts on the same file.
+    Shared,
+    /// The document is being routed, or another demand about it runs.
     Busy,
     NotFound,
 }
@@ -230,8 +235,8 @@ impl Desk {
         if let Some(ticket) = state.tickets.get(document_id) {
             return Ok(Submission::Taken(ticket.clone()));
         }
-        if state.removing.contains(document_id) {
-            return Ok(Submission::Removing);
+        if state.reserved.contains(document_id) {
+            return Ok(Submission::Reserved);
         }
         let store = &self.shared.tools.store;
         if let Some(known) = known
@@ -326,15 +331,8 @@ impl Desk {
         copy_id: &str,
         person: &PersonActor,
     ) -> Result<RemovalAnswer, Error> {
-        let mut state = self.shared.state();
-        if state.tickets.contains_key(document_id) || state.removing.contains(document_id) {
+        let Some(_reserved) = self.reserve(document_id) else {
             return Ok(RemovalAnswer::Busy);
-        }
-        state.removing.insert(document_id.to_owned());
-        drop(state);
-        let _reserved = Reserved {
-            shared: &self.shared,
-            document_id,
         };
 
         let tools = &self.shared.tools;
@@ -350,7 +348,7 @@ impl Desk {
         let config = active
             .as_ref()
             .and_then(|active| active.config.as_ref().ok());
-        tools.remove_copy(
+        let removal = tools.remove_copy(
             &copy,
             &tools.store.fingerprint(document_id)?,
             config.and_then(|config| place(config, &copy.destination_id, &copy.folder)),
@@ -358,11 +356,28 @@ impl Desk {
             &|| {},
             (person.actor(), Right::Confirmed),
         )?;
-        Ok(RemovalAnswer::Done)
+        Ok(match removal {
+            Removal::Shared => RemovalAnswer::Shared,
+            _ => RemovalAnswer::Done,
+        })
+    }
+
+    /// Keeps a document for one demand. `None` while it waits to be routed, is routed, or
+    /// is kept for another demand.
+    fn reserve<'a>(&'a self, document_id: &'a str) -> Option<Reserved<'a>> {
+        let mut state = self.shared.state();
+        if state.tickets.contains_key(document_id) || state.reserved.contains(document_id) {
+            return None;
+        }
+        state.reserved.insert(document_id.to_owned());
+        Some(Reserved {
+            shared: &self.shared,
+            document_id,
+        })
     }
 }
 
-/// Lets a document be routed again, whatever ended the removal of its copy.
+/// Lets a document be routed again, whatever ended the demand about it.
 struct Reserved<'a> {
     shared: &'a Shared,
     document_id: &'a str,
@@ -370,7 +385,7 @@ struct Reserved<'a> {
 
 impl Drop for Reserved<'_> {
     fn drop(&mut self) {
-        self.shared.state().removing.remove(self.document_id);
+        self.shared.state().reserved.remove(self.document_id);
     }
 }
 
@@ -490,10 +505,11 @@ impl Executor {
         }
     }
 
-    /// Ends the routings that the last stop cut short. Must run before anything else
-    /// uses the documents.
+    /// Ends the routings that the last stop cut short, and closes its undos. Must run
+    /// before anything else uses the documents.
     pub fn recover(&self) -> Result<(), Error> {
-        recovery::run(&self.shared.tools)
+        recovery::routings(&self.shared.tools)?;
+        recovery::undos(&self.shared.tools)
     }
 
     fn tools(&self) -> &Tools {
@@ -791,7 +807,7 @@ impl Executor {
         person: &PersonActor,
     ) -> Result<(), Halt> {
         for copy in &begun.skipped {
-            if copy.state != CopyState::Present {
+            if !matches!(copy.state, CopyState::Present | CopyState::Left) {
                 continue;
             }
             self.go_on()?;
@@ -830,7 +846,7 @@ impl Executor {
                 (person.actor(), Right::Confirmed),
             )?;
             match removal {
-                Removal::NotOurs => begun.to_leave.push(copy.id.clone()),
+                Removal::Removed => {}
                 Removal::Failed => {
                     return Err(Trouble {
                         name: Some(copy.final_name.clone()),
@@ -838,7 +854,8 @@ impl Executor {
                     }
                     .into());
                 }
-                _ => {}
+                // Somebody has to know of it, whatever became of it.
+                _ => begun.to_leave.push(copy.id.clone()),
             }
         }
         Ok(())
@@ -1014,7 +1031,7 @@ impl Executor {
             )?;
             match removal {
                 Removal::Removed => removed.push(copy.destination_id),
-                Removal::NotAllowed => kept.push((copy, Kept::NotAllowed)),
+                Removal::NotAllowed | Removal::Shared => kept.push((copy, Kept::NotAllowed)),
                 Removal::Gone => kept.push((copy, Kept::Missing)),
                 Removal::Changed => kept.push((copy, Kept::Changed)),
                 Removal::Failed | Removal::NotOurs => kept.push((copy, Kept::IoError)),
@@ -1067,7 +1084,8 @@ impl Work for Executor {
 
     fn tick(&mut self) {
         if self.unfinished {
-            let recovered = self.recover();
+            // Not the undos: one may be running for a page.
+            let recovered = recovery::routings(&self.shared.tools);
             self.shared.state().is_blocked = recovered.is_err();
             if let Err(error) = recovered {
                 tracing::error!(%error, "a routing could not be ended");

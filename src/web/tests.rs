@@ -8,6 +8,7 @@ use tower::ServiceExt;
 
 mod configurator;
 mod routing;
+mod undo;
 
 use std::cell::RefCell;
 use std::time::Duration;

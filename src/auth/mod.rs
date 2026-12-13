@@ -105,6 +105,10 @@ pub enum Action {
     ConfirmHold,
     /// Have a delivered copy removed. Only a person may.
     RemoveCopy,
+    /// Take a completed routing back. Only a person may.
+    Undo,
+    /// Say how an incident about a copy was settled. Only a person may.
+    SettleIncident,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -120,7 +124,10 @@ pub fn may(actor: &Actor, action: Action, scope: Scope) -> bool {
     match (action, scope) {
         (Action::Configure, Scope::Install) => true,
         (Action::View | Action::Triage | Action::Route, Scope::Queue(_)) => true,
-        (Action::ConfirmHold | Action::RemoveCopy, Scope::Queue(_)) => is_person,
+        (
+            Action::ConfirmHold | Action::RemoveCopy | Action::Undo | Action::SettleIncident,
+            Scope::Queue(_),
+        ) => is_person,
         (Action::Configure, Scope::Queue(_)) | (_, Scope::Install) => false,
     }
 }

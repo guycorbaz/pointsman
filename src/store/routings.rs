@@ -13,6 +13,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde_json::{Value, json};
 
 use super::ids::IdGenerator;
+use super::incidents::{self, IncidentKind, Subject};
 use super::journal::{Event, record};
 use super::{Database, Error, Store, now, write};
 use crate::auth::{Actor, PersonActor};
@@ -135,7 +136,7 @@ pub struct Begun {
     pub skipped: Vec<Delivered>,
     /// The copies that the route leaves out and the person wants removed.
     pub to_remove: Vec<Delivered>,
-    /// The ids of those that stay.
+    /// The ids of those that stay, or that are no longer there as they were delivered.
     pub to_leave: Vec<String>,
 }
 
@@ -161,6 +162,7 @@ macro_rules! states {
         }
     };
 }
+pub(super) use states;
 
 states!(RoutingState {
     Running "running",
@@ -168,6 +170,7 @@ states!(RoutingState {
     Failed "failed",
     Refused "refused",
     Incomplete "incomplete",
+    Undone "undone",
 });
 
 states!(StepState {
@@ -274,11 +277,14 @@ pub struct Delivered {
     pub state: CopyState,
     /// As the destination was described when it received the copy.
     pub consumer: String,
+    /// Whether it has an incident, open or settled: nobody is asked about it again.
+    pub is_reported: bool,
 }
 
 const COPY: &str = "copies.id, step_id, copies.destination_id, copies.destination_path,
     copies.final_name, already_present, copies.state,
-    (SELECT consumer FROM steps WHERE steps.id = step_id)";
+    (SELECT consumer FROM steps WHERE steps.id = step_id),
+    EXISTS (SELECT 1 FROM incidents WHERE incidents.copy_id = copies.id)";
 
 impl Delivered {
     fn read(row: &Row) -> rusqlite::Result<Self> {
@@ -291,6 +297,7 @@ impl Delivered {
             already_present: row.get(5)?,
             state: row.get(6)?,
             consumer: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+            is_reported: row.get(8)?,
         })
     }
 
@@ -351,7 +358,7 @@ pub struct Failed {
 
 pub enum End<'a> {
     Done {
-        /// Ids of the copies that another route delivered and that stay.
+        /// Ids of the copies that the route leaves out and that Pointsman did not remove.
         left: &'a [String],
     },
     Refused(&'a [(String, Refusal)]),
@@ -453,15 +460,7 @@ impl Store {
         let mut database = self.database();
         let Database { connection, ids } = &mut *database;
         let transaction = write(connection)?;
-        let revision_id: Option<String> = transaction
-            .query_row(
-                "SELECT id FROM config_revisions WHERE number = ?1
-                 AND number = (SELECT MAX(number) FROM config_revisions)",
-                [revision],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(revision_id) = revision_id else {
+        let Some(revision_id) = revision_id(&transaction, revision)? else {
             return Ok(Beginning::RevisionChanged);
         };
         let actor = choice.person.actor();
@@ -529,11 +528,12 @@ impl Store {
         let covered: BTreeSet<&str> = destinations(plan.entry).collect();
         let (mut to_remove, mut to_leave) = (Vec::new(), Vec::new());
         for copy in plan.delivered {
-            if covered.contains(copy.destination_id.as_str()) || copy.state != CopyState::Present {
+            if covered.contains(copy.destination_id.as_str()) {
                 continue;
             }
+            let is_there = matches!(copy.state, CopyState::Present | CopyState::Left);
             match choice.decisions.copies.get(&copy.id) {
-                Some(CopyChoice::Remove) => to_remove.push(copy),
+                Some(CopyChoice::Remove) if is_there => to_remove.push(copy),
                 _ => to_leave.push(copy.id),
             }
         }
@@ -630,6 +630,11 @@ impl Store {
             End::Done { left } => {
                 for id in *left {
                     leave_copy(&transaction, ids, &at, &routing.document_id, id, actor)?;
+                }
+                report_left(&transaction, ids, &at, routing, left, actor)?;
+                for copy in &routing.skipped {
+                    // The copy is wanted where it is.
+                    incidents::close_about_copy(&transaction, ids, &at, actor, &copy.id)?;
                 }
                 transaction.execute(
                     "UPDATE steps SET state = 'done', ended_at = ?2
@@ -746,7 +751,7 @@ impl Store {
         let Database { connection, ids } = &mut *database;
         let transaction = write(connection)?;
         let at = now();
-        settle(&transaction, ids, &at, step, settled)?;
+        settle(&transaction, ids, &at, step, settled, actor)?;
         if let Some(state) = settled_state(settled) {
             let document_id: String = transaction.query_row(
                 "SELECT document_id FROM routings WHERE id = ?1",
@@ -833,7 +838,7 @@ impl Store {
             if step.state != StepState::Removing && *settled == Settled::Unknown {
                 uncertain.push(step.destination_id.as_str());
             }
-            settle(&transaction, ids, &at, step, *settled)?;
+            settle(&transaction, ids, &at, step, *settled, &Actor::startup())?;
         }
         let incomplete = RoutingState::Incomplete;
         close(&transaction, id, incomplete, Some("restarted"), None, &at)?;
@@ -876,6 +881,25 @@ impl Store {
         Ok(delivered(&self.database().connection, document_id)?)
     }
 
+    /// Whether another document that was sent, or is being sent, counts on the same file
+    /// as this copy: same folder, same name and same content.
+    pub fn is_shared(&self, copy: &Delivered) -> Result<bool, Error> {
+        let database = self.database();
+        Ok(database.connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM copies AS own
+                 JOIN documents AS mine ON mine.id = own.document_id
+                 JOIN documents AS theirs ON theirs.fingerprint = mine.fingerprint
+                     AND theirs.id <> mine.id AND theirs.state IN ('routed', 'routing')
+                 JOIN copies AS other ON other.document_id = theirs.id
+                     AND other.state IN ('present', 'left')
+                     AND other.destination_path = own.destination_path
+                     AND other.final_name = own.final_name
+                 WHERE own.id = ?1)",
+            [&copy.id],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn fingerprint(&self, document_id: &str) -> Result<String, Error> {
         let database = self.database();
         Ok(database.connection.query_row(
@@ -899,11 +923,26 @@ impl Store {
 }
 
 /// Fails when a change did not meet the state it expects.
-fn one(changed: usize) -> rusqlite::Result<()> {
+pub(super) fn one(changed: usize) -> rusqlite::Result<()> {
     match changed {
         1 => Ok(()),
         _ => Err(rusqlite::Error::StatementChangedRows(changed)),
     }
+}
+
+/// The id of the revision with this number, while it is the active one.
+pub(super) fn revision_id(
+    transaction: &Transaction,
+    number: i64,
+) -> rusqlite::Result<Option<String>> {
+    transaction
+        .query_row(
+            "SELECT id FROM config_revisions WHERE number = ?1
+             AND number = (SELECT MAX(number) FROM config_revisions)",
+            [number],
+            |row| row.get(0),
+        )
+        .optional()
 }
 
 /// Everything that must hold before a routing begins.
@@ -969,19 +1008,24 @@ fn plan<'c>(
 }
 
 /// The delivered copies that need a decision when this entry is chosen: its route has
-/// no copy for their destination. One that a person left earlier is decided.
+/// no copy for their destination. One that a person left earlier is decided, and so is
+/// one that an incident tells of.
 pub fn left_out<'d>(
     delivered: &'d [Delivered],
     entry: &'d Entry,
 ) -> impl Iterator<Item = &'d Delivered> {
     delivered.iter().filter(|copy| {
-        !matches!(copy.state, CopyState::Removed | CopyState::Left)
+        !copy.is_reported
+            && !matches!(copy.state, CopyState::Removed | CopyState::Left)
             && destinations(entry).all(|id| id != copy.destination_id)
     })
 }
 
 /// The copies of a document, the first one first.
-fn delivered(connection: &Connection, document_id: &str) -> rusqlite::Result<Vec<Delivered>> {
+pub(super) fn delivered(
+    connection: &Connection,
+    document_id: &str,
+) -> rusqlite::Result<Vec<Delivered>> {
     connection
         .prepare_cached(&format!(
             "SELECT {COPY} FROM copies WHERE document_id = ?1 ORDER BY published_at, id"
@@ -1198,7 +1242,8 @@ fn change(
     confirmed: bool,
 ) -> rusqlite::Result<()> {
     one(transaction.execute(
-        "UPDATE copies SET state = ?2, state_changed_at = ?3 WHERE id = ?1 AND state = 'present'",
+        "UPDATE copies SET state = ?2, state_changed_at = ?3
+         WHERE id = ?1 AND state IN ('present', 'left') AND state <> ?2",
         [&copy.id, state.as_str(), at],
     )?)?;
     // The file of a removed copy waits for its deletion under its temporary name.
@@ -1238,11 +1283,41 @@ fn change(
         revision_id: None,
         data,
     };
-    record(transaction, ids, at, actor, &event)
+    record(transaction, ids, at, actor, &event)?;
+    if state == CopyState::Removed {
+        incidents::close_about_copy(transaction, ids, at, actor, &copy.id)?;
+    }
+    Ok(())
 }
 
-/// Records that a person left a copy at a destination that the route leaves out.
-fn leave_copy(
+/// Opens an incident for each copy that the route leaves out and that stays downstream:
+/// somebody has to correct the records of its receiver.
+fn report_left(
+    transaction: &Transaction,
+    ids: &mut IdGenerator,
+    at: &str,
+    routing: &Begun,
+    left: &[String],
+    actor: &Actor,
+) -> rusqlite::Result<()> {
+    for copy in delivered(transaction, &routing.document_id)? {
+        if copy.already_present || copy.state == CopyState::Removed || !left.contains(&copy.id) {
+            continue;
+        }
+        let subject = Subject {
+            document_id: &routing.document_id,
+            routing_id: &routing.id,
+            copy: Some(&copy),
+        };
+        let kind = IncidentKind::CorrectionNeeded;
+        incidents::open(transaction, ids, at, actor, kind, &subject)?;
+    }
+    Ok(())
+}
+
+/// Records that a person left a copy at a destination, unless it is known to be gone,
+/// changed or left already.
+pub(super) fn leave_copy(
     transaction: &Transaction,
     ids: &mut IdGenerator,
     at: &str,
@@ -1341,6 +1416,7 @@ fn settle(
     at: &str,
     step: &Step,
     settled: Settled,
+    actor: &Actor,
 ) -> rusqlite::Result<()> {
     let set = |state: StepState| {
         one(transaction.execute(
@@ -1351,7 +1427,7 @@ fn settle(
     let copy = |state: CopyState| {
         transaction.execute(
             "UPDATE copies SET state = ?2, state_changed_at = ?3
-             WHERE step_id = ?1 AND state = 'present'",
+             WHERE step_id = ?1 AND state IN ('present', 'left')",
             [&step.id, state.as_str(), at],
         )
     };
@@ -1359,7 +1435,20 @@ fn settle(
         (StepState::Removing, Settled::Unknown) => Ok(()),
         (StepState::Removing, _) => {
             match settled {
-                Settled::Removed => copy(CopyState::Removed)?,
+                Settled::Removed => {
+                    let changed = copy(CopyState::Removed)?;
+                    let copy_id: Option<String> = transaction
+                        .query_row(
+                            "SELECT id FROM copies WHERE step_id = ?1",
+                            [&step.id],
+                            |row| row.get(0),
+                        )
+                        .optional()?;
+                    if let Some(id) = copy_id {
+                        incidents::close_about_copy(transaction, ids, at, actor, &id)?;
+                    }
+                    changed
+                }
                 Settled::Published(state) if state != CopyState::Present => copy(state)?,
                 _ => 0,
             };
@@ -1436,9 +1525,22 @@ pub(super) fn documents_needing(
         &format!(
             "SELECT destination_id, document_id FROM steps
              JOIN routings ON routings.id = routing_id
-             WHERE steps.state = 'uncertain'
+             WHERE steps.state IN ('uncertain', 'removing')
                AND document_id IN (SELECT id FROM documents WHERE state IN {in_queue})"
         ),
+    )?;
+    // What an undo needs to be started again until the routing is undone.
+    read(
+        "queue",
+        "SELECT undos.queue_id, undos.document_id FROM undos
+         JOIN routings ON routings.id = routing_id
+         WHERE routings.state = 'done' AND undos.state IN ('running', 'incomplete')",
+    )?;
+    read(
+        "destination",
+        "SELECT value, undos.document_id FROM undos
+         JOIN routings ON routings.id = routing_id, json_each(destinations)
+         WHERE routings.state = 'done' AND undos.state IN ('running', 'incomplete')",
     )?;
     for (document, reserved) in reservations {
         let mut need = |kind, id: &str| {
