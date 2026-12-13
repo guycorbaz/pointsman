@@ -37,6 +37,8 @@ struct ConfigPage {
     revision: Option<String>,
     /// Shown until every kind has an object.
     checklist: Vec<ChecklistItem>,
+    /// The way of a document, in its order.
+    path: Vec<PathStep>,
     ready: Option<Ready>,
     invalid_title: Option<String>,
     invalid: Vec<FindingLine>,
@@ -52,6 +54,13 @@ struct ChecklistItem {
     kind: Kind,
     text: String,
     is_done: bool,
+    /// The one to create now.
+    is_next: bool,
+}
+
+struct PathStep {
+    title: String,
+    text: String,
 }
 
 /// What the last save completed: a file can now reach a queue.
@@ -203,6 +212,7 @@ fn page_with_form(
             page,
             revision,
             checklist,
+            path: path(language),
             ready,
             invalid_title,
             invalid,
@@ -241,12 +251,26 @@ fn checklist(language: Language, config: &Config) -> Vec<ChecklistItem> {
     if is_complete(config) {
         return Vec::new();
     }
+    let next = Kind::ALL
+        .into_iter()
+        .find(|kind| !has_object(config, *kind));
     let item = |kind: Kind| ChecklistItem {
         kind,
         text: language.text(&format!("firstrun-{}", kind.name())),
         is_done: has_object(config, kind),
+        is_next: next == Some(kind),
     };
     Kind::ALL.into_iter().map(item).collect()
+}
+
+fn path(language: Language) -> Vec<PathStep> {
+    let step = |kind: Kind| PathStep {
+        title: language.text(&format!("configurator-{}-title", kind.name())),
+        text: language.text(&format!("configurator-path-{}", kind.name())),
+    };
+    [Kind::Input, Kind::Queue, Kind::Entry, Kind::Destination]
+        .map(step)
+        .into()
 }
 
 /// Says that Pointsman is ready, when the change from `before` to `after` made it so.

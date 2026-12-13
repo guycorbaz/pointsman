@@ -1,5 +1,27 @@
         <section class="panel">
           <h2>{{ form.title }}</h2>
+          {% if let Some(situations) = form.situations %}
+          <details class="situations"{% if form.is_new() %} open{% endif %}>
+            <summary>{{ page.language.text("configurator-situations") }}</summary>
+            <p>{{ page.language.text("configurator-situations-help") }}</p>
+            {% for situation in situations.list %}
+            <details>
+              <summary><h3>{{ situation.title }}</h3></summary>
+              <p>{{ situation.sign }}</p>
+              <dl>
+                {% for advice in situation.advice %}
+                <dt>{{ advice.label }}</dt>
+                <dd>{% if let Some(choice) = advice.choice %}<strong>{{ choice }}.</strong> {% endif %}{{ advice.reason }}</dd>
+                {% endfor %}
+              </dl>
+            </details>
+            {% endfor %}
+            <dl>
+              <dt>{{ situations.staging.label }}</dt>
+              <dd>{{ situations.staging.reason }}</dd>
+            </dl>
+          </details>
+          {% endif %}
           {# `autocomplete` off also keeps a browser from restoring an old revision number. #}
           <form class="object-form" method="post" action="{{ form.action }}" autocomplete="off" data-object-form{% if form.is_unsaved %} data-unsaved{% endif %}>
             {# The Enter key presses the first button of a form: it must save, not change a step. #}

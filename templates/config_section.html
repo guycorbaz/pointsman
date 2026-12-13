@@ -3,6 +3,7 @@
             <h2>{{ section.title }}</h2>
             <a class="button" href="/config/{{ section.kind.name() }}/new">{{ section.add }}</a>
           </div>
+          <p>{{ section.intro }}</p>
           {% if section.count == 0 %}
           <p class="muted">{{ section.none }}</p>
           {% endif %}

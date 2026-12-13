@@ -602,6 +602,13 @@ fn the_codes_and_english_messages_are_those_of_the_contract() {
             "{french}"
         );
         assert_ne!(&french, text);
+        // What is wrong, then what to do.
+        for text in [text, &french] {
+            // A path in the statement may hold ". " too; a sentence starts with a capital.
+            let mut sentences = text.split(". ").skip(1);
+            let has_next = sentences.any(|it| it.starts_with(char::is_uppercase));
+            assert!(has_next, "no next step: {text}");
+        }
     }
 }
 

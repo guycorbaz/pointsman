@@ -12,6 +12,8 @@ use crate::web::page::{InputLine, Page};
 pub struct Section {
     pub kind: Kind,
     pub title: String,
+    /// What its objects are, and how they relate to the others.
+    pub intro: String,
     pub add: String,
     /// What to say when there is no object.
     pub none: String,
@@ -88,6 +90,7 @@ pub fn sections(page: &Page, config: &Config, form: Option<&ObjectForm>) -> Vec<
         Section {
             kind,
             title: text("list"),
+            intro: text("intro"),
             add: text("add"),
             none: text("none"),
             count,

@@ -14,8 +14,15 @@ placeholder paths.
 ## In the browser
 
 While there is no configuration, every page leads to `/config`, which lists what to add, in
-this order: a destination, a queue, an input, and an entry with its route. Afterwards the
-same page lists every object, with a form for each and one for the settings.
+this order: a destination, a queue, an input, and an entry with its route. It marks the one to
+add next. Afterwards the same page lists every object, with a form for each and one for the
+settings. It also shows the path of a document: input, queue, entry, destinations.
+
+**Help.** The button *?* beside each setting says what the setting does, when to change it, and
+which value is safe when in doubt. Close the help with its button *Close*, with the *?* again,
+with the Escape key, or with a click elsewhere. It changes nothing in the form. The form of a
+destination also describes three typical situations, with the settings that suit each one: the
+application takes the files away, the folder keeps the files, or the behaviour is not known.
 
 - Each save adds a revision that changes that object only. A save with an error changes
   nothing, and the form keeps what was typed.
@@ -114,19 +121,19 @@ A folder that receives copies. Pointsman never creates it.
 | `id` | required | id |
 | `label` | the id | Name shown |
 | `path` | required | The folder. Two destinations cannot share one |
-| `consumer` | `"unknown"` | What the receiving application does with files here: `"takes"` them away, `"keeps"` them, or `"unknown"` |
+| `consumer` | `"unknown"` | What the receiving application does with files here: `"takes"` them away, `"keeps"` them, or `"unknown"`. It decides the order of the copies, `"takes"` first, and the words of the reports |
 | `allow_delete` | `false` | Pointsman may remove its own unchanged copies here without asking, after a failed routing or when a routing is undone |
 | `on_name_taken` | `"suffix"` | When another file has the same name: `"suffix"` adds a number, `"refuse"` fails the routing. Pointsman never overwrites a file |
-| `marker` | none | Relative path of a file that must exist before a copy: it shows that the share is mounted |
-| `marker_in_parent` | `false` | Look for the marker in the folder above `path` |
-| `staging` | none | Folder where copies are written before they move to `path`. It must exist under the same mount as `path`; best beside it, not inside |
+| `marker` | none | Relative path of a file that must exist before a copy: it shows that the share is mounted. Use one for each folder on a network share |
+| `marker_in_parent` | `false` | Look for the marker in the folder above `path`. Best when the application picks up or removes files that it does not know; that folder must be on the same share. When the share is mounted exactly at `path`, mount the folder above it instead, or use a subfolder of the share as `path` |
+| `staging` | none | Folder where copies are written before they move to `path`. It must exist under the same mount as `path`; best beside it, not inside. Needed when the application reads files whose name starts with a dot, or cannot ignore unfinished files |
 
 Advanced settings:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `watches_subfolders` | `false` | The receiving application also looks into subfolders; a `staging` folder inside `path` is then refused |
-| `file_mode` | unset | Mode of each copy, 3 or 4 octal digits such as `"0664"`, with read and write for the owner |
+| `watches_subfolders` | `false` | The receiving application also looks into subfolders; a `staging` folder inside `path` is then refused. It changes nothing else |
+| `file_mode` | unset | Mode of each copy, 3 or 4 octal digits such as `"0664"`, with read and write for the owner. Unset, a copy gets the usual permissions of new files. Whether the application can remove a copy depends on the rights of the folder |
 | `file_group` | unset | Numeric group of each copy, 0 to 4294967294; the container must be a member |
 | `copy_timeout` | `300` | Longest duration of one file operation, in seconds, 10 to 3600 |
 
@@ -316,11 +323,11 @@ in the queues are not affected.
 ## Warnings
 
 A warning never prevents a save or an import. After a save, the form stays open and shows
-each warning at its field.
+each warning at its field. Every error and warning says what is wrong, then what to do.
 
 | Code | Meaning |
 | --- | --- |
-| `path.missing_now` | An input, destination or staging folder does not exist now |
+| `path.missing_now` | An input, destination or staging folder does not exist now. Until it exists, Pointsman takes no file from it and refuses routes that use it |
 | `staging.other_mount` | The staging folder is under another mount than its destination, where a finished copy cannot be moved: mount one parent folder that holds both |
 | `staging.inside_destination` | The staging folder lies inside its destination, where the receiving application might see unfinished copies |
-| `allow_delete.not_takes` | `allow_delete` is on where files are not known to be taken away |
+| `allow_delete.not_takes` | `allow_delete` is on where files are not known to be taken away. Turn it off if anybody relies on the files there |

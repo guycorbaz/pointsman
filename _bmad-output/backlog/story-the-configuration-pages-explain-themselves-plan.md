@@ -3,14 +3,14 @@ title: 'The configuration pages explain themselves'
 type: feature
 ticket: 1
 created: '2026-12-13'
-status: ready-for-dev
-baseline_revision: ''
+status: built
+baseline_revision: 'ffabe5fff00e3f5227eb6234af6e75796e02c30a'
 route: full
 route_source: auto
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - AGENTS.md
@@ -71,14 +71,14 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `locales/{en,fr}/help.ftl` -- one message per setting with attributes `.what`, `.when`, `.safe` and, for text, number and path settings, `.example` -- the help texts
-- [ ] `src/web/config/form.rs`, `templates/config_field.html`, `config_controls.html`, `assets/app.css` -- help button and popover beside each label -- REQ-01 to 08
-- [ ] `src/web/config/{sections,mod}.rs`, `templates/config.html`, `config_section.html` -- section introductions, path of a document, next object of the first setup -- REQ-09 to 11
-- [ ] `templates/` and `locales/` -- three situations at the top of the destination form -- REQ-12 to 14
-- [ ] `locales/{en,fr}/config.ftl`, `contract.yaml` -- each message ends with what to do -- REQ-15
-- [ ] `docs/configuration.md` -- same facts as the help; how to open a help -- REQ-18
-- [ ] `AGENTS.md`, spine AD-6 -- rule: a new setting ships with its help in both languages -- story decision
-- [ ] `src/web/tests/configurator.rs`, `src/i18n/mod.rs` -- tests for each matrix row
+- [x] `locales/{en,fr}/help.ftl` -- one message per setting with attributes `.what`, `.when`, `.safe` and, for text, number and path settings, `.example` -- the help texts
+- [x] `src/web/config/form.rs`, `templates/config_field.html`, `config_controls.html`, `assets/app.css` -- help button and popover beside each label -- REQ-01 to 08
+- [x] `src/web/config/{sections,mod}.rs`, `templates/config.html`, `config_section.html` -- section introductions, path of a document, next object of the first setup -- REQ-09 to 11
+- [x] `templates/` and `locales/` -- three situations at the top of the destination form -- REQ-12 to 14
+- [x] `locales/{en,fr}/config.ftl`, `contract.yaml` -- each message ends with what to do -- REQ-15
+- [x] `docs/configuration.md` -- same facts as the help; how to open a help -- REQ-18
+- [x] `AGENTS.md`, spine AD-6 -- rule: a new setting ships with its help in both languages -- story decision
+- [x] `src/web/tests/configurator.rs`, `src/i18n/mod.rs` -- tests for each matrix row
 
 **Acceptance Criteria:**
 - REQ-05: WHEN a person presses the help button by tap, click, Enter or Space, the page shall show the help without a script.
@@ -89,9 +89,24 @@ context:
 
 ## Implementation Notes
 
+- The short help of "What happens to files here" said that the choice decides what Pointsman may clean up. The code uses it only for the order of the copies and the words of the reports, so that clause changed.
+- The help opens on the side of its button that has more room, above or below, and scrolls there when it is taller.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Pass 1, 2026-12-13, lens `quick` and the reading of the pages: high 0, medium 4, low 3, false 0, maybe-false 0. All patched.
+
+| Verdict | Finding | Route and evidence |
+|---|---|---|
+| medium | Two situations advised the marker in the folder above without "on the same share" | patch: above a mount point the marker always exists, so an unmounted share passes; condition and alternative added, also in `docs/destination-contract.md` |
+| low | "Keep the snapshot on" showed while it is off | patch: says to turn it on again |
+| medium | The file mode was said to let an application remove copies | patch: the rights of the folder decide; corrected in the help, the short help and the docs |
+| medium | `route.action` gave a next step for one of its three cases only | patch: one action in each step, with both forms |
+| low | `configurator-not-found` had no next step | patch: added |
+| low | The test of a next step could not fail for two codes | patch: proven to fail when the next step is deleted |
+| medium | The three situations pushed the first field down by 1000 px | patch: each one is closed under its title; the advice common to all shows once |
 
 ## Design Notes
 

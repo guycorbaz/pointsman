@@ -349,6 +349,8 @@ Plain, short, factual. Say what happened and what the person can do. Name destin
 
 ## Microcopy
 
+**Update (2026-12-13).** The story [The configuration pages explain themselves](../../../../backlog/story-the-configuration-pages-explain-themselves.md) reworded several helps and gave each validation message a next step. `locales/` holds the texts in force; the table below shows those of the first design.
+
 Fluent keys follow `<screen>-<element>` (spine conventions). Validation messages use the contract's rule: `config-<code>` with `.` and `_` turned into `-` (for example `ref.destination` → `config-ref-destination`); their English text is the contract's, which is normative, and the French text below is this spine's proposal for the story. Routing outcomes use `routing-refused-<code>` and `routing-failed-<code>` from the contract's journal codes, with `_` turned into `-`. UI labels of the configurator use the `configurator-` prefix, so they never collide with a code's key (arch-epic, Points with Sally). `{ $name }` marks a Fluent variable. French uses the same register (vous). Destination and input names in messages are their labels, or their ids when no label is set.
 
 | Key | English | French |

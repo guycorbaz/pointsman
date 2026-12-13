@@ -13,6 +13,7 @@ Watches an inbox folder and routes each incoming file through configurable route
 - Write everything that lands in the repository in English — code, comments, docs, commit messages, PR descriptions, planning artifacts in `_bmad-output/` — even when the conversation is in French.
 
 <!-- /bmad:context -->
+- A new setting of the configuration ships with its help in English and in French (`locales/*/help.ftl`), and with the same facts in `docs/configuration.md`.
 
 ## Running and verifying
 
