@@ -92,7 +92,7 @@ queue-no-entries = Cette file n'a pas encore d'entrée. Ajoutez-en une dans la c
 queue-routing-unavailable = L'envoi n'est pas encore disponible : ces entrées ne peuvent pas être choisies dans cette version.
 queue-skip = Passer au document suivant
 queue-empty = Rien en attente dans { $queue }.
-queue-empty-hint = Les nouveaux fichiers apparaissent ici environ une minute après leur dernière modification dans le dossier d'entrée.
+queue-empty-hint = Un nouveau fichier apparaît ici quand il n'a plus changé pendant le temps réglé pour son dossier d'entrée.
 
 # ---- The condition of a document ----
 

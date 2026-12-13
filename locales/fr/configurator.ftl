@@ -8,7 +8,7 @@ firstrun-input = Ajouter un dossier d'entrée
 firstrun-entry = Ajouter une entrée et son envoi
 firstrun-done = fait
 firstrun-or-import = Ou importer un fichier de configuration
-firstrun-ready = Pointsman est prêt. Les documents déposés dans { $input } apparaissent dans sa file après environ une minute.
+firstrun-ready = Pointsman est prêt. Un document déposé dans { $input } apparaît dans sa file quand il n'a plus changé pendant le temps réglé pour ce dossier.
 firstrun-open-queue = Ouvrir { $queue }
 
 # ---- The sections ----

@@ -304,7 +304,7 @@ Composition reference: [mockups/configurator.html](mockups/configurator.html), s
 3. A second path sits beside the checklist: "Or import a configuration file", opening the import step.
 4. Each object save adds a revision, as in normal use. An empty or partial configuration is valid (arch AD-22), so a configuration holding one destination saves.
 5. WHEN the first revision exists, the full nav bar appears. Queue views with no input feeding them show their empty state.
-6. WHEN the checklist is complete, the header shows "Pointsman is ready. Documents dropped into À traiter appear in its queue after about a minute." with a link to the queue.
+6. WHEN the checklist is complete, the header shows "Pointsman is ready. A document dropped into À traiter appears in its queue once it has stopped changing for the time set for that folder." with a link to the queue.
 
 ## Recent routings
 
@@ -357,7 +357,7 @@ Fluent keys follow `<screen>-<element>` (spine conventions). Validation messages
 | `queue-skip` | Skip to next document | Passer au document suivant |
 | `queue-no-preview` | No preview for this file type. | Pas d'aperçu pour ce type de fichier. |
 | `queue-empty` | Nothing waiting in { $queue }. | Rien en attente dans { $queue }. |
-| `queue-empty-hint` | New files appear here about a minute after they stop changing in the input folder. | Les nouveaux fichiers apparaissent ici environ une minute après leur dernière modification dans le dossier d'entrée. |
+| `queue-empty-hint` | A new file appears here once it has stopped changing for the time set for its input folder. | Un nouveau fichier apparaît ici quand il n'a plus changé pendant le temps réglé pour son dossier d'entrée. |
 | `queue-no-entries` | This queue has no entries yet. Add one in the configuration. | Cette file n'a pas encore d'entrée. Ajoutez-en une dans la configuration. |
 | `routing-running` | Routing { $file } to { $entry }… | Envoi de { $file } vers { $entry }… |
 | `routing-done` | { $file } sent to { $entry }: { $count } copies delivered and verified. | { $file } envoyé vers { $entry } : { $count } copies déposées et vérifiées. |
@@ -405,7 +405,7 @@ Fluent keys follow `<screen>-<element>` (spine conventions). Validation messages
 | `export-active` | Export the active configuration | Exporter la configuration active |
 | `firstrun-title` | Set up Pointsman | Configurer Pointsman |
 | `firstrun-or-import` | Or import a configuration file | Ou importer un fichier de configuration |
-| `firstrun-ready` | Pointsman is ready. Documents dropped into { $input } appear in its queue after about a minute. | Pointsman est prêt. Les documents déposés dans { $input } apparaissent dans sa file après environ une minute. |
+| `firstrun-ready` | Pointsman is ready. A document dropped into { $input } appears in its queue once it has stopped changing for the time set for that folder. | Pointsman est prêt. Un document déposé dans { $input } apparaît dans sa file quand il n'a plus changé pendant le temps réglé pour ce dossier. |
 | `input-unavailable` | The input { $input } is unavailable: { $reason }. Other inputs keep working. | L'entrée { $input } est indisponible : { $reason }. Les autres entrées continuent de fonctionner. |
 | `input-source-kept` | Pointsman cannot delete files from the input { $input }: { $reason }. Documents are taken, but their source files stay. | Pointsman ne peut pas supprimer les fichiers de l'entrée { $input } : { $reason }. Les documents sont pris, mais leurs fichiers source restent. |
 | `queue-download` | Download | Télécharger |
@@ -693,7 +693,7 @@ Anna, a household user, on the iPad, Tuesday evening. She scanned an electricity
 
 Failure branch: the Kesh share is not mounted (UJ-4). Step 6 shows "Not routed. The destination Kesh famille is missing. Nothing was copied. The document stays in this queue." The invoice stays on screen. Anna taps "Skip to next document" and tells the administrator. (E10 "Alerts" adds the email.)
 
-Edge: the scanner is still writing a long stack. The file does not appear until it is stable (INV-7); the empty state explains "about a minute".
+Edge: the scanner is still writing a long stack. The file does not appear until it is stable (INV-7); the empty state explains the wait.
 
 ### Flow 2 — The administrator sets up Pointsman on an empty database (first run)
 
@@ -705,7 +705,7 @@ The administrator, on the PC, just after installing the image.
 4. The administrator adds the queue "À traiter".
 5. The administrator adds the input "A_traiter", picks its folder and the queue "À traiter"; defaults 10 s and 60 s stay.
 6. The administrator adds the entry "Comptabilité famille" with its description, queue "À traiter", and two copy steps: Kesh famille, then Paperless. "Release the original" closes the route.
-7. **Climax:** the header reads "Pointsman is ready. Documents dropped into A_traiter appear in its queue after about a minute." The administrator drops a test PDF and routes it (Flow 1).
+7. **Climax:** the header reads "Pointsman is ready. A document dropped into A_traiter appears in its queue once it has stopped changing for the time set for that folder." The administrator drops a test PDF and routes it (Flow 1).
 
 Failure branch: in step 6 the administrator removes the destination Kesh famille while the entry still uses it. The save is refused; the summary reads "Entry Comptabilité famille, step 1: the destination kesh-famille does not exist." with a link to the step row.
 

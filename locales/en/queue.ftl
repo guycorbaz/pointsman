@@ -72,7 +72,7 @@ queue-no-entries = This queue has no entries yet. Add one in the configuration.
 queue-routing-unavailable = Routing is not available yet: these entries cannot be chosen in this version.
 queue-skip = Skip to next document
 queue-empty = Nothing waiting in { $queue }.
-queue-empty-hint = New files appear here about a minute after they stop changing in the input folder.
+queue-empty-hint = A new file appears here once it has stopped changing for the time set for its input folder.
 
 # ---- The condition of a document ----
 

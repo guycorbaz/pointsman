@@ -8,7 +8,7 @@ firstrun-input = Add an input
 firstrun-entry = Add an entry and its route
 firstrun-done = done
 firstrun-or-import = Or import a configuration file
-firstrun-ready = Pointsman is ready. Documents dropped into { $input } appear in its queue after about a minute.
+firstrun-ready = Pointsman is ready. A document dropped into { $input } appears in its queue once it has stopped changing for the time set for that folder.
 firstrun-open-queue = Open { $queue }
 
 # ---- The sections ----

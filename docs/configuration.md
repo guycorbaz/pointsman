@@ -245,6 +245,13 @@ Such a client can pause in the middle of a file for longer than a scanner does. 
 input a longer `quiet_period`, for example `600`. `check_complete` helps only with PDF and
 JPEG files.
 
+The client must also see that Pointsman removed the file. Synology Drive does not when
+Pointsman runs in a container on the NAS: the file stays on every computer, and comes back as
+a new document if someone changes it there. For such a folder, use a network share, or a
+client that scans the whole folder again from time to time.
+
+Windows may add `desktop.ini` and `Thumbs.db` to a shared folder. Name them in `ignore`.
+
 ### What the read-back proves
 
 Before it deletes a source, Pointsman syncs its copy, asks the system to drop the copy from

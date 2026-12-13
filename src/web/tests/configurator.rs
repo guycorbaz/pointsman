@@ -192,7 +192,7 @@ async fn the_first_switch_is_set_with_four_saves() {
             contains_all(
                 &page.body,
                 &[
-                    "Documents dropped into scans appear",
+                    "A document dropped into scans appears",
                     "href=\"/queues/a-trier\">Open À trier<",
                 ],
             );
@@ -794,7 +794,7 @@ async fn an_import_that_completes_the_checklist_says_so() {
     contains_all(
         &page,
         &[
-            "Pointsman is ready. Documents dropped into scans appear",
+            "Pointsman is ready. A document dropped into scans appears",
             "href=\"/queues/inbox\">Open Inbox<",
         ],
     );
