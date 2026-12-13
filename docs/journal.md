@@ -44,17 +44,36 @@ was active.
 | `original_name` | Name of the file |
 | `size` | Size in bytes |
 | `fingerprint` | SHA-256 of the content, in lowercase hexadecimal |
-| `state` | `queued` |
+| `state` | `queued`, or `held` when the document waits for a person |
+| `held_reason` | With `held`: `duplicate` |
+| `duplicate_of` | With `held`: the latest document taken before with the same content |
+
+### `document.held`
+
+A document waits for a person before it can be routed. For a duplicate, it follows
+`document.taken` in the same transaction. Refers to `document_id`.
+
+| Key | Content |
+| --- | --- |
+| `reason` | `duplicate` |
+| `duplicate_of` | The latest document taken before with the same content |
 
 ### `document.source_kept`
 
-The document was taken, but its file could not be deleted from the input. Written once per
-document, even when later attempts fail too. Refers to `document_id`.
+The document was taken, but its file could not be deleted from the input, or came back and
+could not be deleted again. Written once per document, even when later attempts fail too.
+Refers to `document_id`.
 
 | Key | Content |
 | --- | --- |
 | `input_id` | Input that still holds the file |
 | `reason` | `permission_denied`, `read_only_filesystem`, `copy_unverified` (the stored copy cannot be read back, so the file is not deleted), or `other` |
+
+### `document.source_reappeared`
+
+A file that Pointsman had taken and deleted came back unchanged, and was deleted again. Its
+only key is `input_id`, the input where it was found. Refers to `document_id`, the document
+it was taken as. Written once per deletion.
 
 ### `input.unavailable`
 

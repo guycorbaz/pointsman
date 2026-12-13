@@ -10,7 +10,7 @@ use crate::auth::PersonActor;
 use crate::config::IMPORT_LIMIT;
 use crate::intake::tests::Fake;
 use crate::intake::{InputStatus, Reason, SourceKept, Unavailable};
-use crate::store::tests::{MINIMAL, add_document, configuration, leave_queue, raw};
+use crate::store::tests::{MINIMAL, add_document, add_duplicate, configuration, leave_queue, raw};
 use crate::store::{Activation, Source};
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -113,6 +113,21 @@ impl App {
     /// Adds a document to the queue `inbox`.
     fn add(&self, name: &str, content: &[u8]) -> String {
         add_document(&self.store, name, content)
+    }
+
+    /// Adds a document with the content of another one: it is held.
+    fn add_duplicate(&self, name: &str, of: &str) -> String {
+        add_duplicate(&self.store, name, b"x", of)
+    }
+
+    fn states(&self) -> Vec<String> {
+        raw(self.folder.path())
+            .prepare("SELECT state FROM documents ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
     }
 
     fn set_status(&self, input: &str, status: InputStatus) {
@@ -1113,4 +1128,146 @@ async fn with_an_invalid_configuration_the_documents_stay_within_reach() {
         &["a.pdf", &id, "The active configuration has errors"],
     );
     assert!(!page.contains("This queue has no entries yet."));
+}
+
+#[tokio::test]
+async fn a_held_document_says_why_and_leads_to_the_earlier_one() {
+    let app = App::with_queue();
+    let first = app.add("first <1>.pdf", b"x");
+    let held = app.add_duplicate("second.pdf", &first);
+    let uri = format!("/documents/{held}");
+    let link = format!("<a href=\"/documents/{first}\">");
+    let page = app.get(&uri).await.body;
+    let title = "Held: same content already waiting";
+    contains_all(
+        &page,
+        &[
+            "is already waiting in À &#60;trier&#62; (file first &#60;1&#62;.pdf). \
+             Routing both may deliver it twice.",
+            &format!("{link}See the earlier document</a>"),
+            "<iframe",
+            "Skip to next document",
+        ],
+    );
+    assert_eq!(page.matches(title).count(), 2, "badge and panel: {page}");
+    assert!(position(&page, title) < position(&page, "second.pdf</h1>") + 200);
+    let panel = position(&page, "class=\"condition-panel\"");
+    assert!(position(&page, "class=\"entry-column\"") < panel);
+    assert!(panel < position(&page, "class=\"entry\""));
+    // No way out but the skip, the file and the other documents.
+    assert_eq!(page.matches("<form").count(), 1);
+    for text in ["Discard", "discard", "Delete", "delete", "Trash", "trash"] {
+        assert!(!page.contains(text), "{text}: {page}");
+    }
+    contains_all(
+        &app.get_in(&uri, "fr").await.body,
+        &[
+            "Retenu : même contenu déjà en attente",
+            "attend déjà dans À &#60;trier&#62; (fichier first &#60;1&#62;.pdf)",
+            &format!("{link}Voir le document précédent</a>"),
+        ],
+    );
+    let page = app.get(&format!("/documents/{first}")).await.body;
+    assert!(!page.contains("condition-"), "{page}");
+
+    leave_queue(app.folder.path(), &first);
+    let page = app.get(&uri).await.body;
+    contains_all(
+        &page,
+        &[
+            "Held: same content taken before",
+            "Pointsman took a file with the same content before.",
+        ],
+    );
+    assert!(!page.contains(&first), "{page}");
+    assert!(!page.contains(title), "{page}");
+    contains_all(
+        &app.get_in(&uri, "fr").await.body,
+        &["Retenu : même contenu déjà pris"],
+    );
+}
+
+#[tokio::test]
+async fn a_held_document_needs_attention_on_every_page() {
+    let app = App::with_queue();
+    let first = app.add("a.pdf", b"x");
+    let dot = "class=\"attention-dot\"";
+    assert!(!app.get("/config").await.body.contains(dot));
+    assert_eq!(app.get("/").await.status, StatusCode::SEE_OTHER);
+
+    app.add_duplicate("b.pdf", &first);
+    let page = app.get("/").await;
+    assert_eq!(page.status, StatusCode::OK);
+    contains_all(&page.body, &["2 documents<", ">1 held<", dot]);
+    contains_all(&app.get_in("/", "fr").await.body, &[">1 retenu<"]);
+    contains_all(&app.get("/config").await.body, &[dot, "needs attention"]);
+    contains_all(
+        &app.get_in("/config", "fr").await.body,
+        &["demande votre attention"],
+    );
+
+    let list = app.get("/queues/inbox/documents").await.body;
+    assert_eq!(list.matches("class=\"condition-badge\"").count(), 1);
+    assert!(position(&list, "b.pdf") < position(&list, "Held: same content already waiting"));
+}
+
+#[tokio::test]
+async fn no_request_releases_a_held_document() {
+    let app = App::with_queue();
+    let first = app.add("a.pdf", b"x");
+    let held = app.add_duplicate("b.pdf", &first);
+    let last = app.add("c.pdf", b"y");
+    let states = app.states();
+    assert_eq!(states, ["queued", "held", "queued"]);
+
+    // In its place: the skip of the first leads to it, its own to the last.
+    for (current, next) in [(&first, &held), (&held, &last), (&last, &first)] {
+        let answer = app.post(&format!("/documents/{current}/skip")).await;
+        assert_eq!(answer.headers[LOCATION], *format!("/documents/{next}"));
+    }
+    for (uri, expected) in [("", 200), ("/file", 200)] {
+        let answer = app.get(&format!("/documents/{held}{uri}")).await;
+        assert_eq!(answer.status.as_u16(), expected, "{uri}");
+    }
+    for (action, expected) in [
+        ("claim", 204),
+        ("route", 404),
+        ("confirm", 404),
+        ("discard", 404),
+    ] {
+        let uri = format!("/documents/{held}/{action}?confirm_hold=true");
+        assert_eq!(app.post(&uri).await.status.as_u16(), expected, "{action}");
+    }
+    for uri in ["/", "/queues/inbox", "/queues/inbox/documents", "/config"] {
+        assert_eq!(app.get(uri).await.status, StatusCode::OK, "{uri}");
+    }
+    app.activate(&with_entries().replace("Scanner", "Other"));
+    assert_eq!(app.states(), states);
+}
+
+#[tokio::test]
+async fn an_earlier_document_in_a_queue_out_of_sight_is_not_revealed() {
+    let app = App::with_queue();
+    let first = app.add("secret-name.pdf", b"x");
+    let held = app.add_duplicate("b.pdf", &first);
+    // As for a person who may not see its queue: the context lacks it.
+    raw(app.folder.path())
+        .execute(
+            "UPDATE documents SET queue_id = 'elsewhere' WHERE id = ?1",
+            [&first],
+        )
+        .unwrap();
+    let page = app.get(&format!("/documents/{held}")).await.body;
+    contains_all(
+        &page,
+        &["Pointsman took a file with the same content before."],
+    );
+    let list = app.get("/queues/inbox/documents").await.body;
+    for (body, titles) in [(page, 2), (list, 1)] {
+        let title = "Held: same content taken before";
+        assert_eq!(body.matches(title).count(), titles, "{body}");
+        for text in ["already waiting", "secret-name", "elsewhere", &first] {
+            assert!(!body.contains(text), "{text}: {body}");
+        }
+    }
 }

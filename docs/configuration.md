@@ -124,7 +124,7 @@ A folder Pointsman takes files from. See [How files are taken](#how-files-are-ta
 | `scan_interval` | `10` | Seconds between two looks at the folder, 2 to 3600 |
 | `quiet_period` | `60` | Seconds a file must stay unchanged before it is taken, 5 to 86400 |
 | `check_complete` | `true` | Take a PDF or JPEG file only when it ends as a complete one |
-| `reappear_days` | `7` | Days during which an identical file that comes back is deleted again, 0 to 90; 0 turns this off |
+| `reappear_days` | `7` | Days during which an identical file that comes back is deleted again, 0 to 90; 0 turns this off. See [Files that come back](#files-that-come-back) |
 | `ignore` | `[]` | Patterns of file names to leave alone, such as `"*.tmp"` or `"@eaDir"`, each of 1 to 200 characters |
 
 ### `[[entry]]`
@@ -171,6 +171,25 @@ These files are never taken; the overview counts them by reason:
 
 `ignore` also applies to the names of subfolders. A Synology NAS creates a folder `@eaDir`
 beside the files it indexes: with `ignore = ["@eaDir"]`, its content is not counted.
+
+### Documents with the same content
+
+Pointsman holds a document when it already took one with the same content, under any name and
+from any input. The document keeps its place in its queue; its page says why it is held and
+leads to the earlier document, and the queue is marked in the navigation. It waits until a
+person confirms it, which will be possible once routing is available. No setting turns this
+off.
+
+### Files that come back
+
+Some synchronisation clients put a deleted file back. When a file comes back to the same path
+with the same size, modification time and content within `reappear_days` of its last deletion,
+Pointsman deletes it again, writes it to the [journal](journal.md), and makes no new document.
+It does so only after it has read back its own copy of the document; when that copy is missing
+or damaged, the file stays and the pages say so.
+
+After that time, or with `reappear_days = 0`, the file is taken as a new one. Its content was
+taken before, so the document is held.
 
 ### Scanning campaigns
 

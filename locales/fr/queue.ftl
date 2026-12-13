@@ -8,6 +8,11 @@ overview-count =
        *[other] { $count } documents
     }
 overview-oldest = Le plus ancien attend depuis { $age }
+overview-held =
+    { $count ->
+        [one] { $count } retenu
+       *[other] { $count } retenus
+    }
 
 # ---- The state of the inputs ----
 
@@ -88,5 +93,16 @@ queue-routing-unavailable = L'envoi n'est pas encore disponible : ces entrées n
 queue-skip = Passer au document suivant
 queue-empty = Rien en attente dans { $queue }.
 queue-empty-hint = Les nouveaux fichiers apparaissent ici environ une minute après leur dernière modification dans le dossier d'entrée.
+
+# ---- The condition of a document ----
+
+document-held-duplicate-queued-title = Retenu : même contenu déjà en attente
+document-held-duplicate-queued = Un fichier au contenu identique attend déjà dans { $queue } (fichier { $file }). Envoyer les deux risque de le livrer deux fois.
+document-held-duplicate-taken-title = Retenu : même contenu déjà pris
+document-held-duplicate-taken = Pointsman a déjà pris un fichier au contenu identique. Envoyer celui-ci risque de le livrer deux fois.
+document-held-earlier-document-link = Voir le document précédent
+
+# ---- Refusals ----
+
 queue-not-found = Cette file n'existe pas.
 document-not-found = Ce document n'existe pas.

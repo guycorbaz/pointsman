@@ -35,6 +35,13 @@ pub struct QueueLine {
     pub waiting: Waiting,
 }
 
+impl QueueLine {
+    /// Whether a document of this queue needs more than its turn.
+    pub fn needs_attention(&self) -> bool {
+        self.waiting.held > 0
+    }
+}
+
 pub struct InputLine {
     pub label: String,
     /// `None` before the first scan.
@@ -61,6 +68,7 @@ impl Context {
         let mut waiting = server.store.waiting()?;
         let nothing = Waiting {
             count: 0,
+            held: 0,
             oldest: None,
         };
         let (mut queues, inputs, space) = match &revision.config {

@@ -24,7 +24,8 @@ Planned features:
 
 Status: early development. The program imports and exports its configuration
 ([docs/configuration.md](docs/configuration.md)), takes the files of its input folders into
-queues, and shows each document with a preview. It does not route them yet. A file that was
+queues, and shows each document with a preview. A document whose content was taken before is
+held, with a link to the earlier one. It does not route documents yet. A file that was
 taken leaves its input folder and stays in Pointsman's data folder: use test folders, or
 copies of your files, until routing is available.
 

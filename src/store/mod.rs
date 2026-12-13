@@ -22,7 +22,7 @@ use serde_json::json;
 
 use crate::auth::{Actor, ConfigActor};
 use crate::config::{self, Code, Config, Finding};
-pub use documents::{Document, NewDocument, Place, SourceVersion, Taking, Waiting};
+pub use documents::{Document, Earlier, Hold, NewDocument, Place, SourceVersion, Taking, Waiting};
 use ids::IdGenerator;
 use journal::Event;
 pub use journal::Pause;

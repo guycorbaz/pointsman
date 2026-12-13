@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use jiff::Timestamp;
 
-use super::page::{Context, InputLine, Page, render};
+use super::page::{Context, InputLine, Page, QueueLine, render};
 use super::words;
 use crate::i18n::Language;
 use crate::intake::{InputStatus, Reason, Space};
@@ -27,6 +27,7 @@ struct QueueRow {
     label: String,
     count: String,
     oldest: Option<String>,
+    held: Option<String>,
 }
 
 struct InputRow {
@@ -61,6 +62,9 @@ pub async fn show(language: Language, Extension(context): Extension<Arc<Context>
                 let age = words::age(language, oldest, now);
                 language.text_with("overview-oldest", [("age", age)])
             }),
+            held: queue
+                .needs_attention()
+                .then(|| language.text_with("overview-held", [("count", queue.waiting.held)])),
         })
         .collect();
     let has_news = |input: &InputLine| {
@@ -90,6 +94,7 @@ pub async fn show(language: Language, Extension(context): Extension<Arc<Context>
 fn needs_attention(context: &Context) -> bool {
     context.is_invalid()
         || context.space != Space::Enough
+        || context.queues.iter().any(QueueLine::needs_attention)
         || context
             .inputs
             .iter()

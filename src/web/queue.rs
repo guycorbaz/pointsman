@@ -17,7 +17,7 @@ use super::{Server, words};
 use crate::auth::{self, Action, PersonActor, Scope};
 use crate::config::quote;
 use crate::i18n::{FluentValue, Language};
-use crate::store::{Document, Error, Place};
+use crate::store::{Document, Error, Hold, Place};
 
 #[derive(Template)]
 #[template(path = "queue.html")]
@@ -45,6 +45,15 @@ struct Shown {
     taken: String,
     preview: Option<Preview>,
     is_readable: bool,
+    condition: Option<Condition>,
+}
+
+/// Why a document waits for a person, beyond its turn.
+struct Condition {
+    title: String,
+    text: String,
+    /// The earlier document, when its page still exists.
+    earlier_id: Option<String>,
 }
 
 struct EntryButton {
@@ -73,6 +82,7 @@ struct DocumentRow {
     name: String,
     short_name: String,
     taken: String,
+    condition: Option<String>,
     is_current: bool,
 }
 
@@ -210,6 +220,35 @@ fn shown(server: &Server, page: &Page, document: &Document) -> Shown {
         ),
         preview: file::preview(&document.original_name),
         is_readable: file::is_readable(&server.store, document),
+        condition: document.hold.as_ref().map(|hold| condition(page, hold)),
+    }
+}
+
+/// What the panel and the badges say. The earlier document is named only while it waits
+/// in a queue that the person may see.
+fn condition(page: &Page, hold: &Hold) -> Condition {
+    let language = page.language;
+    let queue = hold
+        .earlier_queue_id
+        .as_ref()
+        .and_then(|id| page.context.queue(id));
+    match queue {
+        Some(queue) => Condition {
+            title: language.text("document-held-duplicate-queued-title"),
+            text: language.text_with(
+                "document-held-duplicate-queued",
+                [
+                    ("queue", queue.label.clone()),
+                    ("file", words::short_name(&hold.earlier_name)),
+                ],
+            ),
+            earlier_id: Some(hold.earlier_id.clone()),
+        },
+        None => Condition {
+            title: language.text("document-held-duplicate-taken-title"),
+            text: language.text("document-held-duplicate-taken"),
+            earlier_id: None,
+        },
     }
 }
 
@@ -243,6 +282,10 @@ pub async fn list(
             name: quote(&document.original_name),
             short_name: words::short_name(&document.original_name),
             taken: words::time(language, &document.taken_at),
+            condition: document
+                .hold
+                .as_ref()
+                .map(|hold| condition(&page, hold).title),
             is_current: current.as_ref() == Some(&document.id),
             id: document.id,
         })

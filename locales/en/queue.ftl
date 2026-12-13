@@ -8,6 +8,7 @@ overview-count =
        *[other] { $count } documents
     }
 overview-oldest = Oldest waiting: { $age }
+overview-held = { $count } held
 
 # ---- The state of the inputs ----
 
@@ -72,5 +73,16 @@ queue-routing-unavailable = Routing is not available yet: these entries cannot b
 queue-skip = Skip to next document
 queue-empty = Nothing waiting in { $queue }.
 queue-empty-hint = New files appear here about a minute after they stop changing in the input folder.
+
+# ---- The condition of a document ----
+
+document-held-duplicate-queued-title = Held: same content already waiting
+document-held-duplicate-queued = A file with the same content is already waiting in { $queue } (file { $file }). Routing both may deliver it twice.
+document-held-duplicate-taken-title = Held: same content taken before
+document-held-duplicate-taken = Pointsman took a file with the same content before. Routing this one may deliver it twice.
+document-held-earlier-document-link = See the earlier document
+
+# ---- Refusals ----
+
 queue-not-found = There is no such queue.
 document-not-found = There is no such document.

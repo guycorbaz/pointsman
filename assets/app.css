@@ -15,6 +15,7 @@
   --danger-surface: #fcebea;
   --warning: #7a5200;
   --warning-surface: #fff3d6;
+  --attention: #f2b84b;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --touch-target: 44px;
 }
@@ -249,6 +250,55 @@ input[type="file"] {
   font-size: 13px;
 }
 
+.attention-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--attention);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- Condition of a document ---- */
+
+.condition-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--warning);
+  border-radius: 9999px;
+  background: var(--warning-surface);
+  color: var(--warning);
+  font-size: 13px;
+}
+
+.condition-panel {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--warning);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: var(--warning-surface);
+  overflow-wrap: anywhere;
+}
+
+.condition-panel p {
+  margin: 0;
+}
+
+.condition-panel a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  color: var(--primary);
+}
+
 /* ---- Overview ---- */
 
 .rows {
@@ -341,6 +391,13 @@ main.wide > .box {
 
 .document-title h1 {
   overflow-wrap: anywhere;
+}
+
+.document-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
 }
 
 .document-title .muted {

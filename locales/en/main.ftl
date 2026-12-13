@@ -2,6 +2,7 @@ app-name = Pointsman
 app-version = Version { $version }
 nav-label = Main navigation
 nav-configuration = Configuration
+nav-needs-attention = needs attention
 request-cross-site-refused = This change was refused because it did not come from a Pointsman page. Nothing changed. Reload the page and try again.
 error-title = Error
 error-internal = Pointsman could not complete this request because of an internal error. The log of the container tells more.

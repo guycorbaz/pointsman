@@ -185,11 +185,11 @@ journal:
       data: { input_id: str, queue_id: str, original_name: str, size: int, fingerprint: str, state: "queued|held", held_reason: "duplicate (when held)", duplicate_of: "document id (when held)" }
       state_change: "none → queued, or none → held"
     document.held:
-      when: a restore holds a queued document (AD-42)
-      actor: "system:startup"
+      when: intake commits a duplicate, right after document.taken (AD-40); or a restore holds a queued document (AD-42)
+      actor: "system:intake (duplicate) | system:startup (restored)"
       refs: [document_id]
-      data: { reason: restored }
-      state_change: "queued → held"
+      data: { reason: "duplicate|restored", duplicate_of: "document id (when duplicate)" }
+      state_change: "none → held (duplicate), or queued → held (restored)"
     document.confirmed:
       when: a person releases a hold (person-only, spine AD-38)
       refs: [document_id]

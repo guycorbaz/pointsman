@@ -1,6 +1,7 @@
 use tempfile::TempDir;
 
 use super::claims::LEASE;
+use super::documents::EARLIER_DOCUMENTS;
 use super::*;
 use crate::auth::PersonActor;
 
@@ -321,13 +322,34 @@ fn with_documents(number: usize) -> (TempDir, Store, Vec<String>) {
     (folder, store, ids)
 }
 
-/// Adds a document to the queue `inbox` of the active revision, with its file.
+/// Adds a document to the queue `inbox` of the active revision, with its file and a
+/// fingerprint of its own, whatever the content.
 pub fn add_document(store: &Store, name: &str, content: &[u8]) -> String {
     let id = store.new_document_id().unwrap();
+    let fingerprint = format!("{:0>64}", id.replace('-', ""));
+    take(store, &id, name, content, &fingerprint);
+    id
+}
+
+/// Adds a document as `add_document` does, with the fingerprint of another one.
+pub fn add_duplicate(store: &Store, name: &str, content: &[u8], of: &str) -> String {
+    let id = store.new_document_id().unwrap();
+    let fingerprint: String = raw(store.data_folder())
+        .query_row(
+            "SELECT fingerprint FROM documents WHERE id = ?1",
+            [of],
+            |row| row.get(0),
+        )
+        .unwrap();
+    take(store, &id, name, content, &fingerprint);
+    id
+}
+
+fn take(store: &Store, id: &str, name: &str, content: &[u8], fingerprint: &str) {
     fs::create_dir_all(store.documents_folder()).unwrap();
-    fs::write(store.documents_folder().join(&id), content).unwrap();
+    fs::write(store.documents_folder().join(id), content).unwrap();
     let document = NewDocument {
-        id: &id,
+        id,
         revision: store.active().unwrap().unwrap().number,
         input_id: "scans",
         queue_id: "inbox",
@@ -337,10 +359,121 @@ pub fn add_document(store: &Store, name: &str, content: &[u8]) -> String {
             size: content.len() as u64,
             modified_ns: 1,
         },
-        fingerprint: &"0".repeat(64),
+        fingerprint,
     };
     assert_eq!(store.take_document(&document).unwrap(), Taking::Taken);
-    id
+}
+
+fn state(folder: &Path, id: &str) -> String {
+    raw(folder)
+        .query_row("SELECT state FROM documents WHERE id = ?1", [id], |row| {
+            row.get(0)
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_duplicate_is_held_in_its_place_in_the_queue() {
+    let (folder, store, ids) = with_documents(1);
+    let second = add_duplicate(&store, "copy.pdf", b"x", &ids[0]);
+    let third = add_duplicate(&store, "copy.pdf", b"x", &ids[0]);
+    let last = add_document(&store, "other.pdf", b"y");
+
+    let documents = store.documents("inbox").unwrap();
+    let held = |earlier: &String, name: &str| {
+        Some(Hold {
+            earlier_id: earlier.clone(),
+            earlier_name: name.to_owned(),
+            earlier_queue_id: Some("inbox".to_owned()),
+        })
+    };
+    let listed: Vec<_> = documents
+        .iter()
+        .map(|document| (&document.id, document.hold.clone()))
+        .collect();
+    // The third one names the latest before it.
+    let expected = [
+        (&ids[0], None),
+        (&second, held(&ids[0], "scan.pdf")),
+        (&third, held(&second, "copy.pdf")),
+        (&last, None),
+    ];
+    assert_eq!(listed, expected);
+    let waiting = &store.waiting().unwrap()["inbox"];
+    assert_eq!((waiting.count, waiting.held), (4, 2));
+
+    // Claimed, skipped and opened like the others, and still held.
+    let person = PersonActor::local();
+    for (current, next) in [(0, 1), (1, 2), (2, 3), (3, 0)] {
+        let current = &documents[current];
+        assert!(store.claim(&current.id, person.actor()).unwrap());
+        let found = store.skip(current, person.actor()).unwrap();
+        assert_eq!(found.as_ref(), Some(&documents[next].id));
+    }
+    leave_queue(folder.path(), &ids[0]);
+    let opened = store.open_oldest("inbox", person.actor()).unwrap().unwrap();
+    assert_eq!(opened.id, second);
+    assert_eq!(opened.hold.unwrap().earlier_queue_id, None);
+    drop(store);
+    Store::open(folder.path()).unwrap();
+    for id in [&second, &third] {
+        assert_eq!(state(folder.path(), id), "held");
+    }
+}
+
+#[test]
+fn a_held_document_without_its_second_event_is_not_stored() {
+    let (folder, store, ids) = with_documents(1);
+    raw(folder.path())
+        .execute_batch(
+            "CREATE TRIGGER broken BEFORE INSERT ON journal_events WHEN NEW.kind = 'document.held'
+             BEGIN SELECT RAISE(ABORT, 'broken'); END",
+        )
+        .unwrap();
+    let events = count(folder.path(), "journal_events");
+    let id = store.new_document_id().unwrap();
+    let fingerprint = format!("{:0>64}", ids[0].replace('-', ""));
+    let result = store.take_document(&NewDocument {
+        id: &id,
+        revision: 1,
+        input_id: "scans",
+        queue_id: "inbox",
+        original_name: "a",
+        source_path: "/nas/a",
+        source: SourceVersion {
+            size: 1,
+            modified_ns: 1,
+        },
+        fingerprint: &fingerprint,
+    });
+    assert!(result.is_err());
+    assert_eq!(count(folder.path(), "documents"), 1);
+    assert_eq!(count(folder.path(), "journal_events"), events);
+}
+
+#[test]
+fn looking_for_the_earlier_documents_of_a_source_reads_no_whole_table() {
+    let (folder, store, _) = with_documents(1);
+    let source = SourceVersion {
+        size: 1,
+        modified_ns: 1,
+    };
+    let path = "/nas/scans/file";
+    let since = Some(Timestamp::now());
+    assert_eq!(
+        store.earlier_documents(path, source, since).unwrap().len(),
+        1
+    );
+    let plan: Vec<String> = raw(folder.path())
+        .prepare(&format!("EXPLAIN QUERY PLAN {EARLIER_DOCUMENTS}"))
+        .unwrap()
+        .query_map(params![path, 1, 1, "2026"], |row| row.get("detail"))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    for index in ["documents_source_pending", "documents_source_deleted"] {
+        assert!(plan.iter().any(|step| step.contains(index)), "{plan:?}");
+    }
 }
 
 #[test]
