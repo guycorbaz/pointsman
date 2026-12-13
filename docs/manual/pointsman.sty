@@ -44,6 +44,7 @@
 \RequirePackage{booktabs}
 \RequirePackage{tabularx}
 \RequirePackage{graphicx}
+\RequirePackage[export]{adjustbox}
 \graphicspath{{images/}}
 
 % ---- Code and commands ----
@@ -76,6 +77,30 @@
 
 % ---- Glossary terms: the PRD's shared nouns, used verbatim ----
 \newcommand{\term}[1]{\textsf{#1}}
+% Term, definition, words to avoid (separated by `;`, read by check.py, not printed).
+\newcommand{\glossaryterm}[3]{\item[#1] #2}
+
+% ---- Plain language (writing-guide.md): each section has these three parts ----
+\RequirePackage{needspace}
+\newcommand{\pm@part}[1]{\needspace{3\baselineskip}\minisec{#1}}
+% No heading stays alone at the bottom of a page.
+\AddToHook{cmd/section/before}{\needspace{9\baselineskip}}
+\newcommand{\concept}{\pm@part{What it is}}
+\newcommand{\howto}{\pm@part{How to do it}}
+\newcommand{\rules}{\pm@part{Rules and limits}}
+% The steps of a procedure, one action each.
+\newlist{steps}{enumerate}{1}
+\setlist[steps]{label=\color{pmaccent}\sffamily\bfseries\arabic*., leftmargin=*}
+% An element of the page, by its exact label in locales/en/.
+\newcommand{\ui}[1]{\emph{#1}}
+\newcommand{\tablehead}[1]{\leavevmode{\sffamily\bfseries\color{pmaccent}#1}}
+% Refusals: what happens, why, what to do.
+\newenvironment{refusals}{\small\renewcommand{\arraystretch}{1.2}%
+  \tabularx{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+  \toprule \tablehead{What you see} & \tablehead{Why} & \tablehead{What to do} \\ \midrule}%
+  {\bottomrule\endtabularx}
+\newcommand{\screenshot}[2]{\begin{figure}[htbp]\centering
+  \includegraphics[width=0.92\linewidth,frame]{#1}\caption{#2}\end{figure}}
 
 % ---- Links and PDF metadata ----
 \RequirePackage[hidelinks]{hyperref}

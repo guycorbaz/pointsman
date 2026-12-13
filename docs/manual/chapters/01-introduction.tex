@@ -1,20 +1,35 @@
 \chapter{Introduction}
 \label{chap:introduction}
 
-Pointsman watches an input folder and lets a person route each incoming
-document with a single choice. A route copies the document to every
-destination it must reach, verifies each copy, then releases the original.
-Pointsman carries out a decision; it never takes one.
+Pointsman watches folders and lets a person send each new file to the right places with one choice.
+It copies the file to every folder of the chosen route and checks each copy.
+Then it takes the document out of the queue.
+Pointsman carries out a decision. It never takes one.
 
-\begin{placeholder}[ (E07)]
-Who Pointsman is for (a household, a small business), what problem it solves,
-and what it deliberately does not do. Source: the PRD, sections
-\enquote{Problem and users} and \enquote{Scope and non-goals}.
-\end{placeholder}
+\section{Who it is for}
 
-\section{How to read this manual}
-\begin{placeholder}[ (E07)]
-Reading paths: the administrator reads chapters~\ref{chap:installation},
-\ref{chap:configuration} and~\ref{chap:administration}; users read
-chapter~\ref{chap:triage}.
-\end{placeholder}
+Pointsman serves a household or a small business that receives documents in one folder.
+Those documents feed several applications, for example an accounting import and an archive.
+Pointsman knows nothing of these applications. It only places files in their folders.
+
+\section{What it does not do}
+
+\begin{itemize}
+  \item It does not read, rename or convert a document.
+  \item It does not check whether an application accepted a file.
+  \item It does not copy its own data to another place. Your backup does (section~\ref{sec:backup}).
+  \item It has no login. Whoever reaches its page may do everything (section~\ref{sec:access}).
+\end{itemize}
+
+\section{What to read}
+
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+  \toprule
+  \tablehead{You want to} & \tablehead{Read} \\
+  \midrule
+  Send documents every day & Chapters \ref{chap:concepts} and \ref{chap:triage} \\
+  Install Pointsman & Chapters \ref{chap:installation} and \ref{chap:configuration} \\
+  Look after it & Chapter \ref{chap:administration} \\
+  Solve a problem & Chapter \ref{chap:troubleshooting} \\
+  \bottomrule
+\end{tabularx}

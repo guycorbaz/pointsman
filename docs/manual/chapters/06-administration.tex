@@ -1,6 +1,124 @@
 \chapter{Administration}
 \label{chap:administration}
 
-\begin{placeholder}[ (E07)]
-Users and roles, the error page and incidents, alert emails and the digest, languages.
-\end{placeholder}
+\section{The nightly snapshot}
+\label{sec:snapshot}
+
+\concept
+A document that waits in Pointsman exists nowhere else. Each night Pointsman writes a \term{snapshot} of all its data, in the folder \filepath{snapshot/} of the data folder.
+
+\howto
+Nothing to do: the snapshot is on from the start. Section~\ref{sec:settings} changes its time.
+
+\rules
+\begin{itemize}
+  \item The folder \filepath{snapshot.previous/} holds the one before. Never use \filepath{snapshot.new/}, which is being written.
+  \item Never change a file in a snapshot. It would change in Pointsman too.
+  \item When a snapshot fails, every page says so until the next one succeeds.
+\end{itemize}
+
+\section{Your own backup}
+\label{sec:backup}
+
+\concept
+A snapshot on the same disk is not a backup. Your backup must copy it to another device, best in another building.
+
+\howto
+\begin{steps}
+  \item In your backup program, choose the folder \filepath{snapshot/} of the data folder.
+  \item Plan the backup after the snapshot, with a margin, for example at 04:00.
+  \item Keep several days.
+  \item Turn on encryption.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item Leave out the three files \filepath{pointsman.db*} at the top of the data folder. A copy of a database in use can be damaged.
+  \item The snapshot holds your documents unencrypted.
+\end{itemize}
+
+\section{Restore a backup}
+\label{sec:restore}
+
+\concept
+A restore brings Pointsman back to the time of a snapshot. What happened after that time is lost, also the documents taken since then.
+
+\howto
+Replace the two paths first. Run the commands where \filepath{compose.yaml} is, with an account that may write there.
+\begin{steps}
+  \item Name the data folder and the snapshot:
+\begin{lstlisting}
+DATA=/path/to/pointsman-data
+SNAPSHOT=/path/to/backup/snapshot
+\end{lstlisting}
+  \item Stop Pointsman:
+\begin{lstlisting}
+docker compose stop pointsman
+\end{lstlisting}
+  \item Move the old data folder aside:
+\begin{lstlisting}
+test ! -e "$DATA.old" && mv "$DATA" "$DATA.old"
+\end{lstlisting}
+  \item Copy the snapshot into a new folder, with the same owner:
+\begin{lstlisting}
+mkdir "$DATA" && cp -a "$SNAPSHOT/." "$DATA/"
+chown -R --reference="$DATA.old" "$DATA"
+chmod --reference="$DATA.old" "$DATA"
+\end{lstlisting}
+  \item Start Pointsman:
+\begin{lstlisting}
+docker compose start pointsman
+\end{lstlisting}
+  \item Open a held document and check its preview.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item Never copy a snapshot over the old data folder. The rest of the old database can damage the restored one.
+  \item Every document that was waiting is held: it may have been routed since the snapshot (section~\ref{sec:held}).
+  \item Keep the old data folder until you have checked every held document.
+  \item The file \filepath{docs/backup-and-restore.md} of the project covers special cases.
+\end{itemize}
+
+\section{Watch Pointsman}
+\label{sec:health}
+
+\concept
+The address \filepath{/health} says in a few words how Pointsman is. A monitoring program can read it.
+
+\howto
+\begin{steps}
+  \item Ask for the state:
+\begin{lstlisting}
+curl http://<server>:8080/health
+\end{lstlisting}
+  \item Read the value of \cmd{status}.
+\end{steps}
+
+\rules
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+  \toprule
+  \tablehead{Answer} & \tablehead{Meaning} \\
+  \midrule
+  \cmd{ok} & Pointsman works \\
+  \cmd{degraded} & A routing takes too long, or the last good snapshot is more than 36 hours old \\
+  Code 503 & Pointsman routes nothing any more. Restart its container \\
+  \bottomrule
+\end{tabularx}
+
+\section{The journal}
+\label{sec:journal}
+
+\concept
+The journal records each change: documents taken, routings, undos, removed copies, incidents and revisions. It names who acted, and when.
+
+\howto
+Nothing to do: Pointsman writes it by itself. The page \ui{History} shows its routings.
+
+\rules
+\begin{itemize}
+  \item An event never changes.
+  \item The journal lies in the database, and each snapshot holds it.
+  \item The file \filepath{docs/journal.md} of the project describes every kind of event.
+  \item The log of the container never holds the name or the path of a document.
+\end{itemize}

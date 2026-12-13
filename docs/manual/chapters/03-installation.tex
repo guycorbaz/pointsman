@@ -1,6 +1,113 @@
 \chapter{Installation}
 \label{chap:installation}
 
-\begin{placeholder}[ (E07)]
-Requirements, the Docker Compose file, the \filepath{/data} volume (database, configuration revisions, internal store) and the NAS folders mounted under \filepath{/nas/}, the container's user, the port (\cmd{POINTSMAN\_PORT}), first start, backups of \filepath{/data}, and remote access through the installer's VPN or proxy. Source: architecture spine, AD-17.
-\end{placeholder}
+\section{Prepare the machine}
+\label{sec:prepare}
+
+\concept
+Pointsman runs as one container, on a server or on a NAS.
+It needs a data folder of its own, and the folders that hold your documents.
+
+\howto
+\begin{steps}
+  \item Install Docker with Docker Compose.
+  \item Choose the account that Pointsman runs as. Note its numbers, shown by \cmd{id <account>}.
+  \item Create an empty data folder that belongs to this account.
+  \item Allow the account to write in every input and every destination.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item Keep the data folder out of every synchronised or shared folder.
+  \item Its file system must have hard links, as Btrfs and ext4 do.
+  \item It holds every document that waits and every document that was routed. Plan its size for that.
+  \item Pointsman never creates a destination or an input. Create them first.
+\end{itemize}
+
+\section{Install and start}
+\label{sec:install}
+
+\concept
+The file \filepath{compose.yaml} describes the container. The file \filepath{.env}, beside it, holds your settings.
+
+\howto
+\begin{steps}
+  \item Copy \filepath{compose.yaml} and \filepath{.env.example} from the project into a folder.
+  \item Rename \filepath{.env.example} to \filepath{.env}.
+  \item Fill in \filepath{.env} with the values of the table below.
+  \item Start the container:
+\begin{lstlisting}
+docker compose up -d
+\end{lstlisting}
+  \item Open \filepath{http://<server>:8080} in a browser.
+\end{steps}
+
+\rules
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+  \toprule
+  \tablehead{Setting} & \tablehead{Meaning} \\
+  \midrule
+  \cmd{POINTSMAN\_VERSION} & Published version to run \\
+  \cmd{POINTSMAN\_UID}, \cmd{POINTSMAN\_GID} & Numbers of the account and of its group \\
+  \cmd{TZ} & Time zone of the times shown, for example \cmd{Europe/Zurich} \\
+  \cmd{POINTSMAN\_HOST\_PORT} & Port of the page on the server \\
+  \cmd{POINTSMAN\_DATA\_DIR} & The data folder \\
+  \cmd{POINTSMAN\_NAS\_DIR} & The shared folder with your documents, seen as \filepath{/nas/documents} in the container \\
+  \bottomrule
+\end{tabularx}
+
+\begin{itemize}
+  \item A missing folder stops the start. This keeps Pointsman from using an empty folder by mistake.
+  \item For another shared folder, add a block to \cmd{volumes} in \filepath{compose.yaml}, under \filepath{/nas/}.
+  \item The configuration uses the paths of the container, such as \filepath{/nas/documents/inbox}.
+\end{itemize}
+
+\section{Protect the access}
+\label{sec:access}
+
+\concept
+Pointsman has no login. Whoever reaches its page sees every document, may route it, and may change the configuration.
+
+\howto
+\begin{steps}
+  \item Keep the port inside your own network.
+  \item From outside, use a VPN, or a reverse proxy that asks for a password.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item Never open the port to the Internet.
+  \item A reverse proxy must pass the original \cmd{Host} header on, with its port. Otherwise Pointsman refuses every change.
+  \item History and journal name every person \enquote{local}, since Pointsman cannot tell them apart.
+\end{itemize}
+
+\section{Update Pointsman}
+\label{sec:update}
+
+\concept
+An update replaces the container. The data folder stays, and the new version adapts its database at its first start.
+
+\howto
+\begin{steps}
+  \item Read the notes of the new version.
+  \item Wait until no document is being routed.
+  \item Stop Pointsman:
+\begin{lstlisting}
+docker compose stop pointsman
+\end{lstlisting}
+  \item Copy the whole data folder to another place.
+  \item Write the new version in \filepath{.env}, as \cmd{POINTSMAN\_VERSION}.
+  \item Fetch the new version and start it:
+\begin{lstlisting}
+docker compose pull
+docker compose up -d
+\end{lstlisting}
+  \item Check the version beside the name Pointsman, at the top of the page.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item An older version refuses to start with the database of a newer one.
+  \item To go back, stop Pointsman, put the copied data folder in place, and write the old version in \filepath{.env}.
+  \item Going back loses what happened since the copy. Compare the destinations before you route again.
+\end{itemize}

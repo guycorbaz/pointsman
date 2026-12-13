@@ -3,7 +3,7 @@
 
 ## pointsman
 
-Watches an inbox folder and routes each incoming file through configurable routes (copy to one or more destinations, then remove the source), with a web UI so it can be used from several places, packaged as a Docker container. Rust. Early development: the binary only serves a minimal page and `/health`. Planning artifacts live in `_bmad-output/`.
+Watches an inbox folder and routes each incoming file through configurable routes (copy to one or more destinations, then remove the source), with a web UI so it can be used from several places, packaged as a Docker container. Rust. Early development, in use: intake, verified routing, undo and incidents work; login, alerts and the purge of old originals do not exist yet. Planning artifacts live in `_bmad-output/`.
 
 ## Policy
 
@@ -23,6 +23,7 @@ CI (`.github/workflows/ci.yml`) runs these commands on every push and pull reque
 - Build: `cargo build --locked`
 - Test: `cargo test --locked`
 - Image: `docker build -t pointsman:local .`
+- Manual: `make -C docs/manual check`, plain-language rules of `docs/manual/writing-guide.md`; `make -C docs/manual` builds the PDF (LuaLaTeX, not in CI)
 
 Run it with `mkdir -p data && POINTSMAN_DATA=data cargo run`, then open <http://localhost:8080>; `POINTSMAN_PORT` changes the port. `POINTSMAN_DATA` names the folder of the database (default `/data`); it must exist, and git ignores `/data/`. `examples/pointsman.toml` is a configuration to import.
 
@@ -37,6 +38,7 @@ The release workflow runs two more checks, which also run locally on any image:
 
 Pushing a tag `v0.Y.Z` or `v0.Y.Z-suffix` runs `.github/workflows/release.yml`: it builds the image, scans it, smoke-tests it, then pushes that same image to Docker Hub as `gcorbaz/pointsman:<tag without v>` and creates a GitHub pre-release.
 
+- Update the chapters of `docs/manual/` that the release changes, and attach the PDF to the GitHub release as `pointsman-manual-<version>.pdf`.
 - `version` in `Cargo.toml` must equal the tag without its suffix, or the smoke test fails and nothing is pushed.
 - Only `0.x` versions are released, and `latest` is never pushed.
 - A pushed tag publishes publicly: push one only with the administrator's agreement.
