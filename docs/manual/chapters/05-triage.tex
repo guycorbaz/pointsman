@@ -57,8 +57,8 @@ It also holds every waiting document after a restore. A held document waits for 
 \begin{steps}
   \item Read why the document is held.
   \item Follow the link to the earlier document or routing.
-  \item If the document must be sent all the same, choose its entry.
-  \item Click \ui{Route anyway}.
+  \item If the document must be sent all the same, choose its entry, then click \ui{Route anyway}.
+  \item Otherwise, discard it (section~\ref{sec:discard}).
 \end{steps}
 
 \rules
@@ -68,11 +68,38 @@ It also holds every waiting document after a restore. A held document waits for 
   \item A routing of the same content may deliver the document twice.
 \end{itemize}
 
+\section{Discard a document}
+\label{sec:discard}
+
+\concept
+A \term{discard} takes a document out of its queue without sending it anywhere. Use it for a file dropped by mistake, or for a duplicate.
+Pointsman keeps the original, and the document can come back.
+
+\howto
+\begin{steps}
+  \item Open the document in its queue and click \ui{Discard…}.
+  \item Read the confirmation. Where Pointsman asks, choose what becomes of a copy delivered before.
+  \item Click \ui{Discard this document}.
+  \item To take it back, open \ui{History} and click \ui{Return to its queue…} beside the document.
+  \item Click \ui{Return to its queue}.
+\end{steps}
+\screenshot{discard}{The page of a discarded document}
+
+\rules
+\begin{itemize}
+  \item Pointsman keeps the original for at least 90 days.
+  \item A document that was held comes back held, for the same reason.
+  \item It also comes back held when the same content was sent meanwhile, or after a restore.
+  \item If its queue is gone, it returns to the queue of its input.
+  \item A new file with the same content is held. The page says that the earlier one was discarded.
+  \item If Pointsman cannot reach the destination of an earlier copy, it discards nothing and names that destination.
+\end{itemize}
+
 \section{The history}
 \label{sec:history}
 
 \concept
-The page \ui{History} lists the routings, the latest first, with their outcome and the person who chose.
+The page \ui{History} lists the routings and the discarded documents, the latest first, with their outcome and the person who acted.
 
 \howto
 \begin{steps}
