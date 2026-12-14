@@ -322,6 +322,13 @@ fn a_destination_that_is_not_ready_refuses_the_undo() {
     let mut world = World::with(ALLOWED, &settings, "");
     fs::write(world.path("two/.mounted"), "").unwrap();
     let (_, routing) = world.routed("both");
+    // Long enough for a slow machine: only the folder that hangs may pass it.
+    let timing = Timing {
+        page: Duration::from_secs(1),
+        ..TIMING
+    };
+    let files = Arc::new(world.files.clone());
+    world.executor = Executor::with(world.store.clone(), files, timing).0;
     let refused = |world: &World, obstacle: Obstacle| {
         let before = world.everything();
         let expected = TakeBackRefusal::Destinations(vec![("two".to_owned(), obstacle)]);
@@ -341,11 +348,11 @@ fn a_destination_that_is_not_ready_refuses_the_undo() {
     fs::rename(world.path("away"), world.path("two")).unwrap();
     world.files.plan(|op, path| {
         let hangs = op == Op::IsFolder && path.ends_with("two");
-        hangs.then_some(Fault::Slow(Duration::from_millis(500)))
+        hangs.then_some(Fault::Slow(Duration::from_secs(8)))
     });
     let start = Instant::now();
     refused(&world, Obstacle::NoAnswer);
-    assert!(start.elapsed() < Duration::from_secs(1));
+    assert!(start.elapsed() < Duration::from_secs(6));
     world.files.clear();
     world.undone(&routing, &[]);
 }
