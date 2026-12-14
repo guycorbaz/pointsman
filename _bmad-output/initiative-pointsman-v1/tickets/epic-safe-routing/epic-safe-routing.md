@@ -180,4 +180,6 @@ A person corrects a wrong routing from the history or discards a document droppe
 - Decision (2026-12-13): a document leaves the history, with its file name, when its last journal event is purged.
 - Decision (2026-12-13): the administrator approves the split of E03 into four stories, in order S1, S2, S3, S4.
 - Assumption: a deleted original can remain in the nightly snapshot and the one before it, until both are replaced.
+- Assumption (2026-12-14, told to the administrator): the purges ship switched off and the administrator switches them on; this narrows E03-REQ-41, E03-REQ-44, E03-REQ-49 and E03-REQ-52. A change that purges sooner asks for a confirmation.
+- Decision (2026-12-14): E03 and E04 are built without a release in between.
 - Parked: a source file gone before Pointsman recorded its deletion (`deferred-work.md`); no document is lost.
