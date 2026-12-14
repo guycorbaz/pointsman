@@ -27,10 +27,14 @@ Nothing is lost: the document stays in its queue. Correct the cause, then choose
   The marker file is missing & the network folder is not mounted & mount it, or create the marker file again \\
   The folder is missing & it was moved, renamed or not mounted & restore it, or correct the destination \\
   Pointsman cannot write & the account has no right to write there & give the right to the account of the container \\
+  There is no such folder to choose & it was removed, renamed or excluded & refresh the folders and choose again \\
+  A file or a link has the name of the subfolder & something else has the name that the configuration gives & rename it, or correct the destination \\
+  The folder cannot be read & the account has no right to list it & give the right to the account of the container \\
   The staging folder cannot be used & it is missing, or under another mount & create it, and mount one folder that holds both \\
   The copy took too long & the network or the disk is slow & raise the time limit of the destination \\
   The name is already taken & this destination refuses a changed name & move the other file, or allow a number \\
-  An earlier copy is not checked yet & its folder was not available & make the folder available again \\
+  An earlier copy is not checked yet & its folder was not available & make the folder available again. If it was renamed or deleted, create an empty one with the same name \\
+  \ui{Copy not confirmed} & Pointsman stopped just when it placed the copy, and the chosen folder is gone & look for the copy, then answer the question of the page. The answer counts for one action only \\
   The document is open elsewhere & another screen shows it & close it there, or wait five minutes \\
 \end{refusals}
 
