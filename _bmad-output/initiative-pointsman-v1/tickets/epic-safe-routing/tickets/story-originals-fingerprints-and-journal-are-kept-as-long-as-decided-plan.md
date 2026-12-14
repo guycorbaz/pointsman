@@ -4,7 +4,7 @@ type: feature
 ticket: 4
 created: '2026-12-14'
 status: in-progress
-baseline_revision: 'BASE'
+baseline_revision: 'c6764f8468e6a7d66571af45fe6b2c5c3de0af09'
 route: full
 route_source: auto
 risk: high
@@ -71,7 +71,7 @@ context:
 - [ ] The documents of the Code Map; spine rules are dated
 
 **Acceptance Criteria:**
-- WHEN the clock jumps ahead and back, no original shall be deleted that is younger than its period by any clock reading that the database holds.
+- WHEN the clock is wrong for less than a day, by whatever distance, no original shall be deleted before its period is over.
 - WHEN a purge has run, `PRAGMA foreign_key_check` shall be empty and every page shall open.
 - WHEN the journal purge removed the last event of any pair or snapshot, notices, `/health` and intake shall behave as before it.
 
@@ -97,7 +97,7 @@ context:
 
 **Purge events.** `purge.done` {kind: originals|fingerprints|journal, removed: n}, also for zero only when something was due. Incident `purge_failed`.
 
-**Night.** The purges run once per night after the snapshot's turn, at the same time of day when the snapshot is off. A purge missed while Pointsman was stopped waits for the next night.
+**Night.** The purges run once per night after the snapshot's turn, at the same time of day when the snapshot is off. A purge missed while Pointsman was stopped waits for the next night. Against a clock that jumps: a night whose date is more than two days after the last look at the clock that the process or the database knows purges nothing; the next normal night does.
 
 ## Verification
 
