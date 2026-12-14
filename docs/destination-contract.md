@@ -30,6 +30,9 @@ what you must check before you name its folder as a destination.
   there. With the answer "Removed there", the next routing delivers it again. Pointsman
   cannot check that answer. Where no incident asks, download the document from its page and
   place it yourself.
+- **A late copy is only reported.** With `expect_taken_within`, a copy that is still there
+  after this delay opens an incident. Pointsman looks at it about once a minute; it never
+  deletes, moves or replaces it for that.
 - **Pointsman writes no test file and creates no folder** in a destination.
 
 ## What it does not tell
@@ -89,5 +92,8 @@ File Station.
    the pages say of a copy that is gone.
 6. **`copy_timeout` is long enough** for the largest file. A share that hangs holds back the
    other routings for that time, and no longer.
+
+7. **`expect_taken_within` is longer than the application ever needs**, with its nights and
+   weekends if it does not run then. It needs a marker (point 4). Leave it out where nobody takes the files away.
 
 [Configuration](configuration.md#destination) describes each setting.

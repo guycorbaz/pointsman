@@ -3,14 +3,14 @@ title: 'What went wrong waits on one page'
 type: feature
 ticket: 3
 created: '2026-12-14'
-status: in-progress
-baseline_revision: 'BASE'
+status: built
+baseline_revision: 'f468cb33883fa964e8a50287775dd2329885c28f'
 route: full
 route_source: auto
 risk: medium
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - AGENTS.md
@@ -59,13 +59,13 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `migrations/0006_*.sql` -- one open incident per kind without document
-- [ ] `src/store/` -- the kinds, opening and closing in the transactions of their causes
-- [ ] `src/config/`, `src/web/config/`, `locales/` -- `expect_taken_within`
-- [ ] `src/routing/`, `src/main.rs` -- the task that looks at the copies and at the running routing
-- [ ] `src/web/incidents.rs`, `templates/`, `locales/` -- the page and its count
-- [ ] Tests for every row of the verification table marked "Automated test"
-- [ ] The documents of the Code Map; spine rules are dated
+- [x] `migrations/0006_*.sql` -- one open incident per kind without document
+- [x] `src/store/` -- the kinds, opening and closing in the transactions of their causes
+- [x] `src/config/`, `src/web/config/`, `locales/` -- `expect_taken_within`
+- [x] `src/routing/`, `src/main.rs` -- the task that looks at the copies and at the running routing
+- [x] `src/web/incidents.rs`, `templates/`, `locales/` -- the page and its count
+- [x] Tests for every row of the verification table marked "Automated test"
+- [x] The documents of the Code Map; spine rules are dated
 
 **Acceptance Criteria:**
 - WHEN Pointsman stops between any two writes, no incident shall stay open whose cause has ended, once the next look is over.
@@ -74,9 +74,29 @@ context:
 
 ## Implementation Notes
 
+- The task is `src/routing/watch.rs`, made by the executor so that it shares the desk's reservations. It records under their lock (first the lock, then the database, as `Desk::submit` does): a person's action comes entirely before or entirely after. It journals as `system:watch`.
+- Each destination has its own `Tools` for these looks, so that the count of abandoned threads tells which one hangs. `/health` counts them with the others.
+- The question about a copy that an entry leaves out was skipped for any copy with an incident (`is_reported`). It now looks only for `correction_needed`: a late copy must not silence it.
+- A withdrawn delay closes the incident in `activate_revision`, not at the next look, with the actor of the revision. A longer delay that is not over yet does the same, and the incident opens again when it is.
+- A failed snapshot that ends after snapshots were turned off opens nothing: only the next success would close it.
+- `discard_document` closes `copy_not_taken` by document: a copy that was there before Pointsman keeps the state `present` through a discard, and its document is no longer looked at.
+- A file of the same size that replaces a copy after the incident opened is not noticed until an undo, a discard or a routing reads it, as the Design Notes accept.
+- A choice that no routing began for (a hold not confirmed, a copy without decision) opens no incident: the person sees the question at once.
+- A delay without `marker` is an error, and `taken_within` gives none without one, so that the watch is safe by itself: an unmounted share shows an empty folder.
+- A copy that was `left` and that a routing counts on is `present` again at its end, so that a delay counts for it. A file that was there before Pointsman is left out of this: `present` would bring back a question about it that a person answered. Such a copy is therefore not reported as late.
+- The field stands under "What happens to files here", not under "Advanced".
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Quick review of 2026-12-14, one fresh reviewer, three findings, all confirmed and patched.
+
+| # | Finding | Verdict | Evidence |
+|---|---|---|---|
+| 1 | Without a marker, a share unmounted for a moment makes every late copy `gone` for good; a second delivery can follow | high | Test with an empty folder in place of the share. A delay now needs a marker, and the watch skips a destination without one |
+| 2 | A copy left by an undo and wanted again by a later routing is never reported | medium | `left` was not watched. The routing that counts on it makes it `present` again |
+| 3 | The manual named the wrong column, and `docs/configuration.md` left out closings | low | Corrected |
 
 ## Design Notes
 

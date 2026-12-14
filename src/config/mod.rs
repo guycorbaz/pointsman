@@ -120,6 +120,8 @@ pub struct Destination {
     pub file_group: Option<i64>,
     /// Seconds.
     pub copy_timeout: i64,
+    /// Minutes.
+    pub expect_taken_within: Option<i64>,
 }
 
 impl Destination {
@@ -128,6 +130,13 @@ impl Destination {
     /// The name shown.
     pub fn name(&self) -> &str {
         self.label.as_ref().unwrap_or(&self.id)
+    }
+
+    /// In how many minutes a copy must be taken. Only where files are taken at all, and
+    /// where a marker tells the folder of a share from the empty one below it.
+    pub fn taken_within(&self) -> Option<i64> {
+        self.expect_taken_within
+            .filter(|_| self.consumer == Consumer::Takes && self.marker.is_some())
     }
 }
 

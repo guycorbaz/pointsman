@@ -208,7 +208,7 @@ async fn incidents_count_on_every_page_until_they_are_settled() {
             &format!("href=\"{document}\" title=\"scan &#60;1&#62;.pdf\""),
             "The copy scan &#60;1&#62;.pdf was taken.",
             "The copy scan &#60;1&#62;.pdf was left in the folder; it may already have been used.",
-            "The owner of each receiving application corrects its records",
+            "The owner of the receiving application corrects its records",
             "Pointsman cannot check your answer.",
             "value=\"removed_there\"",
             "value=\"kept_there\"",

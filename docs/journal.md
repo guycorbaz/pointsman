@@ -21,6 +21,7 @@ changes.
 | `system:cli` | The command `pointsman config import -` |
 | `system:intake` | The task that takes files from the inputs |
 | `system:jobs` | The task that writes the nightly snapshot |
+| `system:watch` | The task that looks at the copies to be taken and at the running routing |
 | `system:startup` | What Pointsman does at its start, before anything else |
 
 ## Kinds
@@ -221,6 +222,7 @@ Pointsman deleted its own unchanged copy. This event and the next three refer to
 
 A person routed the document with an entry that leaves out this copy, undid its routing or
 discarded the document, and the copy stayed. Its keys are `copy_id`, `destination_id` and `final_name`.
+When a later `routing.done` names the copy with `delivered_earlier`, it is wanted there again.
 
 ### `copy.gone`
 
@@ -235,13 +237,15 @@ still counts as delivered. Its keys are `copy_id` and `destination_id`.
 
 ### `incident.opened`
 
-Something needs a person. Refers to `document_id` and to the `routing_id` it comes from.
+Something needs a person. Refers to `document_id` and to the `routing_id` it comes from,
+except for `snapshot_failed`, which refers to nothing. While an incident is open, the same
+problem opens no other one.
 
 | Key | Content |
 | --- | --- |
 | `incident_id` | The incident |
-| `kind` | `correction_needed`: a copy stays downstream, or was taken or changed there, after an undo, a discard or a routing with another entry. `undo_incomplete`: an undo did not end |
-| `copy_id`, `destination_id` | The copy in question; `null` for `undo_incomplete` |
+| `kind` | `correction_needed`: a copy stays downstream, or was taken or changed there, after an undo, a discard or a routing with another entry. `undo_incomplete`: an undo did not end. `route_not_completed`: a routing was refused, failed or was cut short. `routing_overdue`: a routing runs longer than its deadlines allow. `copy_not_taken`: a copy is still there after the delay of its destination. `snapshot_failed`: a snapshot failed or was skipped |
+| `copy_id`, `destination_id` | The copy in question, for `correction_needed` and `copy_not_taken`; `null` otherwise |
 
 ### `incident.resolved`
 
@@ -249,7 +253,14 @@ An incident was closed. Its keys are those of `incident.opened`, and `answer`.
 
 | Key | Content |
 | --- | --- |
-| `answer` | What a person said of the copy: `removed_there` (it no longer counts as delivered) or `kept_there`. `null` when Pointsman closed the incident by itself: it removed the copy, a new routing counts on it, or the undo ended |
+| `answer` | What a person said of the copy: `removed_there` (it no longer counts as delivered, only for `correction_needed`) or `kept_there`. `null` when Pointsman closed the incident by itself |
+
+Pointsman closes an incident in the transaction of what ends it: it removed the copy, or a
+new routing counts on it (`correction_needed`); the undo ended (`undo_incomplete`); the
+document was routed or discarded (`route_not_completed`); the routing ended
+(`routing_overdue`); the copy is no longer `present`, its document was discarded, or a new
+configuration gives it more time or no delay (`copy_not_taken`); a snapshot was written, or
+snapshots were turned off (`snapshot_failed`).
 
 ### `input.unavailable`
 

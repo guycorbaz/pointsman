@@ -31,6 +31,12 @@ pub trait DestFs: Send + Sync {
         fs::exists(path)
     }
 
+    /// The size of a regular file, `None` for anything else. Follows no link.
+    fn size(&self, path: &Path) -> io::Result<Option<u64>> {
+        let found = fs::symlink_metadata(path)?;
+        Ok(found.is_file().then_some(found.len()))
+    }
+
     /// Whether Pointsman may add a file to this folder. Creates nothing.
     fn may_write(&self, folder: &Path) -> bool {
         access(folder, Access::WRITE_OK | Access::EXEC_OK).is_ok()
@@ -320,6 +326,22 @@ pub fn look(files: &dyn DestFs, place: &Place, path: &Path, fingerprint: &str) -
         Look::Same => Look::Same,
         _ if !place.is_available(files) => Look::Unknown,
         found => found,
+    }
+}
+
+/// Looks whether a file of this size is under a name, without reading it. Unlike `look`,
+/// it tells nothing at all at a place that is not available.
+pub fn glance(files: &dyn DestFs, place: &Place, path: &Path, size: u64) -> Look {
+    let found = match files.size(path) {
+        Ok(found) if found == Some(size) => Look::Same,
+        Ok(_) => Look::Other,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Look::Absent,
+        Err(_) => Look::Unknown,
+    };
+    if place.is_available(files) {
+        found
+    } else {
+        Look::Unknown
     }
 }
 

@@ -246,6 +246,7 @@ impl Check<'_> {
                 "file_mode",
                 "file_group",
                 "copy_timeout",
+                "expect_taken_within",
             ],
         );
         let destination = Destination {
@@ -270,10 +271,22 @@ impl Check<'_> {
                 .is_some()
                 .then(|| self.integer(table, "file_group", 0, 0, 4_294_967_294)),
             copy_timeout: self.integer(table, "copy_timeout", Destination::COPY_TIMEOUT, 10, 3600),
+            expect_taken_within: self
+                .value(table, "expect_taken_within")
+                .is_some()
+                .then(|| self.integer(table, "expect_taken_within", 1440, 1, 43_200)),
         };
         if destination.allow_delete && destination.consumer != Consumer::Takes {
             let path = table.key_path("allow_delete");
             self.report_key(Code::AllowDeleteNotTakes, &path, &[]);
+        }
+        if destination.expect_taken_within.is_some() {
+            let path = table.key_path("expect_taken_within");
+            if destination.consumer != Consumer::Takes {
+                self.report_key(Code::ExpectTakenWithinNotTakes, &path, &[]);
+            } else if self.value(table, "marker").is_none() {
+                self.report_key(Code::ExpectTakenWithinNeedsMarker, &path, &[]);
+            }
         }
         destination
     }

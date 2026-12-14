@@ -9,6 +9,7 @@ mod history;
 mod ids;
 mod incidents;
 mod journal;
+mod late;
 mod migrations;
 mod routings;
 mod snapshot;
@@ -38,6 +39,7 @@ use ids::IdGenerator;
 pub use incidents::{Incident, IncidentKind, SettledAs, Settling};
 use journal::Event;
 pub use journal::Pause;
+pub use late::LateCopy;
 pub use routings::{
     Beginning, Begun, Choice, CopyChoice, CopyState, Decisions, Delivered, End, Failed, Failure,
     Kept, NotStarted, Recovered, Refusal, RoutingState, Settled, Step, StepState, destinations,
@@ -264,6 +266,13 @@ impl Store {
             config: Ok(config),
         };
         add_revision(&transaction, ids, &revision, source, actor.actor())?;
+        if let Ok(config) = &revision.config {
+            let at = &revision.created_at;
+            late::follow_config(&transaction, ids, at, actor.actor(), config)?;
+            if !config.snapshot.enabled {
+                incidents::close_snapshot(&transaction, ids, at, actor.actor())?;
+            }
+        }
         transaction.commit()?;
         tracing::info!(
             revision_id = revision.id,

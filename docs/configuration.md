@@ -136,6 +136,7 @@ Advanced settings:
 | `file_mode` | unset | Mode of each copy, 3 or 4 octal digits such as `"0664"`, with read and write for the owner. Unset, a copy gets the usual permissions of new files. Whether the application can remove a copy depends on the rights of the folder |
 | `file_group` | unset | Numeric group of each copy, 0 to 4294967294; the container must be a member |
 | `copy_timeout` | `300` | Longest duration of one file operation, in seconds, 10 to 3600 |
+| `expect_taken_within` | unset | Minutes after which a copy that is still here opens an incident, 1 to 43200; 1440 is one day. Only where `consumer = "takes"`, and only with a `marker`. Unset, Pointsman expects nothing. See [What waits for a person](#what-waits-for-a-person) |
 
 `copy_timeout` counts once for the writing and the check of a copy, and once more for giving
 it its name. A copy that takes longer is abandoned, and the routing fails.
@@ -245,6 +246,32 @@ keeps nothing in the configuration: its queue can be removed.
 `GET /health` answers 200 with `"status": "degraded"` when a routing takes longer than its
 deadlines allow, and 503 when nothing can be routed any more until a restart.
 
+### What waits for a person
+
+The page "Incidents" lists what went wrong until it is over, and every page shows how many
+lines it has:
+
+- **Not routed**: the last routing of the document was refused, failed, or was cut short by a
+  stop. The line closes when the document is routed or discarded.
+- **Routing takes too long**: a routing runs longer than its deadlines allow. The line closes
+  when the routing ends.
+- **Copy not taken**: a copy is still in its folder after the `expect_taken_within` of the
+  destination. The line closes when the copy is gone or another file took its place, when the
+  delay is removed or made longer, or when a person says that the copy stays there. It also
+  closes when the copy is left behind by an undo, a discard or another entry: a correction is
+  then needed instead.
+- **Correction needed** and **Undo not finished**: see the undo above.
+- **Snapshot failed**: the line closes with the next good snapshot, or when snapshots are
+  turned off.
+
+Pointsman looks at the late copies about once a minute, and never deletes or moves one
+because it is late. When a folder, its marker or its share does not answer, nothing changes.
+A destination without `expect_taken_within` is not looked at.
+
+The delay needs a marker file. An unmounted share shows an empty folder, and without a
+marker Pointsman would believe that every copy was taken. A configuration with a delay and no
+`marker` is refused (`expect_taken_within.needs_marker`).
+
 ## How files are taken
 
 A file stays in its input folder until it has not changed for `quiet_period` seconds. Then
@@ -342,3 +369,4 @@ each warning at its field. Every error and warning says what is wrong, then what
 | `staging.other_mount` | The staging folder is under another mount than its destination, where a finished copy cannot be moved: mount one parent folder that holds both |
 | `staging.inside_destination` | The staging folder lies inside its destination, where the receiving application might see unfinished copies |
 | `allow_delete.not_takes` | `allow_delete` is on where files are not known to be taken away. Turn it off if anybody relies on the files there |
+| `expect_taken_within.not_takes` | `expect_taken_within` is set where files are not known to be taken away, and has no effect. Remove it, or set `consumer = "takes"` |

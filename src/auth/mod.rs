@@ -33,6 +33,11 @@ impl Actor {
         Self::system("jobs")
     }
 
+    /// The task that looks at the copies to be taken and at the running routing.
+    pub fn watch() -> Self {
+        Self::system("watch")
+    }
+
     /// What Pointsman does before it serves anything.
     pub fn startup() -> Self {
         Self::system("startup")

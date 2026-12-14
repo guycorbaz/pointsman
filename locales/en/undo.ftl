@@ -72,14 +72,25 @@ document-badge-undone = Routing undone
 
 incidents-title = Incidents
 incidents-empty = No open incident.
-incidents-help = Pointsman acts only on files in folders. The owner of each receiving application corrects its records there, then says here how the matter was settled.
+incidents-help = Each line needs somebody. When Pointsman can see that the matter is over, it closes the line by itself.
 incidents-opened = Opened
 incidents-kind = Kind
 incidents-document = Document
 incidents-destination = Destination
 incidents-action = Action
 incident-correction-needed = Correction needed
+incident-correction-needed-next = The owner of the receiving application corrects its records there, then says here how the matter was settled.
 incident-undo-incomplete = Undo not finished
+incident-undo-incomplete-next = Start the undo again. Until it ends, the document counts as routed.
+incident-route-not-completed = Not routed
+incident-route-not-completed-next = Put right what prevents the routing, then open the document and choose the entry again.
+incident-routing-overdue = Routing takes too long
+incident-routing-overdue-next = Check that the destinations of this routing answer. The line closes when the routing ends.
+incident-copy-not-taken = Copy not taken
+incident-copy-not-taken-next = Check that the receiving application works. The line closes soon after it takes the copy.
+incident-snapshot-failed = Snapshot failed
+incident-snapshot-failed-next = See the notice about the snapshot on this page. The line closes with the next good snapshot.
+incident-copy-still-there = Delivered on { $time }, the copy { $file } is still in the folder.
 # $state is the one Pointsman last saw, $consumer is takes, keeps or unknown.
 incident-copy =
     { $state ->
@@ -99,6 +110,9 @@ incident-removed-there = Removed there
 incident-removed-there-help = Pointsman may deliver the document there again.
 incident-kept-there = Kept there
 incident-kept-there-help = Pointsman goes on counting the copy as delivered.
+incident-stays-there = It stays there…
+incident-stays-there-prompt = Pointsman then no longer expects this copy to be taken. It goes on counting it as delivered.
+incident-stays-there-confirm = The copy stays there
 incident-settled = The incident is settled.
 incident-already-closed = Nothing was changed: this incident was already closed.
 incident-busy = Nothing was changed: the document is being routed, or another action on it is running. Try again in a moment.

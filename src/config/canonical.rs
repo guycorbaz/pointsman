@@ -48,6 +48,9 @@ pub fn destination(destination: &Destination) -> String {
         text.value("file_group", group);
     }
     text.value("copy_timeout", destination.copy_timeout);
+    if let Some(delay) = destination.expect_taken_within {
+        text.value("expect_taken_within", delay);
+    }
     text.0
 }
 

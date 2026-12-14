@@ -109,6 +109,7 @@ config-path-loop = Ceci crée une boucle : { $path } et le dossier d'entrée { $
 config-path-input-overlap = Le dossier d'entrée { $path } est le même que celui de l'entrée { $other }, ou se trouve à l'intérieur. Choisissez un dossier en dehors.
 config-staging-inside-watched-destination = Le dossier de préparation { $path } se trouve dans la destination, et l'application qui reçoit surveille aussi les sous-dossiers : elle prendrait des copies inachevées. Utilisez un dossier à côté de la destination.
 config-marker-invalid = Le fichier témoin { $marker } doit être un chemin relatif sans . ni .. . Corrigez-le, par exemple en .mounted.
+config-expect-taken-within-needs-marker = Ce délai demande un fichier témoin : sans lui, Pointsman peut prendre le dossier vide d'un partage non monté pour des copies déjà prises. Indiquez un fichier témoin, ou supprimez le délai.
 config-glob-invalid = Le motif à ignorer { $pattern } n'est pas valide : { $detail }. Corrigez-le, ou supprimez-le.
 config-route-action = Chaque étape de l'envoi doit être soit copy, soit release. Donnez à chaque étape une seule action : copy avec une destination, ou release = true.
 config-route-no-copy = L'envoi doit copier vers au moins une destination. Ajoutez une étape de copie.
@@ -131,3 +132,4 @@ config-path-missing-now = Ce dossier n'existe pas actuellement. Créez-le, monte
 config-staging-other-mount = Le dossier de préparation n'est pas sur le même montage que la destination ; les envois vers elle seront refusés. Montez un seul dossier parent qui contient les deux.
 config-staging-inside-destination = Le dossier de préparation se trouve dans la destination. Une application qui surveille aussi les sous-dossiers pourrait prendre des copies inachevées. Choisissez un dossier à côté de la destination : c'est plus sûr.
 config-allow-delete-not-takes = Les fichiers d'ici peuvent servir de pièces à quelqu'un. Pointsman supprimera ses copies inchangées après un envoi échoué, ou quand un envoi est annulé ou un document écarté, sans demander à personne. Désactivez ce réglage si quelqu'un s'appuie sur les fichiers d'ici.
+config-expect-taken-within-not-takes = Ce délai n'a aucun effet, car rien n'indique que les fichiers d'ici sont enlevés. Supprimez-le, ou indiquez que l'application qui reçoit enlève chaque fichier.

@@ -8,6 +8,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use super::documents::RESTORED;
+use super::incidents::{self, IncidentKind, Subject};
 use super::journal::{Event, record};
 use super::{DATABASE_FILE, Database, Error, Store, now, stored_time, write};
 use crate::auth::Actor;
@@ -108,7 +109,8 @@ impl Store {
         Ok(files)
     }
 
-    /// Writes the end of a snapshot to the journal.
+    /// Writes the end of a snapshot to the journal. A failure opens an incident while
+    /// snapshots are on, and the next success closes it.
     pub fn record_snapshot(&self, outcome: SnapshotOutcome, at: Timestamp) -> Result<(), Error> {
         let (kind, data) = match outcome {
             SnapshotOutcome::Written { documents, seconds } => {
@@ -126,7 +128,21 @@ impl Store {
             revision_id: None,
             data,
         };
-        record(&transaction, ids, &stored_time(at), &Actor::jobs(), &event)?;
+        let (at, actor) = (stored_time(at), Actor::jobs());
+        record(&transaction, ids, &at, &actor, &event)?;
+        match outcome {
+            SnapshotOutcome::Written { .. } => {
+                incidents::close_snapshot(&transaction, ids, &at, &actor)?;
+            }
+            SnapshotOutcome::Failed(_) => {
+                // They may have been turned off meanwhile.
+                let active = self.read_active(&transaction)?;
+                if active.is_some_and(|revision| revision.settings().1.enabled) {
+                    let (kind, itself) = (IncidentKind::SnapshotFailed, Subject::default());
+                    incidents::open(&transaction, ids, &at, &actor, kind, &itself)?;
+                }
+            }
+        }
         transaction.commit()?;
         Ok(())
     }

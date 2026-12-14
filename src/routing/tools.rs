@@ -51,6 +51,11 @@ impl Tools {
         }
     }
 
+    /// The same operations, which count those that hang on their own.
+    pub fn apart(&self) -> Self {
+        Self::new(self.store.clone(), self.files.clone(), self.timing)
+    }
+
     /// How many operations passed their deadline and still hang.
     pub fn abandoned(&self) -> usize {
         self.still_hanging().len()

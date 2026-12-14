@@ -60,7 +60,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap()
     };
-    assert_eq!(version(), 5);
+    assert_eq!(version(), 6);
 
     let store = Store::open(folder.path()).unwrap();
     store
@@ -68,7 +68,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
         .unwrap();
     drop(store);
     let store = Store::open(folder.path()).unwrap();
-    assert_eq!(version(), 5);
+    assert_eq!(version(), 6);
     assert_eq!(store.active().unwrap().unwrap().number, 1);
 }
 
@@ -96,15 +96,15 @@ fn a_database_of_a_newer_version_is_left_alone() {
     let (folder, store) = open();
     drop(store);
     raw(folder.path())
-        .pragma_update(None, "user_version", 6)
+        .pragma_update(None, "user_version", 7)
         .unwrap();
     let error = Store::open(folder.path()).err().unwrap();
     assert!(
         matches!(
             error,
             Error::NewerDatabase {
-                found: 6,
-                supported: 5
+                found: 7,
+                supported: 6
             }
         ),
         "{error}"
@@ -468,6 +468,48 @@ fn database_0_7_0() -> TempDir {
         ))
         .unwrap();
     folder
+}
+
+#[test]
+fn a_database_of_version_0_8_0_keeps_its_incidents_and_gets_none() {
+    let folder = database_0_7_0();
+    let mut connection = raw(folder.path());
+    // As `Store::open` does: the fifth builds a table again.
+    connection
+        .pragma_update(None, "foreign_keys", false)
+        .unwrap();
+    migrations::run_all(&mut connection, &migrations::MIGRATIONS[..5]).unwrap();
+    // What failed before has no incident.
+    connection
+        .execute_batch(
+            "INSERT INTO routings VALUES ('f', 'd1', 'c', 'inbox', 'both', 'Both', 'failed',
+                 'io_error', 'one', 'person', 'local', 'T', 'T');
+             INSERT INTO incidents (id, document_id, routing_id, kind, opened_at)
+                 VALUES ('j', 'd4', 'r', 'undo_incomplete', 'T');",
+        )
+        .unwrap();
+    drop(connection);
+    let before = all_rows(folder.path());
+    let store = Store::open(folder.path()).unwrap();
+    assert_eq!(all_rows(folder.path()), before);
+    let open = store.open_incidents().unwrap().into_iter();
+    let kinds: Vec<_> = open.map(|incident| incident.kind).collect();
+    let expected = [IncidentKind::CorrectionNeeded, IncidentKind::UndoIncomplete];
+    assert_eq!(kinds, expected);
+
+    // At most one of each kind without document.
+    let open = |id: &str, kind: &str| {
+        raw(folder.path()).execute(
+            "INSERT INTO incidents (id, kind, opened_at) VALUES (?1, ?2, 'T')",
+            [id, kind],
+        )
+    };
+    open("k", "snapshot_failed").unwrap();
+    assert!(open("l", "snapshot_failed").is_err());
+    let close = "UPDATE incidents SET closed_at = 'T', closed_actor_kind = 'system',
+             closed_actor_id = 'jobs' WHERE id = 'k'";
+    raw(folder.path()).execute(close, []).unwrap();
+    open("l", "snapshot_failed").unwrap();
 }
 
 #[test]
