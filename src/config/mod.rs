@@ -10,10 +10,14 @@ mod validate;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use globset::{Glob, GlobSet, GlobSetBuilder};
 use jiff::Timestamp;
 use jiff::civil::Time;
 use jiff::tz::TimeZone;
+use sha2::{Digest, Sha256};
 use toml::de::DeTable;
+
+use crate::files::hex;
 
 pub use canonical::to_canonical_toml;
 pub use draft::{Draft, Kind, locate};
@@ -196,6 +200,12 @@ pub struct Destination {
     pub copy_timeout: i64,
     /// Minutes.
     pub expect_taken_within: Option<i64>,
+    /// A person chooses one of the folders that this one holds, for each document.
+    pub choose_folder: bool,
+    /// The folder inside the chosen one that receives the copy.
+    pub subfolder: Option<String>,
+    /// Patterns of the names of folders that cannot be chosen.
+    pub exclude: Vec<String>,
 }
 
 impl Destination {
@@ -206,12 +216,48 @@ impl Destination {
         self.label.as_ref().unwrap_or(&self.id)
     }
 
+    /// Where a chosen folder and its subfolder are, in short: another text means another
+    /// place. It goes to the pages and back, and holds no path.
+    pub fn place(&self) -> String {
+        let subfolder = self.subfolder.as_deref().unwrap_or_default();
+        let mut hash = Sha256::new();
+        for part in [&self.id, &self.path, subfolder] {
+            hash.update(part);
+            hash.update([0]);
+        }
+        hex(&hash)
+    }
+
     /// In how many minutes a copy must be taken. Only where files are taken at all, and
     /// where a marker tells the folder of a share from the empty one below it.
     pub fn taken_within(&self) -> Option<i64> {
         self.expect_taken_within
             .filter(|_| self.consumer == Consumer::Takes && self.marker.is_some())
     }
+}
+
+/// Longest name of a folder, in bytes: no file system takes more.
+const LONGEST_NAME: usize = 255;
+
+/// Whether a text is the name of one folder, and never a way out of the folder that should
+/// hold it. A name that starts with a dot is hidden, and not one of them.
+pub fn is_folder_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= LONGEST_NAME
+        && !name.starts_with('.')
+        && !name.contains(['/', '\0'])
+}
+
+/// The names that patterns stand for. The validator refused every pattern that fails here.
+pub fn names_matching(patterns: &[String]) -> GlobSet {
+    let mut set = GlobSetBuilder::new();
+    let globs = patterns
+        .iter()
+        .filter_map(|pattern| Glob::new(pattern).ok());
+    for glob in globs {
+        set.add(glob);
+    }
+    set.build().unwrap_or_default()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

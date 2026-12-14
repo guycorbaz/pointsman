@@ -9,10 +9,11 @@ use std::time::Instant;
 
 use super::copies::{Said, Survey, Surveyed, TakeBackRefusal, queue_of, usable};
 use super::tools::Tools;
-use super::{Desk, place};
+use super::{Desk, place_of_step, unless_moved};
 use crate::auth::{Actor, PersonActor};
 use crate::store::{
-    CopyChoice, Error, Revision, SettledAs, Settling, Undo, UndoBeginning, UndoStop, Undoable,
+    CopyChoice, Error, Revision, Settled, SettledAs, Settling, Spot, Step, Undo, UndoBeginning,
+    UndoStop, Undoable,
 };
 
 /// What became of the demand for an undo.
@@ -120,7 +121,7 @@ impl Desk {
         );
         match tools.undo(&undo, &routing, &surveyed, &said, until, person) {
             Ok(None) => tracing::info!(undo_id = undo.id, "undo done"),
-            Ok(Some(destination_id)) => {
+            Ok(Some(Spot { destination_id, .. })) => {
                 tracing::warn!(undo_id = undo.id, destination_id, "undo incomplete");
             }
             Err(error) => {
@@ -153,28 +154,37 @@ impl Desk {
 
 impl Tools {
     /// Finds out what became of the removals of a document that did not answer or that a
-    /// stop cut short. One whose destination does not tell stays open.
+    /// stop cut short, or of a copy that nothing told of. One whose destination does not tell
+    /// stays open. Returns the steps of which the destination has no trace: only a person can
+    /// go on without them.
     pub fn settle_removals(
         &self,
         document_id: &str,
         until: &mut dyn FnMut(&str) -> Instant,
         actor: &Actor,
-    ) -> Result<(), Error> {
+    ) -> Result<Vec<Step>, Error> {
+        let mut lost = Vec::new();
         let active = self.store.active()?;
         let config = active
             .as_ref()
             .and_then(|active| active.config.as_ref().ok());
         let Some(config) = config else {
-            return Ok(());
+            return Ok(lost);
         };
         let fingerprint = self.store.fingerprint(document_id)?;
         for step in self.store.unsettled_steps(document_id)? {
-            if let Some(place) = place(config, &step.destination_id, &step.folder) {
-                let until = until(&step.folder);
-                self.settle_open(&step, place, &fingerprint, until, &|| {}, actor)?;
+            let settled = match place_of_step(config, &step) {
+                Some(place) => {
+                    let until = until(&step.destination_id);
+                    self.settle_open(&step, place, &fingerprint, until, &|| {}, actor)?
+                }
+                None => Settled::Unknown,
+            };
+            if unless_moved(config, &step, settled) == Settled::Lost {
+                lost.push(step);
             }
         }
-        Ok(())
+        Ok(lost)
     }
 
     /// What an undo starts from: the number of the revision, the queue that the document
@@ -195,7 +205,7 @@ impl Tools {
         Ok(surveyed.map(|surveyed| (revision.number, queue_id, surveyed)))
     }
 
-    /// Treats each copy, then ends the undo. Returns the destination of the copy that
+    /// Treats each copy, then ends the undo. Returns the place of the copy that
     /// could not be removed, when the undo stops there.
     fn undo(
         &self,
@@ -205,16 +215,17 @@ impl Tools {
         said: &Said,
         until: Instant,
         person: &PersonActor,
-    ) -> Result<Option<String>, Error> {
+    ) -> Result<Option<Spot>, Error> {
         match self.take_back(surveyed, &routing.fingerprint, said, until, person)? {
             Ok(outcomes) => {
                 self.store.end_undo(undo, &outcomes, person)?;
                 Ok(None)
             }
-            Err(destination_id) => {
-                let (why, id) = (UndoStop::RemovalFailed, Some(destination_id.as_str()));
-                self.store.stop_undo(undo, why, id, person.actor())?;
-                Ok(Some(destination_id))
+            Err(spot) => {
+                let why = UndoStop::RemovalFailed;
+                self.store
+                    .stop_undo(undo, why, Some(&spot), person.actor())?;
+                Ok(Some(spot))
             }
         }
     }

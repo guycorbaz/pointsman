@@ -43,6 +43,7 @@ configurator-destination-tag-takes = enlève les fichiers
 configurator-destination-tag-keeps = garde les fichiers
 configurator-destination-tag-unknown = inconnu
 configurator-destination-tag-removes = supprime sans demander
+configurator-destination-tag-choose-folder = dossier choisi à chaque fois
 configurator-entry-tag-opens = ouvre une file
 
 # ---- Saving a form ----
@@ -117,6 +118,12 @@ configurator-destination-marker-resolved = Pointsman cherche { $path }
 configurator-destination-staging = Dossier de préparation (facultatif)
 configurator-destination-staging-help = Pointsman écrit d'abord chaque copie ici et ne la place dans la destination qu'une fois complète et vérifiée. Utilisez un dossier à côté de la destination, pas à l'intérieur, si l'application qui reçoit regarde aussi les sous-dossiers.
 configurator-destination-advanced = Avancé
+configurator-destination-choose-folder = Une personne choisit ici un dossier pour chaque document
+configurator-destination-choose-folder-help = La vue de la file montre alors les dossiers de la destination, tels qu'ils sont à ce moment. Pointsman ne les crée, ne les renomme et ne les supprime jamais.
+configurator-destination-subfolder = Sous-dossier du dossier choisi (facultatif)
+configurator-destination-subfolder-help = La copie va dans ce sous-dossier. Pointsman le crée s'il manque. Laissez vide pour livrer dans le dossier choisi lui-même.
+configurator-destination-exclude = Dossiers que personne ne peut choisir (facultatif)
+configurator-destination-exclude-help = Un motif par ligne, par exemple archive*. Les noms qui commencent par un point ne sont jamais montrés.
 configurator-destination-watches-subfolders = L'application regarde aussi dans les sous-dossiers
 configurator-destination-watches-subfolders-help = Cochez si l'application qui reçoit prend aussi les fichiers des sous-dossiers. Pointsman refuse alors un dossier de préparation placé dans la destination.
 configurator-destination-collision = Quand un fichier du même nom s'y trouve déjà

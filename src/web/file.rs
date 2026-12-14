@@ -11,8 +11,8 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use tower_http::services::ServeFile;
 
-use super::Server;
 use super::page::{Context, Failure, Page, blocking, message};
+use super::{Server, words};
 use crate::auth::{self, Action, PersonActor, Scope};
 use crate::i18n::Language;
 use crate::store::{Error, Original, Place, Store};
@@ -155,15 +155,7 @@ fn content_disposition(kind: &str, name: &str) -> String {
             _ => '_',
         })
         .collect();
-    let encoded: String = name
-        .bytes()
-        .map(|byte| match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'_' => {
-                char::from(byte).to_string()
-            }
-            _ => format!("%{byte:02X}"),
-        })
-        .collect();
+    let encoded = words::percent_encoded(name);
     format!("{kind}; filename=\"{plain}\"; filename*=UTF-8''{encoded}")
 }
 

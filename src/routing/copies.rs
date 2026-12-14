@@ -5,12 +5,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Instant;
 
 use super::fs::{self, Look, Place};
-use super::tools::{Removal, Tools};
+use super::tools::{Removal, Share, Tools};
 use super::{Right, find};
 use crate::auth::PersonActor;
 use crate::config::Config;
 use crate::store::{
-    CopyChoice, CopyOutcome, CopyState, Delivered, Error, Refusal, Revision, StepState,
+    CopyChoice, CopyOutcome, CopyState, Delivered, Error, Refusal, Revision, Spot, StepState,
 };
 
 /// What an undo or a discard finds of a copy before it changes anything.
@@ -24,8 +24,10 @@ pub enum Found {
     Changed,
     /// It was there before Pointsman.
     AlreadyThere,
-    /// Another document that was sent counts on the same file.
+    /// The same file is another copy that counts.
     Shared,
+    /// Whether it is could not be checked.
+    Unchecked,
     /// The configuration no longer tells how to find it.
     Unconfigured,
     /// An earlier removal of it did not end. It is ended first.
@@ -47,7 +49,7 @@ pub enum TakeBackRefusal {
     ConfigInvalid,
     /// Neither the queue that the document left nor the one of its input exists.
     NoQueue,
-    Destinations(Vec<(String, Obstacle)>),
+    Destinations(Vec<(Spot, Obstacle)>),
 }
 
 /// The copies of a document that were not removed, and what was found of each.
@@ -79,7 +81,7 @@ impl Surveyed {
         let cut_short = self.0.iter();
         let cut_short = cut_short.filter(|(_, found, _)| *found == Found::CutShort);
         let cut_short: Vec<_> = cut_short
-            .map(|(copy, ..)| (copy.destination_id.clone(), Obstacle::NoAnswer))
+            .map(|(copy, ..)| (copy.spot(), Obstacle::NoAnswer))
             .collect();
         (!cut_short.is_empty()).then_some(TakeBackRefusal::Destinations(cut_short))
     }
@@ -132,7 +134,7 @@ impl Tools {
             match self.find_copy(config, &copy, fingerprint, until)? {
                 Ok((found, place)) => copies.push((copy, found, place)),
                 Err(obstacle) => {
-                    obstacles.push((copy.destination_id, obstacle));
+                    obstacles.push((copy.spot(), obstacle));
                     // The time is for all of them: the next ones would not be to blame.
                     if Instant::now() >= until {
                         break;
@@ -172,7 +174,7 @@ impl Tools {
         let Some(destination) = find(config, &copy.destination_id) else {
             return nowhere;
         };
-        let place = Place::new(&copy.folder, destination);
+        let place = Place::of_copy(copy, destination);
         let checked = place.clone();
         let check = self.run(until, &|| {}, move |files, _| {
             fs::check(files, &checked, checked.own_staging())
@@ -180,7 +182,7 @@ impl Tools {
         match check {
             Some(Ok(())) => {}
             // The destination moved, and its old folder went away.
-            Some(Err(Refusal::Missing)) if copy.folder != destination.path => return nowhere,
+            Some(Err(Refusal::Missing)) if !place.is_of(destination) => return nowhere,
             Some(Err(refusal)) => return Ok(Err(Obstacle::NotReady(refusal))),
             None => return Ok(Err(Obstacle::NoAnswer)),
         }
@@ -192,9 +194,12 @@ impl Tools {
             fs::look(files, &at, &path, &expected)
         });
         let found = match look {
-            Some(Look::Same) if self.store.is_shared(copy)? => Found::Shared,
-            Some(Look::Same) if destination.allow_delete => Found::Removable,
-            Some(Look::Same) => Found::Asks,
+            Some(Look::Same) => match self.share(&copy.into(), &place, until, &|| {})? {
+                Share::Shared { .. } => Found::Shared,
+                Share::Unchecked { .. } => Found::Unchecked,
+                Share::Alone { .. } if destination.allow_delete => Found::Removable,
+                Share::Alone { .. } => Found::Asks,
+            },
             Some(Look::Absent) => Found::Gone,
             Some(Look::Other) => Found::Changed,
             Some(Look::Unknown) | None => return Ok(Err(Obstacle::NoAnswer)),
@@ -202,8 +207,8 @@ impl Tools {
         Ok(Ok((found, Some(place))))
     }
 
-    /// Treats each copy, and returns what became of each one by its id, or the destination
-    /// of the first one that could not be removed, where it stops.
+    /// Treats each copy, and returns what became of each one by its id, or the place of the
+    /// first one that could not be removed, where it stops.
     pub fn take_back(
         &self,
         surveyed: &Surveyed,
@@ -211,7 +216,7 @@ impl Tools {
         said: &Said,
         until: Instant,
         person: &PersonActor,
-    ) -> Result<Result<HashMap<String, CopyOutcome>, String>, Error> {
+    ) -> Result<Result<HashMap<String, CopyOutcome>, Spot>, Error> {
         let mut outcomes = HashMap::new();
         for (copy, found, place) in &surveyed.0 {
             let right = match (found, said.choices.get(&copy.id)) {
@@ -242,9 +247,9 @@ impl Tools {
                         Removal::Gone => CopyOutcome::Gone,
                         Removal::Changed => CopyOutcome::Changed,
                         Removal::NotOurs => CopyOutcome::AlreadyPresent,
-                        Removal::Shared => CopyOutcome::Left,
+                        Removal::Shared | Removal::Unchecked => CopyOutcome::Left,
                         Removal::Failed | Removal::NotAllowed => {
-                            return Ok(Err(copy.destination_id.clone()));
+                            return Ok(Err(copy.spot()));
                         }
                     }
                 }

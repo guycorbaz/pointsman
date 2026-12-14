@@ -784,7 +784,7 @@ fn a_discarded_document_does_not_come_back_with_its_source() {
     let id: String = world.query("SELECT id FROM documents").remove(0);
     let store = crate::store::Store::open(&world.path("data")).unwrap();
     let person = crate::auth::PersonActor::local();
-    let discarded = store.discard_document(&id, &Default::default(), &person);
+    let discarded = store.discard_document(&id, &Default::default(), &[], &person);
     assert!(discarded.unwrap().is_some());
 
     bring_back(&source, "content", time);
@@ -869,7 +869,7 @@ fn an_original_does_not_expire_while_its_source_is_deleted() {
     let id = world.documents().remove(0);
     let person = PersonActor::local();
     let nothing = std::collections::HashMap::new();
-    let discard = world.store.discard_document(&id, &nothing, &person);
+    let discard = world.store.discard_document(&id, &nothing, &[], &person);
     assert!(discard.unwrap().is_some());
 
     let configuration = format!("store.purge = true\n{}", world.configuration());

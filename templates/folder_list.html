@@ -1,0 +1,20 @@
+{% if let Some(notice) = list.notice %}
+<p class="box box-danger" role="alert"><span aria-hidden="true">✗</span> {{ notice }}</p>
+{% else %}
+{% if !list.recent.is_empty() %}
+<p class="folder-title" id="folder-recent">{{ page.language.text("folder-recent") }}</p>
+<div class="folder-recent" role="group" aria-labelledby="folder-recent">
+  {% for folder in list.recent %}
+  {% include "folder_button.html" %}
+  {% endfor %}
+</div>
+{% endif %}
+<p class="folder-title" id="folder-all" role="status">{{ list.count }}</p>
+{% if !list.folders.is_empty() %}
+<div class="folder-box" role="group" aria-labelledby="folder-all">
+  {% for folder in list.folders %}
+  {% include "folder_button.html" %}
+  {% endfor %}
+</div>
+{% endif %}
+{% endif %}

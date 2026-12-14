@@ -7,7 +7,7 @@ use rusqlite::{Transaction, params};
 use super::documents::is_sent;
 use super::ids::IdGenerator;
 use super::incidents::{self, IncidentKind, Subject};
-use super::routings::{COPY, CopyState, Delivered, change, revision_id};
+use super::routings::{COPY, COPY_COLUMNS, CopyState, Delivered, change, revision_id};
 use super::{Database, Error, Store, now, stored_time, write};
 use crate::auth::Actor;
 use crate::config::{Config, Destination};
@@ -40,8 +40,8 @@ const WATCHED: &str = concat!(
 );
 
 impl Store {
-    /// The copies that are still recorded as present after the delay of their destination,
-    /// the oldest first.
+    /// The copies that are still recorded as present after the delay of their destination, in
+    /// whatever folder chosen there, the oldest first.
     pub fn late_copies(&self, config: &Config) -> Result<Vec<LateCopy>, Error> {
         let now = Timestamp::now();
         let mut late = Vec::new();
@@ -55,17 +55,18 @@ impl Store {
                      EXISTS (SELECT 1 FROM incidents WHERE incidents.copy_id = copies.id
                          AND incidents.kind = 'copy_not_taken' AND closed_at IS NULL)
                  FROM {WATCHED} AND copies.destination_id = ?1
-                   AND copies.destination_path = ?2 AND published_at <= ?3"
+                   AND coalesce(copies.base_path, copies.destination_path) = ?2
+                   AND published_at <= ?3"
             ))?;
             let copies =
                 statement.query_map(params![destination.id, destination.path, limit], |row| {
                     Ok(LateCopy {
                         copy: Delivered::read(row)?,
-                        document_id: row.get(10)?,
-                        fingerprint: row.get(11)?,
-                        size: row.get::<_, i64>(12)?.unsigned_abs(),
-                        published_at: row.get(13)?,
-                        is_open: row.get(14)?,
+                        document_id: row.get(COPY_COLUMNS)?,
+                        fingerprint: row.get(COPY_COLUMNS + 1)?,
+                        size: row.get::<_, i64>(COPY_COLUMNS + 2)?.unsigned_abs(),
+                        published_at: row.get(COPY_COLUMNS + 3)?,
+                        is_open: row.get(COPY_COLUMNS + 4)?,
                     })
                 })?;
             for copy in copies {
@@ -153,7 +154,8 @@ pub(super) fn follow_config(
     let now = Timestamp::now();
     let open: Vec<(String, String, String, String)> = transaction
         .prepare_cached(
-            "SELECT incidents.id, copies.destination_id, destination_path, published_at
+            "SELECT incidents.id, copies.destination_id,
+                 coalesce(base_path, destination_path), published_at
              FROM incidents JOIN copies ON copies.id = copy_id
              WHERE kind = 'copy_not_taken' AND closed_at IS NULL ORDER BY incidents.id",
         )?

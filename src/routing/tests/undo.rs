@@ -1,10 +1,11 @@
 //! Undoing a routing, and the incidents that it leaves.
 
 use std::collections::BTreeSet;
+use std::sync::mpsc;
 
 use super::*;
 use crate::store::tests::routings;
-use crate::store::{CopyOutcome, SettledAs, Settling, UndoState, UndoStop, UndoneCopy};
+use crate::store::{CopyOutcome, SettledAs, Settling, Twin, UndoState, UndoStop, UndoneCopy};
 
 pub(super) const ALLOWED: &str = "allow_delete = true";
 
@@ -55,7 +56,7 @@ impl World {
         assert_eq!(self.state(&detail.routing.document_id), "queued");
         let undo = detail.undo.unwrap();
         assert_eq!(undo.state, UndoState::Done);
-        let outcome = |copy: UndoneCopy| (copy.destination_id, copy.outcome);
+        let outcome = |copy: UndoneCopy| (copy.spot.destination_id, copy.outcome);
         undo.copies.into_iter().map(outcome).collect()
     }
 
@@ -89,7 +90,7 @@ impl World {
     pub(super) fn incidents(&self) -> Vec<(IncidentKind, Option<String>)> {
         let incidents = self.store.open_incidents().unwrap().into_iter();
         incidents
-            .map(|incident| (incident.kind, incident.destination_id))
+            .map(|incident| (incident.kind, incident.spot.map(|spot| spot.destination_id)))
             .collect()
     }
 
@@ -331,7 +332,7 @@ fn a_destination_that_is_not_ready_refuses_the_undo() {
     world.executor = Executor::with(world.store.clone(), files, timing).0;
     let refused = |world: &World, obstacle: Obstacle| {
         let before = world.everything();
-        let expected = TakeBackRefusal::Destinations(vec![("two".to_owned(), obstacle)]);
+        let expected = TakeBackRefusal::Destinations(vec![(at("two"), obstacle)]);
         match world.undo(&routing, &[]) {
             UndoAnswer::Refused(refusal) => assert_eq!(refusal, expected),
             other => panic!("{other:?}"),
@@ -470,7 +471,7 @@ fn an_undo_that_cannot_remove_a_copy_can_be_started_again() {
         let undo = detail.undo.unwrap();
         assert_eq!(undo.state, UndoState::Incomplete);
         assert_eq!(undo.reason, Some(UndoStop::RemovalFailed));
-        assert_eq!(undo.reason_destination_id.as_deref(), Some("two"));
+        assert_eq!(undo.reason_spot, Some(at("two")));
         // One for the same problem.
         let incident = (IncidentKind::UndoIncomplete, Some("two".to_owned()));
         assert_eq!(world.incidents(), [incident]);
@@ -715,7 +716,7 @@ fn a_removal_that_did_not_answer_is_settled_by_the_next_undo() {
     // The call may still remove the copy: nothing is told of it, and nothing is done.
     let found = owned(&[("one", Found::CutShort), ("two", Found::Removable)]);
     assert_eq!(world.survey(&routing), found);
-    let why = TakeBackRefusal::Destinations(vec![("one".to_owned(), Obstacle::NoAnswer)]);
+    let why = TakeBackRefusal::Destinations(vec![(at("one"), Obstacle::NoAnswer)]);
     match world.undo(&routing, &[]) {
         UndoAnswer::Refused(refusal) => assert_eq!(refusal, why),
         other => panic!("{other:?}"),
@@ -883,7 +884,7 @@ fn an_undo_never_ends_while_a_removal_is_open() {
     let found = owned(&[("one", Found::CutShort), ("two", Found::Removable)]);
     assert_eq!(world.survey(&routing), found);
     let before = world.everything();
-    let why = TakeBackRefusal::Destinations(vec![("one".to_owned(), Obstacle::NoAnswer)]);
+    let why = TakeBackRefusal::Destinations(vec![(at("one"), Obstacle::NoAnswer)]);
     match world.undo(&routing, &[]) {
         UndoAnswer::Refused(refusal) => assert_eq!(refusal, why),
         other => panic!("{other:?}"),
@@ -1010,6 +1011,192 @@ fn another_choice_leaves_a_file_that_a_sent_document_counts_on() {
     assert_eq!(routing.state, RoutingState::Done);
     assert_eq!(world.names("one"), [NAME]);
     assert_eq!(world.incidents(), [correction("one")]);
+}
+
+pub(super) fn confirmed() -> Decisions {
+    Decisions {
+        confirm_hold: true,
+        ..Decisions::default()
+    }
+}
+
+/// The copy of `second` was delivered on its own. Nothing tells whether the file that has the
+/// name now is this one, so it stays.
+#[test]
+fn a_copy_that_was_delivered_and_taken_is_never_forgotten() {
+    let mut world = World::with("consumer = \"takes\"", "", "");
+    let second = world.partly_deliver();
+    fs::remove_file(world.path("one").join(NAME)).unwrap();
+    let first = world.document();
+    let routing = world.route_with(&first, "both", confirmed()).routing.id;
+    let incidents = world.incidents();
+    let choices = [("one", CopyChoice::Remove), ("two", CopyChoice::Leave)];
+    let outcomes = world.undone(&routing, &choices);
+    assert_eq!(outcomes[0], ("one".to_owned(), CopyOutcome::Left));
+    assert_eq!(world.copies(&second), [present("one")]);
+    assert!(world.is_partly_delivered(&second));
+    assert!(incidents.iter().all(|one| world.incidents().contains(one)));
+    let done = world.route(&second, "both");
+    assert_eq!(done.routing.state, RoutingState::Done);
+    assert_eq!(done.lines[0].step, StepState::Skipped);
+    assert_eq!(world.names("one"), [NAME], "delivered twice");
+}
+
+/// The copies of `first` were taken, and the files are those of `second`, which waits or is
+/// discarded.
+#[test]
+fn the_only_file_of_a_document_that_is_not_sent_is_never_removed_for_another_one() {
+    for is_discarded in [false, true] {
+        let mut world = World::new();
+        let (_, routing) = world.routed("both");
+        for folder in ["one", "two"] {
+            fs::remove_file(world.path(folder).join(NAME)).unwrap();
+        }
+        let second = world.document();
+        world.files.plan(fail_publish("two", libc_eio()));
+        world.route_with(&second, "both", confirmed());
+        world.files.clear();
+        assert_eq!(world.copies(&second), [present("one")]);
+        let discard = is_discarded.then(|| {
+            let answer = world.discard_with(&second, &[("one", CopyChoice::Leave)]);
+            let DiscardAnswer::Discarded(id) = answer else {
+                panic!("{answer:?}");
+            };
+            id
+        });
+        let remove = [("one", CopyChoice::Remove), ("two", CopyChoice::Remove)];
+        let outcomes = world.undone(&routing, &remove);
+        assert_eq!(outcomes[0], ("one".to_owned(), CopyOutcome::Left));
+        assert_eq!(world.names("one"), [NAME]);
+        if let Some(id) = discard {
+            let answer = world
+                .executor
+                .desk()
+                .return_document(&id, &PersonActor::local());
+            assert_eq!(answer.unwrap(), ReturnAnswer::Returned);
+        }
+        let done = world.route_with(&second, "both", confirmed());
+        assert_eq!(done.lines[0].step, StepState::Skipped);
+        assert_eq!(world.names("one"), [NAME], "done without a copy");
+    }
+}
+
+#[test]
+fn a_document_that_came_back_from_a_discard_still_loses_its_own_copies() {
+    let mut world = World::new();
+    let document = world.partly_deliver();
+    let answer = world.discard_with(&document, &[("one", CopyChoice::Leave)]);
+    let DiscardAnswer::Discarded(id) = answer else {
+        panic!("{answer:?}");
+    };
+    let desk = world.executor.desk();
+    desk.return_document(&id, &PersonActor::local()).unwrap();
+    let done = world.route(&document, "both");
+    let remove = [("one", CopyChoice::Remove), ("two", CopyChoice::Remove)];
+    let removed = owned(&[("one", CopyOutcome::Removed), ("two", CopyOutcome::Removed)]);
+    assert_eq!(world.undone(&done.routing.id, &remove), removed);
+    assert!(world.names("one").is_empty() && world.names("two").is_empty());
+}
+
+#[test]
+fn a_plain_destination_that_does_not_answer_keeps_no_copy_of_another_one() {
+    let mut world = World::new();
+    let document = world.document();
+    world.files.plan(fail_publish("three", libc_eio()));
+    world.route(&document, "all");
+    world.files.plan(|_, path| {
+        let is_two = path.ends_with("two") || is_in(path, "two");
+        is_two.then_some(Fault::Errno(5))
+    });
+    let copy = world.store.copies(&document).unwrap()[0].clone();
+    assert_eq!(copy.destination_id, "one");
+    let desk = world.executor.desk();
+    let answer = desk.remove_copy(&document, &copy.id, &PersonActor::local());
+    assert!(matches!(answer.unwrap(), RemovalAnswer::Done));
+    assert!(world.names("one").is_empty());
+    assert_eq!(world.copies(&document)[0].1, CopyState::Removed);
+}
+
+/// The removal of the file that a waiting document found at its destination does not answer:
+/// the document is not done with that file, and gets its own copy once it is gone.
+#[test]
+fn no_routing_counts_on_a_file_that_is_being_removed() {
+    for has_found_it in [true, false] {
+        let mut world = World::new();
+        let (_, routing) = world.routed("both");
+        let second = world.document();
+        if has_found_it {
+            fs::remove_file(world.path("two").join(NAME)).unwrap();
+            world.files.plan(fail_publish("two", libc_eio()));
+            world.route_with(&second, "both", confirmed());
+            world.files.clear();
+            let found = ("one".to_owned(), CopyState::Present, true);
+            assert_eq!(world.copies(&second), [found]);
+        }
+        let (release, held) = mpsc::channel::<()>();
+        let files = folders::Hanging {
+            fake: world.files.clone(),
+            base: world.path("one"),
+            held: Arc::new(Mutex::new(held)),
+        };
+        world.executor = Executor::with(world.store.clone(), Arc::new(files), TIMING).0;
+        let remove = [("one", CopyChoice::Remove), ("two", CopyChoice::Leave)];
+        world.undo(&routing, &remove);
+        assert_eq!(world.names("one"), [NAME]);
+
+        let (outcome, id) = world.choose(&second, "both", confirmed());
+        if has_found_it {
+            let going = NotStarted::CopyGoing(at("one"));
+            assert_eq!(outcome, Outcome::NotStarted(going));
+        } else {
+            let failed = world.store.routing(&id).unwrap().unwrap().routing;
+            assert_eq!(failed.state, RoutingState::Failed);
+            assert_eq!(failed.reason_spot, Some(at("one")));
+        }
+        assert_eq!(world.state(&second), "queued");
+
+        // The file goes from its name, and nobody runs the undo any more.
+        drop(release);
+        wait_until(|| world.executor.desk().health().abandoned == 0);
+        assert!(!world.path("one").join(NAME).exists());
+        let done = world.route_with(&second, "both", confirmed());
+        assert_eq!(done.routing.state, RoutingState::Done);
+        assert_eq!(done.lines[0].step, StepState::Published);
+        assert_eq!(world.read(&format!("one/{NAME}")), CONTENT);
+        // The removed file is deleted with the settling of its own copy.
+        world.undone(&routing, &[("two", CopyChoice::Leave)]);
+        assert_eq!(world.names("one"), [NAME], "done without a copy");
+    }
+}
+
+#[test]
+fn a_removal_does_not_begin_when_another_document_counts_on_the_file_since() {
+    let mut world = World::new();
+    let (first, _) = world.routed("both");
+    let second = world.document();
+    let copy = world.store.copies(&first).unwrap()[0].clone();
+    let known = || world.store.removal_twins(&(&copy).into()).unwrap();
+    let begin = |known: &[Twin]| world.store.begin_removal(&copy, "/nowhere", known).unwrap();
+    let before = known();
+    assert!(before.is_empty());
+    world.executor.tick();
+    let ticket = world.submit(&second, "both", confirmed());
+    world.executor.tick();
+    assert_eq!(ticket.outcome(), Some(Outcome::Ended));
+    assert!(!begin(&before), "the file would go");
+    // Also one that had found it, and is being sent by now.
+    let database = raw(world.store.data_folder());
+    let becomes = |state: &str| {
+        let change = "UPDATE documents SET state = ?2 WHERE id = ?1";
+        database.execute(change, [second.as_str(), state]).unwrap();
+    };
+    becomes("queued");
+    let waiting = known();
+    assert!(!waiting[0].is_counted_on);
+    becomes("routing");
+    assert!(!begin(&waiting));
+    becomes("queued");
+    assert!(begin(&waiting));
 }
 
 #[test]

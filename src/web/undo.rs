@@ -149,6 +149,7 @@ fn show(
     let words = Words {
         title: page.language.text("undo-title"),
         prompts: vec![page.language.text("undo-prompt")],
+        unconfirmed: Vec::new(),
         tells_of_copies: true,
         confirm: page.language.text("undo-confirm"),
     };

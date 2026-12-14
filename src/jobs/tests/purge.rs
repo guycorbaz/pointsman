@@ -94,7 +94,7 @@ impl World {
         let entry = &active.config.as_ref().unwrap().entries[0];
         let decisions = Decisions {
             confirm_hold: true,
-            copies: BTreeMap::new(),
+            ..Decisions::default()
         };
         let desk = self.executor.desk();
         let person = PersonActor::local();
@@ -120,7 +120,13 @@ impl World {
         let desk = self.executor.desk();
         let choices = leave(&self.store.copies(document).unwrap());
         let answer = desk
-            .discard_document(document, &choices, &BTreeSet::new(), &PersonActor::local())
+            .discard_document(
+                document,
+                &choices,
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                &PersonActor::local(),
+            )
             .unwrap();
         match answer {
             DiscardAnswer::Discarded(id) => id,
@@ -268,6 +274,21 @@ fn an_original_is_deleted_after_its_period_and_its_document_stays_in_the_history
     world.pass(1);
     assert_eq!(world.purges().len(), 1);
     assert!(world.incidents().is_empty());
+}
+
+/// A person went on without a copy that nothing tells of, so nobody needs the original for it.
+#[test]
+fn a_copy_that_nothing_tells_of_keeps_no_original() {
+    let mut world = World::purging(ON);
+    let ids = [world.routed("a"), world.routed("b")];
+    let sql = "UPDATE steps SET state = 'uncertain', chosen_folder = 'x', base_path = '/' WHERE routing_id IN
+                   (SELECT id FROM routings WHERE document_id =";
+    world.execute(&format!("{sql} '{}')", ids[0]));
+    let sql = sql.replace("uncertain", "removing");
+    world.execute(&format!("{sql} '{}')", ids[1]));
+    world.pass(91);
+    let states = ids.each_ref().map(|id| world.outcome(id));
+    assert_eq!(states, ["expired", "routed"]);
 }
 
 #[test]

@@ -114,19 +114,24 @@ config-path-inside-data = The path { $path } is inside Pointsman's data folder. 
 config-path-duplicate = The path { $path } is already used by { $kind } { $other }. Choose another folder.
 config-path-loop = This creates a loop: { $path } and the input { $input } are the same folder, or one lies inside the other. Copies would come back as new documents. Choose two separate folders.
 config-path-input-overlap = The input folder { $path } lies at or inside input { $other }. Choose a folder outside it.
+config-path-choose-folder-overlap = { $path } and the destination { $other } are the same folder, or one lies inside the other. A person chooses a folder in one of them, so one file could count as two copies. Choose two separate folders.
 config-staging-inside-watched-destination = The staging folder { $path } lies inside the destination, and the application there also watches subfolders: it would pick up unfinished copies. Use a folder next to the destination.
+config-subfolder-invalid = The subfolder { $name } must be the name of one folder: no slash, no line break, and no dot at the start. Correct it, for example to incoming.
+config-subfolder-needs-choose-folder = A subfolder is for a destination where a person chooses a folder. Turn that choice on, or remove the subfolder.
+config-exclude-needs-choose-folder = These patterns are for a destination where a person chooses a folder. Turn that choice on, or remove the patterns.
 config-marker-invalid = The marker { $marker } must be a relative path without . or .. . Correct it, for example to .mounted.
 config-expect-taken-within-needs-marker = This delay needs a marker file: without one, Pointsman may take the empty folder of an unmounted share for copies that were taken. Set a marker file, or remove the delay.
 config-retention-floor = This period must be at least { $min } days. Choose a longer one.
 config-retention-fingerprints-shorter = The fingerprints must be kept longer than the originals, and { $days } days is not longer than { $originals } days. Keep the fingerprints longer, or the originals for less time.
 config-retention-journal-shorter = The journal must be kept at least as long as the originals, and { $days } days is shorter than { $originals } days. Keep the journal longer, or the originals for less time.
-config-glob-invalid = The ignore pattern { $pattern } is not valid: { $detail }. Correct it, or remove it.
+config-glob-invalid = The pattern { $pattern } is not valid: { $detail }. Correct it, or remove it.
 config-entry-both = An entry follows a route or opens a queue, never both. Remove its route, or the queue that it opens.
 config-entry-neither = An entry must follow a route or open a queue. Add a route, or the queue that it opens.
 config-entry-opens-own-queue = An entry cannot open the queue that offers it. Choose another queue.
 config-route-action = Each route step must be exactly one of copy or release. Give each step one action: copy with a destination, or release = true.
 config-route-no-copy = The route must copy to at least one destination. Add a copy step.
 config-route-copy-repeated = The route copies to { $id } more than once. Keep one of these steps, or choose another destination.
+config-route-choose-folder-repeated = A person chooses a folder in { $other } and in { $id }, and a route can ask for only one. Keep one of them, or turn the choice off for the other.
 config-route-release-missing = The route must end with release. Add release as the last step.
 config-route-release-position = Release must be the last step, and appear once. Move it to the end, and remove any other.
 config-release-value = release must be true. Write release = true.
@@ -142,6 +147,7 @@ config-state-in-use =
     } (queued, held, routing, or partly delivered there). Keep it until these documents are routed and no undo waits to end.
 config-revision-stale = The configuration changed since this form was opened (revision { $base } → { $active }). Load the current revision, then make your change again.
 config-path-missing-now = This folder does not exist now. Create it, mount its share, or correct the path. Until it exists, Pointsman takes no file from it and refuses routes that use it.
+config-path-choose-folder-overlap-now = On the disk, this folder and the destination { $other } are the same folder, or one lies inside the other, through a link or a mount. A person chooses a folder in one of them, so one file could count as two copies. Choose two separate folders.
 config-staging-other-mount = The staging folder is not under the same mount as the destination; routings to it will be refused. Mount one parent folder that holds both.
 config-staging-inside-destination = The staging folder lies inside the destination. An application that also watches subfolders may pick up unfinished copies. Choose a folder next to the destination: it is safer.
 config-allow-delete-not-takes = Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing, or when a routing is undone or a document discarded, without asking anyone. Turn this off if anybody relies on files here.

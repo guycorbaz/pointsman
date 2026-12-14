@@ -5,6 +5,7 @@ mod condition;
 mod config;
 mod discard;
 mod file;
+mod folders;
 mod guard;
 mod incidents;
 mod moves;
@@ -76,6 +77,7 @@ pub fn router(store: Arc<Store>, monitor: Monitor, desk: Desk) -> Router {
         .route("/documents/{id}/file", get(file::serve))
         .route("/documents/{id}/claim", post(queue::claim))
         .route("/documents/{id}/skip", post(queue::skip))
+        .route("/documents/{id}/folders", get(folders::search))
         .route("/documents/{id}/route", post(routing::choose))
         .route("/documents/{id}/move", post(moves::choose))
         .route("/documents/{id}/send-back", post(moves::send_back))

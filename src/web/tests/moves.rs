@@ -222,7 +222,7 @@ async fn a_document_that_is_chosen_or_gone_is_not_moved() {
     // Discarded on another page: this one leads to the discard.
     let discard = app
         .store
-        .discard_document(&ids[1], &Default::default(), &person)
+        .discard_document(&ids[1], &Default::default(), &[], &person)
         .unwrap()
         .unwrap();
     let address = app.move_by(&ids[1], "open-mail").await;

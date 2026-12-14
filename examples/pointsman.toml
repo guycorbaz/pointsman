@@ -24,6 +24,7 @@ marker_in_parent = false
 staging = "/nas/accounting/import-staging"
 watches_subfolders = false
 copy_timeout = 300
+choose_folder = false
 
 [[destination]]
 id = "archive-consume"
@@ -36,6 +37,22 @@ marker = ".mounted"
 marker_in_parent = true
 watches_subfolders = false
 copy_timeout = 300
+choose_folder = false
+
+[[destination]]
+id = "projects"
+label = "Projects"
+path = "/nas/projects"
+consumer = "keeps"
+allow_delete = false
+on_name_taken = "suffix"
+marker = ".mounted"
+marker_in_parent = false
+watches_subfolders = false
+copy_timeout = 300
+choose_folder = true
+subfolder = "incoming"
+exclude = ["@eaDir", "archive*"]
 
 [[queue]]
 id = "inbox"
@@ -81,5 +98,16 @@ label = "To keep"
 description = "A letter to find again: archive only"
 route = [
   { copy = "archive-consume" },
+  { release = true },
+]
+
+[[entry]]
+id = "letter-about-a-project"
+queue = "letters"
+label = "About a project"
+description = "Archive, and the folder of the project that you choose"
+route = [
+  { copy = "archive-consume" },
+  { copy = "projects" },
   { release = true },
 ]

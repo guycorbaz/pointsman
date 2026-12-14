@@ -21,7 +21,7 @@ use crate::auth::{self, Action, PersonActor, Scope};
 use crate::config::{Config, quote};
 use crate::i18n::Language;
 use crate::routing::{DiscardAnswer, ReturnAnswer, Survey};
-use crate::store::{Discard, Document, Error, GoOn, Place};
+use crate::store::{Discard, Document, Error, GoOn, Place, Step};
 
 /// The page of a document that does not wait, for a person who wanted to do something with it.
 pub fn elsewhere(page: Page, place: Option<Place>) -> Response {
@@ -94,6 +94,7 @@ pub async fn confirm(
         is_confirmed,
         choices,
         announced,
+        unconfirmed,
     } = Answer::read(fields);
     blocking(language, move || {
         let document = match server.store.find_document(&id)? {
@@ -106,9 +107,10 @@ pub async fn confirm(
         if !is_confirmed {
             return Ok(go_to(&format!("/documents/{id}/discard")));
         }
-        let answer = server
-            .desk
-            .discard_document(&id, &choices, &announced, &person)?;
+        let answer =
+            server
+                .desk
+                .discard_document(&id, &choices, &announced, &unconfirmed, &person)?;
         let (asked, is_asked_again) = match answer {
             DiscardAnswer::Discarded(discard_id) => {
                 let told = format!("discarded={discard_id}");
@@ -128,8 +130,8 @@ pub async fn confirm(
             DiscardAnswer::Refused(why) => {
                 (Err(take_back::refused(&page, Demand::Discard, &why)), false)
             }
-            DiscardAnswer::RemovalFailed(destination_id) => {
-                let destination = [("destination", page.destination(&destination_id))];
+            DiscardAnswer::RemovalFailed(spot) => {
+                let destination = [("destination", page.spot(&spot))];
                 let refusal = Refusal {
                     text: language.text_with("discard-removal-failed", destination),
                     reasons: Vec::new(),
@@ -142,12 +144,12 @@ pub async fn confirm(
     .await
 }
 
-/// `uncertain` has the destinations where a copy may have arrived.
+/// `uncertain` has the steps whose copy may have arrived.
 fn show_question(
     page: Page,
     document: &Document,
     asked: Result<Survey, Refusal>,
-    uncertain: &[String],
+    uncertain: &[Step],
     is_asked_again: bool,
 ) -> Response {
     let language = page.language;
@@ -162,9 +164,17 @@ fn show_question(
             None => language.text("discard-kept"),
         },
     ];
-    for id in uncertain {
-        let destination = [("destination", page.destination(id))];
-        prompts.push(language.text_with("discard-copy-uncertain", destination));
+    let mut unconfirmed = Vec::new();
+    for step in uncertain {
+        let destination = [("destination", page.spot(&step.spot()))];
+        // A chosen folder may be gone for good: the person says whether to go on.
+        let key = if step.chosen.is_some() {
+            unconfirmed.push(step.id.clone());
+            "discard-copy-unconfirmed"
+        } else {
+            "discard-copy-uncertain"
+        };
+        prompts.push(language.text_with(key, destination));
     }
     if has_copies {
         prompts.push(language.text("discard-copies"));
@@ -172,6 +182,7 @@ fn show_question(
     let words = Words {
         title: language.text("discard-title"),
         prompts,
+        unconfirmed,
         tells_of_copies: has_copies,
         confirm: language.text("discard-confirm"),
     };

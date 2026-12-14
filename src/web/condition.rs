@@ -8,8 +8,8 @@ use super::words;
 use crate::config::Entry;
 use crate::i18n::FluentValue;
 use crate::store::{
-    CopyState, Delivered, Discard, Document, Duplicate, Error, Hold, RoutingState, destinations,
-    left_out,
+    CopyState, Delivered, Discard, Document, Duplicate, Error, FolderChoice, Hold, RoutingState,
+    Spot, Step, StepState, left_out, spots,
 };
 
 /// Why a document waits for a person, beyond its turn.
@@ -55,12 +55,33 @@ pub fn conditions(
     if let Some(hold) = &document.hold {
         conditions.push(held(server, page, hold)?);
     }
+    let unconfirmed = unconfirmed(server, document)?;
+    if !unconfirmed.is_empty() {
+        let names: Vec<_> = unconfirmed
+            .iter()
+            .map(|step| page.spot(&step.spot()))
+            .collect();
+        let args = [("destination", names.join(", "))];
+        conditions.push(Condition {
+            title: page.language.text("document-unconfirmed-title"),
+            text: page.language.text_with("document-unconfirmed", args),
+            link: None,
+            copies: Vec::new(),
+        });
+    }
     if document.partly_delivered {
         conditions.push(partial(server, page, document, copies)?);
     } else if document.undone {
         conditions.push(undone(server, page, document, copies)?);
     }
     Ok(conditions)
+}
+
+/// The steps of a document whose copy may have arrived in a chosen folder.
+fn unconfirmed(server: &Server, document: &Document) -> Result<Vec<Step>, Error> {
+    let mut steps = server.store.unsettled_steps(&document.id)?;
+    steps.retain(|step| step.state == StepState::Uncertain && step.chosen.is_some());
+    Ok(steps)
 }
 
 fn held(server: &Server, page: &Page, hold: &Hold) -> Result<Condition, Error> {
@@ -141,7 +162,7 @@ fn duplicate_condition(
                 "document-held-duplicate",
                 [
                     ("time", words::time(language, &routing.started_at)),
-                    ("entry", routing.entry_label),
+                    ("entry", words::choice(&routing)),
                     ("file", file),
                 ],
             ),
@@ -194,7 +215,10 @@ fn undone(
     let language = page.language;
     let last = server.store.last_undone_routing(&document.id)?;
     let (entry, time) = last.map_or_else(Default::default, |last| {
-        (last.entry_label, words::time(language, &last.started_at))
+        (
+            words::choice(&last),
+            words::time(language, &last.started_at),
+        )
     });
     let args = [("entry", entry), ("time", time)];
     Ok(Condition {
@@ -219,13 +243,12 @@ fn copy_lines(page: &Page, document: &Document, copies: &[Delivered]) -> Vec<Cop
             CopyLine {
                 text: delivered_copy(page, copy),
                 removal: (is_there && !copy.already_present).then(|| {
-                    Removable::new(
-                        page,
-                        &document.id,
-                        &copy.id,
-                        &copy.final_name,
-                        &copy.destination_id,
-                    )
+                    let named = (
+                        copy.id.as_str(),
+                        copy.final_name.as_str(),
+                        copy.consumer.as_str(),
+                    );
+                    Removable::new(page, &document.id, named, &copy.spot())
                 }),
             }
         })
@@ -244,8 +267,8 @@ fn partial(
             .iter()
             .filter(|copy| copy.state != CopyState::Removed)
     };
-    let names = |ids: Vec<&str>| {
-        let names: Vec<_> = ids.into_iter().map(|id| page.destination(id)).collect();
+    let names = |spots: &[Spot]| {
+        let names: Vec<_> = spots.iter().map(|spot| page.spot(spot)).collect();
         names.join(", ")
     };
     let last = server.store.last_routing(&document.id)?;
@@ -254,22 +277,23 @@ fn partial(
         None => None,
     };
     let lines = detail.iter().flat_map(|detail| &detail.lines);
-    let missing: Vec<&str> = lines
-        .map(|line| line.destination_id.as_str())
-        .filter(|id| delivered().all(|copy| copy.destination_id != **id))
+    let missing: Vec<Spot> = lines
+        .map(|line| line.spot.clone())
+        .filter(|spot| delivered().all(|copy| !copy.is_at(spot)))
         .collect();
     let (entry, time) = last.map_or_else(Default::default, |last| {
-        (last.entry_label, words::time(language, &last.started_at))
+        (
+            words::choice(&last),
+            words::time(language, &last.started_at),
+        )
     });
-    let received = delivered()
-        .map(|copy| copy.destination_id.as_str())
-        .collect();
+    let received: Vec<Spot> = delivered().map(Delivered::spot).collect();
     let args = [
         ("entry", FluentValue::from(entry)),
         ("time", time.into()),
-        ("delivered", names(received).into()),
+        ("delivered", names(&received).into()),
         ("count", missing.len().into()),
-        ("missing", names(missing).into()),
+        ("missing", names(&missing).into()),
     ];
     Ok(Condition {
         title: language.text("document-partial-title"),
@@ -289,7 +313,7 @@ pub fn delivered_copy(page: &Page, copy: &Delivered) -> String {
         _ => "routing-copy-delivered",
     };
     let args = [
-        ("destination", page.destination(&copy.destination_id)),
+        ("destination", page.spot(&copy.spot())),
         ("consumer", copy.consumer.clone()),
         ("file", words::short_name(&copy.final_name)),
     ];
@@ -299,8 +323,14 @@ pub fn delivered_copy(page: &Page, copy: &Delivered) -> String {
 /// The question that the first choice of an entry leads to.
 pub struct Confirmation {
     pub entry_id: String,
+    /// The folder that the person chose, when the entry asks for one.
+    pub folder: Option<FolderChoice>,
+    /// What the page says while the routing runs.
+    pub running: String,
     pub prompts: Vec<String>,
     pub confirms_hold: bool,
+    /// The ids of the steps that a prompt says the person goes on without.
+    pub unconfirmed: Vec<String>,
     pub copies: Vec<Decision>,
     pub button: String,
 }
@@ -318,10 +348,12 @@ pub fn confirmation(
     page: &Page,
     document: &Document,
     copies: &[Delivered],
-    entry: &Entry,
+    (entry, folder): (&Entry, Option<FolderChoice>),
 ) -> Result<Option<Confirmation>, Error> {
     let language = page.language;
-    let ask = |key| language.text_with(key, [("entry", entry.label.clone())]);
+    let name = folder.as_ref().map(|folder| folder.name.as_str());
+    let label = words::entry(&entry.label, name);
+    let ask = |key| language.text_with(key, [("entry", label.as_str())]);
     let mut prompts = Vec::new();
     match &document.hold {
         None => {}
@@ -341,7 +373,14 @@ pub fn confirmation(
             }));
         }
     }
-    let copies: Vec<Decision> = left_out(copies, entry)
+    let unconfirmed = unconfirmed(server, document)?;
+    for step in &unconfirmed {
+        let destination = [("destination", page.spot(&step.spot()))];
+        prompts.push(language.text_with("document-unconfirmed-prompt", destination));
+    }
+    let config = page.context.config();
+    let spots = config.map_or_else(Vec::new, |config| spots(config, entry, name));
+    let copies: Vec<Decision> = left_out(copies, &spots)
         .map(|copy| Decision {
             copy_id: copy.id.clone(),
             text: delivered_copy(page, copy),
@@ -351,31 +390,44 @@ pub fn confirmation(
     if !copies.is_empty() {
         prompts.push(ask("document-partial-other-entry-warning"));
     }
-    let is_plain = copies.is_empty() && matches!(document.hold, Some(Hold::Restored { .. }));
+    let is_plain = copies.is_empty()
+        && unconfirmed.is_empty()
+        && matches!(document.hold, Some(Hold::Restored { .. }));
     let button = if is_plain {
         "document-route"
     } else {
         "document-route-anyway"
     };
+    let running = running(page, document, entry, name);
     Ok((!prompts.is_empty()).then(|| Confirmation {
         entry_id: entry.id.clone(),
+        running,
+        folder,
         prompts,
         confirms_hold: document.hold.is_some(),
+        unconfirmed: unconfirmed.into_iter().map(|step| step.id).collect(),
         copies,
         button: language.text(button),
     }))
 }
 
-/// How many copies a partly delivered document still needs from an entry whose route
-/// counts on a copy that it already has, and asks for no decision about the others.
-pub fn missing_copies(copies: &[Delivered], entry: &Entry) -> Option<usize> {
-    let is_delivered = |id: &str| {
-        copies
-            .iter()
-            .any(|copy| copy.state != CopyState::Removed && copy.destination_id == id)
+/// What the page says while an entry routes a document.
+pub fn running(page: &Page, document: &Document, entry: &Entry, folder: Option<&str>) -> String {
+    let args = [
+        ("file", words::short_name(&document.original_name)),
+        ("entry", words::entry(&entry.label, folder)),
+    ];
+    page.language.text_with("routing-running", args)
+}
+
+/// How many copies a partly delivered document still needs at the places of a route, when
+/// one of them has its copy and no other copy asks for a decision.
+pub fn missing_copies(copies: &[Delivered], spots: &[Spot]) -> Option<usize> {
+    let is_delivered = |spot: &&Spot| {
+        let mut copies = copies.iter();
+        copies.any(|copy| copy.state != CopyState::Removed && copy.is_at(spot))
     };
-    let counts_on_one = destinations(entry).any(is_delivered);
-    let asks_nothing = left_out(copies, entry).next().is_none();
-    (counts_on_one && asks_nothing)
-        .then(|| destinations(entry).filter(|id| !is_delivered(id)).count())
+    let count = spots.iter().filter(is_delivered).count();
+    let asks_nothing = left_out(copies, spots).next().is_none();
+    (count > 0 && asks_nothing).then(|| spots.len() - count)
 }

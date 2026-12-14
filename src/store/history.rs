@@ -4,7 +4,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use serde_json::Value;
 
 use super::discards::{self, Discard};
-use super::routings::{CopyState, RoutingState, StepState};
+use super::routings::{CopyState, RoutingState, Spot, StepState};
 use super::undos::{CAN_UNDO, LastUndo, UndoState, last_undo};
 use super::{Error, Store};
 
@@ -16,10 +16,12 @@ pub struct Routing {
     pub document_name: String,
     pub queue_id: String,
     pub entry_label: String,
+    /// The folder that a person chose with this entry.
+    pub folder: Option<String>,
     pub state: RoutingState,
     /// Why it did not end well, and the destination concerned.
     pub reason: Option<String>,
-    pub reason_destination_id: Option<String>,
+    pub reason_spot: Option<Spot>,
     pub actor_id: String,
     /// UTC, RFC 3339.
     pub started_at: String,
@@ -89,7 +91,7 @@ pub struct Detail {
 /// One destination of a routing.
 #[derive(Clone, Debug)]
 pub struct Line {
-    pub destination_id: String,
+    pub spot: Spot,
     pub consumer: String,
     pub step: StepState,
     pub copy: Option<LineCopy>,
@@ -111,8 +113,17 @@ pub struct LineCopy {
 /// A copy of an earlier routing, at a destination that the route leaves out.
 #[derive(Clone, Debug)]
 pub struct Decided {
-    pub destination_id: String,
+    pub spot: Spot,
     pub is_removed: bool,
+}
+
+/// The place that stopped a routing or an undo, when one did.
+pub(super) fn reason_spot(destination_id: Option<String>, folder: Option<String>) -> Option<Spot> {
+    let destination_id = destination_id?;
+    Some(Spot {
+        destination_id,
+        folder,
+    })
 }
 
 /// What `Routing::read` reads, in its order.
@@ -131,7 +142,8 @@ const COLUMNS: &str = "routings.id, routings.document_id,
     EXISTS (SELECT 1 FROM steps WHERE steps.routing_id = routings.id
         AND steps.state = 'skipped'),
     (SELECT undos.state FROM undos WHERE undos.routing_id = routings.id
-     ORDER BY undos.id DESC LIMIT 1)";
+     ORDER BY undos.id DESC LIMIT 1), reason_chosen_folder,
+    (SELECT max(steps.chosen_folder) FROM steps WHERE steps.routing_id = routings.id)";
 
 impl Routing {
     fn read(row: &Row) -> rusqlite::Result<Self> {
@@ -143,7 +155,7 @@ impl Routing {
             entry_label: row.get(4)?,
             state: row.get(5)?,
             reason: row.get(6)?,
-            reason_destination_id: row.get(7)?,
+            reason_spot: reason_spot(row.get(7)?, row.get(15)?),
             actor_id: row.get(8)?,
             started_at: row.get(9)?,
             ended_at: row.get(10)?,
@@ -151,7 +163,8 @@ impl Routing {
             left_copies: row.get(12)?,
             only_missing: row.get(13)?,
             undo: row.get(14)?,
-            can_undo: row.get(15)?,
+            folder: row.get(16)?,
+            can_undo: row.get(17)?,
         })
     }
 }
@@ -182,15 +195,20 @@ impl Store {
                      iif(steps.state = 'skipped', (SELECT earlier.state FROM copies AS earlier
                       WHERE earlier.document_id = ?2
                         AND earlier.destination_id = steps.destination_id
+                        AND earlier.chosen_folder IS steps.chosen_folder
                         AND earlier.state <> 'removed'
-                      ORDER BY earlier.published_at DESC, earlier.id DESC LIMIT 1), NULL)
+                      ORDER BY earlier.published_at DESC, earlier.id DESC LIMIT 1), NULL),
+                     steps.chosen_folder
                  FROM steps LEFT JOIN copies ON copies.step_id = steps.id
                  WHERE steps.routing_id = ?1 AND action = 'copy' ORDER BY position",
             )?
             .query_map([id, &routing.document_id], |row| {
                 let copy: Option<String> = row.get(3)?;
                 Ok(Line {
-                    destination_id: row.get(0)?,
+                    spot: Spot {
+                        destination_id: row.get(0)?,
+                        folder: row.get(9)?,
+                    },
                     consumer: row.get(1)?,
                     step: row.get(2)?,
                     copy: match copy {
@@ -218,7 +236,8 @@ impl Store {
         // Only choices with another entry: a removal on its own runs between routings.
         let decided = connection
             .prepare_cached(
-                "SELECT json_extract(data, '$.destination_id'), kind = 'copy.removed'
+                "SELECT json_extract(data, '$.destination_id'), kind = 'copy.removed',
+                     json_extract(data, '$.chosen_folder')
                  FROM journal_events
                  WHERE document_id = ?1 AND at >= ?2 AND at <= ?3 AND routing_id <> ?4
                    AND (kind = 'copy.left' OR kind = 'copy.removed'
@@ -234,7 +253,10 @@ impl Store {
                 ],
                 |row| {
                     Ok(Decided {
-                        destination_id: row.get(0)?,
+                        spot: Spot {
+                            destination_id: row.get(0)?,
+                            folder: row.get(2)?,
+                        },
                         is_removed: row.get(1)?,
                     })
                 },

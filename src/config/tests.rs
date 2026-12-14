@@ -65,6 +65,35 @@ struct Case(
 fn error_cases() -> Vec<Case> {
     let case = |line, text: &str, findings| Case(line, text.to_owned(), findings);
     vec![
+        case(
+            4,
+            "path = \"/nas/archive\"\nsubfolder = \"new\"",
+            &[(
+                "subfolder.needs_choose_folder",
+                5,
+                "destination[0].subfolder",
+            )],
+        ),
+        case(
+            4,
+            "path = \"/nas/archive\"\nexclude = [\"old\"]",
+            &[("exclude.needs_choose_folder", 5, "destination[0].exclude")],
+        ),
+        case(
+            4,
+            "path = \"/nas/archive\"\nchoose_folder = \"yes\"",
+            &[("value.type", 5, "destination[0].choose_folder")],
+        ),
+        case(
+            4,
+            "path = \"/nas/archive\"\nchoose_folder = true\nexclude = [\"old\", \"[a\"]",
+            &[("glob.invalid", 6, "destination[0].exclude[1]")],
+        ),
+        case(
+            18,
+            "  { copy = \"archive\" },\n  { copy = \"projects\" },",
+            &[("ref.destination", 19, "entry[0].route[1].copy")],
+        ),
         case(1, "", &[("schema.missing", 1, "schema")]),
         case(1, "schema = 99", &[("schema.unsupported", 1, "schema")]),
         case(1, "schema = \"1\"", &[("value.type", 1, "schema")]),
@@ -576,6 +605,125 @@ fn limits_are_inclusive_and_similar_names_are_not_nested() {
 }
 
 #[test]
+fn a_subfolder_is_the_name_of_one_folder() {
+    let with = |name: &str| {
+        let line = format!("path = \"/nas/archive\"\nchoose_folder = true\nsubfolder = \"{name}\"");
+        parse(&with_line(4, &line))
+    };
+    let longest = "a".repeat(255);
+    for name in ["incoming", "Élan 2", "a b", "a..b", "@x", longest.as_str()] {
+        let config = with(name).unwrap().config;
+        assert_eq!(config.destinations[0].subfolder.as_deref(), Some(name));
+    }
+    for name in [
+        "",
+        "a/b",
+        "/a",
+        "a/",
+        ".",
+        "..",
+        ".x",
+        "../a",
+        "a\\u0000b",
+        "a\\nb",
+    ] {
+        let found = with(name).unwrap_err();
+        let expected = [("subfolder.invalid", 6, "destination[0].subfolder")];
+        assert_eq!(summary(&found), expected, "{name}");
+    }
+    assert!(with(&"é".repeat(128)).is_err());
+}
+
+#[test]
+fn a_route_asks_for_one_folder_only() {
+    let with = |choose: bool| {
+        let other = format!(
+            "path = \"/nas/archive\"\nchoose_folder = {choose}\n[[destination]]\nid = \"other\"\n\
+             path = \"/nas/other\"\nchoose_folder = true"
+        );
+        let text = with_line(18, "  { copy = \"archive\" },\n  { copy = \"other\" },");
+        parse(&text.replace("path = \"/nas/archive\"", &other))
+    };
+    assert!(with(false).is_ok());
+    let found = with(true).unwrap_err();
+    let expected = [("route.choose_folder_repeated", 24, "entry[0].route[1].copy")];
+    assert_eq!(summary(&found), expected);
+    for language in [Language::English, Language::French] {
+        let text = language.text_with(&found[0].message_key(), found[0].message_args());
+        assert!(text.contains("archive") && text.contains("other"), "{text}");
+    }
+}
+
+/// One file must never be the copy of two places.
+#[test]
+fn nothing_else_goes_where_a_person_chooses_a_folder() {
+    let overlap = "path.choose_folder_overlap";
+    let choosing = "\nchoose_folder = true";
+    let found = |first: &str, second: &str| -> Vec<(String, String)> {
+        let text = format!(
+            "schema = 1\n[[destination]]\nid = \"first\"\n{first}\n\
+             [[destination]]\nid = \"second\"\n{second}\n"
+        );
+        match parse(&text) {
+            Ok(_) => Vec::new(),
+            Err(errors) => errors
+                .into_iter()
+                .inspect(|error| {
+                    for language in [Language::English, Language::French] {
+                        let text = language.text_with(&error.message_key(), error.message_args());
+                        assert!(text.contains("second") || text.contains("first"), "{text}");
+                        assert!(text.contains("/nas"), "{text}");
+                    }
+                })
+                .map(|error| (error.code.as_str().to_owned(), error.path))
+                .collect(),
+        }
+    };
+    let projects = format!("path = \"/nas/projects\"{choosing}");
+    let error = |code: &str, path: &str| vec![(code.to_owned(), path.to_owned())];
+    for (second, expected) in [
+        (
+            "path = \"/nas/projects/a\"",
+            error(overlap, "destination[1].path"),
+        ),
+        (
+            "path = \"/nas/projects/a/b\"",
+            error(overlap, "destination[1].path"),
+        ),
+        ("path = \"/nas\"", error(overlap, "destination[0].path")),
+        (
+            "path = \"/nas/projects\"",
+            error("path.duplicate", "destination[1].path"),
+        ),
+        ("path = \"/nas/projects-2\"", vec![]),
+        (
+            "path = \"/nas/b\"\nstaging = \"/nas/projects/work\"",
+            error(overlap, "destination[1].staging"),
+        ),
+        (
+            "path = \"/nas/b\"\nstaging = \"/nas/projects\"",
+            error(overlap, "destination[1].staging"),
+        ),
+        (
+            "path = \"/data-2/b\"\nstaging = \"/nas\"",
+            error(overlap, "destination[1].staging"),
+        ),
+        ("path = \"/nas/b\"\nstaging = \"/nas/work\"", vec![]),
+    ] {
+        assert_eq!(found(&projects, second), expected, "{second}");
+        // Also when a person chooses a folder in both.
+        let both = second.replacen('\n', &format!("{choosing}\n"), 1);
+        assert_eq!(found(&projects, &both), expected, "{both}");
+    }
+    // Where nobody chooses, one may be in the other, as before.
+    let plain = "path = \"/nas/projects\"";
+    assert_eq!(found(plain, "path = \"/nas/projects/a\""), []);
+    // Its own staging folder may be there.
+    let own = format!("{projects}\nstaging = \"/nas/projects/work\"");
+    assert_eq!(found(&own, "path = \"/nas/b\""), []);
+}
+
+#[test]
 fn the_number_of_errors_is_bounded_and_warnings_never_hide_one() {
     let mut text = String::from("schema = 1\n");
     for index in 0..1200 {
@@ -638,6 +786,9 @@ ignore = ["*.tmp", 'a\*', "{x,y}"]
 id = "d"
 label = "D"
 path = "/nas/out"
+choose_folder = true
+subfolder = "new files"
+exclude = ["@eaDir", 'a\*', "{x,y}"]
 consumer = "takes"
 allow_delete = true
 on_name_taken = "refuse"
@@ -761,6 +912,9 @@ fn every_reported_error_has_a_complete_message() {
         "toml.not_utf8",
         "revision.stale",
         "state.in_use",
+        "subfolder.invalid",
+        "route.choose_folder_repeated",
+        "path.choose_folder_overlap",
     ]);
     let missing: Vec<_> = Code::ALL
         .iter()

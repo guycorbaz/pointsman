@@ -24,11 +24,13 @@ undo-copy-remove = Remove it
 undo-copy-gone =
     { $consumer ->
         [takes] { $destination }: the copy { $file } was taken. Pointsman cannot take it back.
+        [keeps] { $destination }: the copy { $file } is no longer there, although files stay there: somebody may have moved, renamed or deleted it. Pointsman cannot take it back.
        *[other] { $destination }: the copy { $file } is no longer there; it may already have been taken. Pointsman cannot take it back.
     }
 undo-copy-changed = { $destination }: the copy { $file } has other content now. Pointsman will leave it.
 undo-copy-already-there = { $destination }: the same file was there before the routing. Pointsman will leave it.
-undo-copy-shared = { $destination }: another document that was sent uses the same file { $file }. Pointsman will leave it.
+undo-copy-shared = { $destination }: the file { $file } is also another copy, of this document or of another one. Pointsman will leave it.
+undo-copy-unchecked = { $destination }: Pointsman could not check whether the file { $file } is also another copy. It will leave it.
 undo-copy-unconfigured = { $destination }: this destination is no longer in the configuration, or its folder has moved. Pointsman will leave the copy { $file }.
 undo-copy-cut-short = { $destination }: an earlier removal of the copy { $file } did not end. Pointsman ends it first.
 
@@ -36,6 +38,7 @@ undo-copy-cut-short = { $destination }: an earlier removal of the copy { $file }
 
 undo-refused-destinations = Not undone. Pointsman must reach every destination that received a copy. Nothing was changed. Not ready:
 undo-refused-no-answer = its folder does not answer, or does not tell what became of the copy
+undo-refused-folder-missing = this folder is not there. If the share is mounted, create an empty folder with the same name, then try again
 undo-refused-no-queue = Not undone. The queue of this routing and the queue of the document's input are both gone from the configuration, so the document has nowhere to return. Nothing was changed.
 undo-refused-config-invalid = Not undone. The active configuration has errors, so Pointsman undoes nothing until they are fixed. Nothing was changed.
 undo-outdated = Nothing was changed: this routing cannot be undone, or not any more. This page shows its current state.
@@ -56,6 +59,7 @@ undo-outcome-left = { $destination }: copy { $file } left in place
 undo-outcome-gone =
     { $consumer ->
         [takes] { $destination }: the copy { $file } had been taken
+        [keeps] { $destination }: the copy { $file } was no longer there; somebody may have moved, renamed or deleted it
        *[other] { $destination }: the copy { $file } was no longer there; it may already have been taken
     }
 undo-outcome-changed = { $destination }: the copy { $file } had other content; left in place
@@ -99,11 +103,13 @@ incident-copy =
     { $state ->
         [gone] { $consumer ->
             [takes] The copy { $file } was taken.
+            [keeps] The copy { $file } is no longer there, although files stay there: somebody may have moved, renamed or deleted it.
            *[other] The copy { $file } is no longer there; it may already have been taken.
         }
         [changed] The copy { $file } has other content now.
        *[other] { $consumer ->
             [takes] The copy { $file } was left in the folder; it may have been taken since.
+            [keeps] The copy { $file } was left in the folder, where files stay; somebody may already rely on it.
            *[other] The copy { $file } was left in the folder; it may already have been used.
         }
     }

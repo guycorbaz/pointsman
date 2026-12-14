@@ -151,6 +151,9 @@ fn destination(language: Language, destination: &Destination) -> Row {
     if destination.allow_delete {
         tags.push(tag("removes", true));
     }
+    if destination.choose_folder {
+        tags.push(tag("choose-folder", false));
+    }
     Row {
         path: Some(destination.path.clone()),
         tags,

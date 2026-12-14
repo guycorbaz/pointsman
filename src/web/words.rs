@@ -5,6 +5,7 @@ use jiff::tz::TimeZone;
 
 use crate::config::quote;
 use crate::i18n::Language;
+use crate::store::Routing;
 
 const KIB: u64 = 1024;
 const MINUTE: i64 = 60;
@@ -46,6 +47,17 @@ fn in_words(language: Language, key: &str, time: Timestamp, zone: &TimeZone) -> 
     )
 }
 
+/// A text for an address or a header.
+pub fn percent_encoded(text: &str) -> String {
+    let encoded = text.bytes().map(|byte| match byte {
+        b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'_' => {
+            char::from(byte).to_string()
+        }
+        _ => format!("%{byte:02X}"),
+    });
+    encoded.collect()
+}
+
 /// How long ago something happened: in minutes, then hours, then days.
 pub fn age(language: Language, since: Timestamp, now: Timestamp) -> String {
     let seconds = now.as_second() - since.as_second();
@@ -82,6 +94,19 @@ pub fn size(language: Language, bytes: u64) -> String {
         format!("{whole}{point}{tenth}")
     };
     language.text_with("size", [("unit", unit.to_owned()), ("value", value)])
+}
+
+/// An entry, with the folder that was chosen for it.
+pub fn entry(label: &str, folder: Option<&str>) -> String {
+    match folder {
+        Some(folder) => format!("{label} › {}", quote(folder)),
+        None => label.to_owned(),
+    }
+}
+
+/// What a person chose for a routing.
+pub fn choice(routing: &Routing) -> String {
+    entry(&routing.entry_label, routing.folder.as_deref())
 }
 
 /// A file name without control character, shortened in the middle: its end often

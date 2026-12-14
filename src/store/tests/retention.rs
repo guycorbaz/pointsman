@@ -43,9 +43,10 @@ fn aged() -> (TempDir, Store) {
             "{}{}
              INSERT INTO routings VALUES ('first', 'r', (SELECT id FROM config_revisions), 'inbox',
                  'a', 'A', 'failed', 'io_error', NULL, 'person', 'local',
-                 '2025-01-01T12:00:00.000Z', '2025-01-01T12:00:00.000Z');
+                 '2025-01-01T12:00:00.000Z', '2025-01-01T12:00:00.000Z', NULL);
              INSERT INTO routings VALUES ('last', 'r', (SELECT id FROM config_revisions), 'inbox',
-                 'a', 'A', 'done', NULL, NULL, 'person', 'local', '{END}', '{END}');
+                 'a', 'A', 'done', NULL, NULL, 'person', 'local', '{END}', '{END}',
+                 NULL);
              INSERT INTO steps (id, routing_id, position, action, destination_id, consumer, state)
                  VALUES ('step', 'last', 0, 'copy', 'one', 'takes', 'published');
              INSERT INTO discards (id, document_id, queue_id, actor_kind, actor_id, discarded_at)

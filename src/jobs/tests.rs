@@ -854,7 +854,7 @@ fn a_discarded_document_is_still_discarded_after_a_restore() {
     let person = PersonActor::local();
     let discard = world
         .store
-        .discard_document(&discarded, &Default::default(), &person)
+        .discard_document(&discarded, &Default::default(), &[], &person)
         .unwrap()
         .unwrap();
     world.at("2026-12-14T01:30:00Z");
@@ -874,7 +874,7 @@ fn a_discarded_document_is_still_discarded_after_a_restore() {
     // Discarded and returned again, it keeps the hold that it has.
     let again = world
         .store
-        .discard_document(&discarded, &Default::default(), &person)
+        .discard_document(&discarded, &Default::default(), &[], &person)
         .unwrap()
         .unwrap();
     let back = world.store.return_document(&again, "inbox", 1, &person);
@@ -931,7 +931,7 @@ fn a_document_held_by_its_return_names_the_last_snapshot() {
     let person = PersonActor::local();
     let discard = world
         .store
-        .discard_document(&id, &Default::default(), &person)
+        .discard_document(&id, &Default::default(), &[], &person)
         .unwrap()
         .unwrap();
     world.at("2026-12-14T01:30:00Z");

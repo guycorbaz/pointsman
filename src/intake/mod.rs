@@ -15,10 +15,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use std::{fs, io};
 
-use globset::{Glob, GlobSet, GlobSetBuilder};
 use jiff::{SignedDuration, Timestamp};
 
-use crate::config::{Config, Input};
+use crate::config::{Config, Input, names_matching};
 use crate::store::{Earlier, Error, NewDocument, Pause, SourceVersion, Store, Taking};
 use crate::task::Work;
 use files::{CopyError, Files, Found, Identity, Kind, System};
@@ -373,7 +372,7 @@ impl Intake {
         ignore: &[String],
         status: &mut InputStatus,
     ) -> Vec<(PathBuf, Identity)> {
-        let ignored = ignored_names(ignore);
+        let ignored = names_matching(ignore);
         let is_ignored =
             |name: &str| name.starts_with('.') || name.starts_with("~$") || ignored.is_match(name);
         let mut candidates = Vec::new();
@@ -831,18 +830,6 @@ impl Refusal {
 /// does not check.
 fn reappearance_start(input: &Input, now: Timestamp) -> Option<Timestamp> {
     (input.reappear_days > 0).then(|| now - SignedDuration::from_hours(24 * input.reappear_days))
-}
-
-fn ignored_names(patterns: &[String]) -> GlobSet {
-    let mut set = GlobSetBuilder::new();
-    // The validation refused every pattern that would fail here.
-    for glob in patterns
-        .iter()
-        .filter_map(|pattern| Glob::new(pattern).ok())
-    {
-        set.add(glob);
-    }
-    set.build().unwrap_or_default()
 }
 
 /// A path as the database holds it: the input is valid UTF-8, and so is the name,

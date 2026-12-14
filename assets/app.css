@@ -1076,6 +1076,105 @@ main.wide > .box {
   overflow-wrap: anywhere;
 }
 
+/* ---- Folders to choose ---- */
+
+a.entry {
+  display: block;
+  text-decoration: none;
+}
+
+.folder-entry {
+  min-width: 0;
+}
+
+.folder-entry-open {
+  padding: 8px;
+  border: 1px solid var(--primary);
+  border-radius: 6px;
+}
+
+.folders {
+  margin-top: 8px;
+}
+
+.folders .muted {
+  overflow-wrap: anywhere;
+}
+
+.folder-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.folder-search input {
+  flex: 1 1 100%;
+  min-width: 0;
+  min-height: var(--touch-target);
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  font: inherit;
+}
+
+.folder-search .button {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.folder-title {
+  margin: 12px 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.folder-recent,
+.folder-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.folder-box {
+  max-height: 50vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.folder {
+  min-height: var(--touch-target);
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.folder:last-child {
+  border-bottom: 0;
+}
+
+.folder:hover {
+  background: var(--primary-surface);
+}
+
+/* The box would cut an outline outside of it. */
+.folder:focus-visible {
+  outline-offset: -3px;
+}
+
+.folder:disabled {
+  color: var(--ink-muted);
+  cursor: default;
+}
+
 .way-back {
   margin-bottom: 12px;
   overflow-wrap: anywhere;
@@ -1136,6 +1235,15 @@ main.wide > .box {
   .entries {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .folder-entry-open {
+    grid-column: 1 / -1;
+  }
+
+  .folder-recent,
+  .folder-box {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* ---- Routing ---- */
@@ -1169,7 +1277,8 @@ main.wide > .box {
 }
 
 /* Shown while htmx waits for the outcome. */
-#routing-pending:not(.htmx-request) {
+#routing-pending:not(.htmx-request),
+#folders-pending:not(.htmx-request) {
   display: none;
 }
 

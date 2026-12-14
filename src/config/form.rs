@@ -110,9 +110,9 @@ impl Fields {
     }
 
     /// The table of an object. A value that fits no type of its key is written as a
-    /// text, for the validator to refuse it. `stored_ignore` holds the patterns of the
-    /// input before the change.
-    pub(super) fn to_toml(&self, kind: Kind, id: &str, stored_ignore: &[String]) -> String {
+    /// text, for the validator to refuse it. `stored` holds the patterns of the object
+    /// before the change.
+    pub(super) fn to_toml(&self, kind: Kind, id: &str, stored: &[String]) -> String {
         let mut text = Writer::table(&format!("[[{}]]", kind.name()));
         if !id.is_empty() {
             text.string("id", id);
@@ -132,6 +132,11 @@ impl Fields {
                 self.number(&mut text, "file_group", "file_group");
                 self.number(&mut text, "copy_timeout", "copy_timeout");
                 self.number(&mut text, "expect_taken_within", "expect_taken_within");
+                self.flag(&mut text, "choose_folder", "choose_folder");
+                self.optional(&mut text, "subfolder", "subfolder");
+                if !self.get("exclude").is_empty() {
+                    self.patterns(&mut text, "exclude", stored);
+                }
             }
             Kind::Queue => text.string("label", self.get("label")),
             Kind::Input => {
@@ -142,15 +147,7 @@ impl Fields {
                 self.number(&mut text, "quiet_period", "quiet_period");
                 self.flag(&mut text, "check_complete", "check_complete");
                 self.number(&mut text, "reappear_days", "reappear_days");
-                let typed = plain_lines(self.get("ignore"));
-                // An imported pattern may hold a line break, which the lines of the
-                // field cannot show: a field left as it was keeps the stored patterns.
-                if typed == plain_lines(&stored_ignore.join("\n")) {
-                    text.strings("ignore", stored_ignore.iter().map(String::as_str));
-                } else {
-                    let patterns = typed.split('\n').filter(|line| !line.is_empty());
-                    text.strings("ignore", patterns);
-                }
+                self.patterns(&mut text, "ignore", stored);
             }
             Kind::Entry => {
                 for key in ["queue", "label", "description"] {
@@ -169,6 +166,18 @@ impl Fields {
             }
         }
         text.0
+    }
+
+    /// Writes the patterns of a field, one per line.
+    fn patterns(&self, text: &mut Writer, key: &str, stored: &[String]) {
+        let typed = plain_lines(self.get(key));
+        // An imported pattern may hold a line break, which the lines of the field cannot
+        // show: a field left as it was keeps the stored patterns.
+        if typed == plain_lines(&stored.join("\n")) {
+            text.strings(key, stored.iter().map(String::as_str));
+        } else {
+            text.strings(key, typed.split('\n').filter(|line| !line.is_empty()));
+        }
     }
 
     /// Writes a text, unless the field is empty.
@@ -235,6 +244,9 @@ impl From<&Destination> for Fields {
         if let Some(delay) = destination.expect_taken_within {
             fields.set("expect_taken_within", delay);
         }
+        fields.set("choose_folder", destination.choose_folder);
+        fields.set("subfolder", text(&destination.subfolder));
+        fields.set("exclude", destination.exclude.join("\n"));
         fields
     }
 }

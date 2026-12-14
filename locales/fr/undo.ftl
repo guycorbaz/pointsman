@@ -24,11 +24,13 @@ undo-copy-remove = La supprimer
 undo-copy-gone =
     { $consumer ->
         [takes] { $destination } : la copie { $file } a été prise. Pointsman ne peut pas la reprendre.
+        [keeps] { $destination } : la copie { $file } n'y est plus, alors que les fichiers y restent : quelqu'un l'a peut-être déplacée, renommée ou supprimée. Pointsman ne peut pas la reprendre.
        *[other] { $destination } : la copie { $file } n'y est plus ; elle a peut-être déjà été prise. Pointsman ne peut pas la reprendre.
     }
 undo-copy-changed = { $destination } : la copie { $file } a maintenant un autre contenu. Pointsman la laissera.
 undo-copy-already-there = { $destination } : le même fichier s'y trouvait avant l'envoi. Pointsman le laissera.
-undo-copy-shared = { $destination } : un autre document envoyé utilise le même fichier { $file }. Pointsman le laissera.
+undo-copy-shared = { $destination } : le fichier { $file } est aussi une autre copie, de ce document ou d'un autre. Pointsman le laissera.
+undo-copy-unchecked = { $destination } : Pointsman n'a pas pu vérifier si le fichier { $file } est aussi une autre copie. Il le laissera.
 undo-copy-unconfigured = { $destination } : cette destination n'est plus dans la configuration, ou son dossier a changé de place. Pointsman laissera la copie { $file }.
 undo-copy-cut-short = { $destination } : une suppression précédente de la copie { $file } ne s'est pas terminée. Pointsman la termine d'abord.
 
@@ -36,6 +38,7 @@ undo-copy-cut-short = { $destination } : une suppression précédente de la copi
 
 undo-refused-destinations = Non annulé. Pointsman doit atteindre chaque destination qui a reçu une copie. Rien n'a changé. Pas prêt :
 undo-refused-no-answer = son dossier ne répond pas, ou ne dit pas ce qu'est devenue la copie
+undo-refused-folder-missing = ce dossier n'y est pas. Si le partage est monté, créez un dossier vide du même nom, puis réessayez
 undo-refused-no-queue = Non annulé. La file de cet envoi et celle du dossier d'entrée du document ne sont plus dans la configuration ; le document n'a nulle part où revenir. Rien n'a changé.
 undo-refused-config-invalid = Non annulé. La configuration active contient des erreurs ; Pointsman n'annule rien tant qu'elles ne sont pas corrigées. Rien n'a changé.
 undo-outdated = Rien n'a changé : cet envoi ne peut pas, ou plus, être annulé. Cette page montre son état actuel.
@@ -56,6 +59,7 @@ undo-outcome-left = { $destination } : copie { $file } laissée en place
 undo-outcome-gone =
     { $consumer ->
         [takes] { $destination } : la copie { $file } avait été prise
+        [keeps] { $destination } : la copie { $file } n'y était plus ; quelqu'un l'a peut-être déplacée, renommée ou supprimée
        *[other] { $destination } : la copie { $file } n'y était plus ; elle a peut-être déjà été prise
     }
 undo-outcome-changed = { $destination } : la copie { $file } avait un autre contenu ; laissée en place
@@ -99,11 +103,13 @@ incident-copy =
     { $state ->
         [gone] { $consumer ->
             [takes] La copie { $file } a été prise.
+            [keeps] La copie { $file } n'y est plus, alors que les fichiers y restent : quelqu'un l'a peut-être déplacée, renommée ou supprimée.
            *[other] La copie { $file } n'y est plus ; elle a peut-être déjà été prise.
         }
         [changed] La copie { $file } a maintenant un autre contenu.
        *[other] { $consumer ->
             [takes] La copie { $file } a été laissée dans le dossier ; elle a peut-être été prise depuis.
+            [keeps] La copie { $file } a été laissée dans le dossier, où les fichiers restent ; quelqu'un s'appuie peut-être déjà dessus.
            *[other] La copie { $file } a été laissée dans le dossier ; elle a peut-être déjà été utilisée.
         }
     }

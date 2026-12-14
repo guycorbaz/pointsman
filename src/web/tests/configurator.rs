@@ -335,7 +335,7 @@ async fn a_broken_rule_shows_at_its_field_and_in_the_summary() {
                 (
                     "field-ignore",
                     "glob.invalid",
-                    "The ignore pattern [a is not valid",
+                    "The pattern [a is not valid",
                 ),
                 (
                     "field-quiet-period",
@@ -658,6 +658,114 @@ async fn the_delay_for_taking_a_file_is_saved_and_withdrawn() {
     typed[2].1 = "";
     app.save(uri, &typed).await;
     assert_eq!(app.config().destinations[0].expect_taken_within, None);
+}
+
+#[tokio::test]
+async fn the_choice_of_a_folder_is_set_in_the_form_of_a_destination() {
+    let (app, root) = App::furnished();
+    let first = format!("{}/first", root.path().to_str().unwrap());
+    let uri = "/config/destination/first";
+    let page = app.get(uri).await.body;
+    assert!(!field(&page, "field-choose-folder").contains(" checked"));
+    let mut typed = vec![
+        ("path", first.as_str()),
+        ("choose_folder", "true"),
+        ("subfolder", "incoming"),
+        ("exclude", "old*\r\n\r\narchive\r\n"),
+    ];
+    let page = app.save(uri, &typed).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    contains_all(&page.body, &["folder chosen each time<"]);
+    let saved = app.config().destinations[0].clone();
+    assert!(saved.choose_folder);
+    assert_eq!(saved.subfolder.as_deref(), Some("incoming"));
+    assert_eq!(saved.exclude, ["old*", "archive"]);
+    let export = app.get("/config/export").await.body;
+    contains_all(
+        &export,
+        &["\nchoose_folder = true\nsubfolder = \"incoming\"\nexclude = [\"old*\", \"archive\"]\n"],
+    );
+    let page = app.get(uri).await.body;
+    contains_all(field(&page, "field-choose-folder"), &[" checked"]);
+    contains_all(field(&page, "field-subfolder"), &["value=\"incoming\""]);
+    contains_all(field(&page, "field-exclude"), &["old*\narchive</textarea>"]);
+
+    for (index, wrong, at, message) in [
+        (
+            2,
+            "a/b",
+            "field-subfolder",
+            "must be the name of one folder",
+        ),
+        (2, "..", "field-subfolder", "must be the name of one folder"),
+        (2, ".x", "field-subfolder", "must be the name of one folder"),
+        (3, "[a", "field-exclude", "The pattern [a is not valid"),
+        (
+            1,
+            "",
+            "field-subfolder",
+            "Turn that choice on, or remove the subfolder",
+        ),
+        (
+            1,
+            "",
+            "field-exclude",
+            "Turn that choice on, or remove the patterns",
+        ),
+    ] {
+        let mut typed = typed.clone();
+        typed[index].1 = wrong;
+        if index == 1 {
+            typed.remove(1);
+        }
+        let page = app.save(uri, &typed).await;
+        assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY, "{wrong}");
+        contains_all(field(&page.body, at), &[message]);
+        contains_all(&page.body, &["<details class=\"advanced\" open>"]);
+    }
+
+    // Nothing else goes where a person chooses a folder: seen from both forms.
+    let (inner, outer) = (format!("{first}/inner"), root.path().to_str().unwrap());
+    let overlap = "or one lies inside the other. A person chooses a folder in one of them";
+    for (uri, typed, at) in [
+        (
+            "/config/destination/second",
+            vec![("path", inner.as_str())],
+            "field-path",
+        ),
+        (
+            "/config/destination/second",
+            vec![("path", "/elsewhere"), ("staging", inner.as_str())],
+            "field-staging",
+        ),
+        (
+            "/config/destination",
+            vec![("id", "third"), ("path", outer)],
+            "field-path",
+        ),
+    ] {
+        let page = app.save(uri, &typed).await;
+        assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
+        contains_all(field(&page.body, at), &[overlap]);
+    }
+
+    // The second one of a route is named at its step.
+    let second = format!("{}/second", root.path().to_str().unwrap());
+    let choosing = [("path", second.as_str()), ("choose_folder", "true")];
+    app.save("/config/destination/second", &choosing).await;
+    let mut entry = entry_fields("alpha-label", "first").to_vec();
+    entry.push(("route[1].copy", "second"));
+    let page = app.save("/config/entry/alpha", &entry).await;
+    assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY);
+    contains_all(
+        &page.body,
+        &["A person chooses a folder in first and in second"],
+    );
+
+    typed.truncate(1);
+    app.save(uri, &typed).await;
+    let saved = app.config().destinations[0].clone();
+    assert!(!saved.choose_folder && saved.subfolder.is_none() && saved.exclude.is_empty());
 }
 
 #[tokio::test]

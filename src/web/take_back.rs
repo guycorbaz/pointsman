@@ -11,8 +11,9 @@ use super::page::{Page, render};
 use super::routing::copy_choice;
 use super::words;
 use crate::config::quote;
+use crate::i18n::Language;
 use crate::routing::{Found, Obstacle, Survey, TakeBackRefusal};
-use crate::store::{CopyChoice, Delivered};
+use crate::store::{CopyChoice, Delivered, Refusal as Refused, Spot};
 
 /// What a person wants to take back.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,6 +41,8 @@ pub struct Answer {
     pub choices: BTreeMap<String, CopyChoice>,
     /// The ids of the copies that the page said would be removed.
     pub announced: BTreeSet<String>,
+    /// The ids of the steps that the person goes on without.
+    pub unconfirmed: BTreeSet<String>,
 }
 
 impl Answer {
@@ -52,14 +55,15 @@ impl Answer {
             .iter()
             .filter_map(|(name, value)| copy_choice(name, value))
             .collect();
-        let announced = fields
-            .into_iter()
-            .filter_map(|(name, value)| (name == "announced").then_some(value))
-            .collect();
+        let all = |field: &str| {
+            let named = fields.iter().filter(|(name, _)| name == field);
+            named.map(|(_, value)| value.clone()).collect()
+        };
         Self {
             is_confirmed,
             choices,
-            announced,
+            announced: all("announced"),
+            unconfirmed: all("unconfirmed"),
         }
     }
 }
@@ -85,6 +89,8 @@ struct TakeBackPage {
 pub struct Words {
     pub title: String,
     pub prompts: Vec<String>,
+    /// The ids of the steps that a prompt says the person goes on without.
+    pub unconfirmed: Vec<String>,
     /// Whether to say what Pointsman does with copies.
     pub tells_of_copies: bool,
     pub confirm: String,
@@ -154,22 +160,27 @@ pub fn refused(page: &Page, demand: Demand, why: &TakeBackRefusal) -> Refusal {
         TakeBackRefusal::NoQueue => ("no-queue", &[][..]),
         TakeBackRefusal::Destinations(destinations) => ("destinations", destinations.as_slice()),
     };
-    let reason = |(id, obstacle): &(String, Obstacle)| {
-        let reason = match obstacle {
-            Obstacle::NotReady(refusal) => {
-                let code = refusal.as_str().replace('_', "-");
-                language.text(&format!("routing-refused-{code}.short"))
-            }
-            Obstacle::NoAnswer => language.text("undo-refused-no-answer"),
-        };
-        language.text_with(
-            "routing-copy-not-ready",
-            [("destination", page.destination(id)), ("reason", reason)],
-        )
+    let line = |(spot, obstacle): &(Spot, Obstacle)| {
+        let reason = ("reason", reason(language, obstacle));
+        let destination = ("destination", page.spot(spot));
+        language.text_with("routing-copy-not-ready", [destination, reason])
     };
     Refusal {
         text: language.text(&format!("{}-refused-{end}", demand.prefix())),
-        reasons: destinations.iter().map(reason).collect(),
+        reasons: destinations.iter().map(line).collect(),
+    }
+}
+
+/// Why a destination cannot be used now, in a few words.
+pub fn reason(language: Language, obstacle: &Obstacle) -> String {
+    match obstacle {
+        // Where nobody chooses any more, what to do matters.
+        Obstacle::NotReady(Refused::FolderMissing) => language.text("undo-refused-folder-missing"),
+        Obstacle::NotReady(refusal) => {
+            let code = refusal.as_str().replace('_', "-");
+            language.text(&format!("routing-refused-{code}.short"))
+        }
+        Obstacle::NoAnswer => language.text("undo-refused-no-answer"),
     }
 }
 
@@ -183,11 +194,12 @@ fn line(page: &Page, demand: Demand, copy: &Delivered, found: Found) -> String {
         Found::AlreadyThere if demand == Demand::Discard => "discard-copy-already-there",
         Found::AlreadyThere => "undo-copy-already-there",
         Found::Shared => "undo-copy-shared",
+        Found::Unchecked => "undo-copy-unchecked",
         Found::Unconfigured => "undo-copy-unconfigured",
         Found::CutShort => "undo-copy-cut-short",
     };
     let args = [
-        ("destination", page.destination(&copy.destination_id)),
+        ("destination", page.spot(&copy.spot())),
         ("consumer", copy.consumer.clone()),
         ("file", words::short_name(&copy.final_name)),
     ];

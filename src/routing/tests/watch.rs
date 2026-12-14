@@ -122,7 +122,8 @@ fn a_stop_during_a_routing_opens_the_incident_and_a_discard_closes_it() {
     let choices = BTreeMap::from([(copies[0].id.clone(), CopyChoice::Leave)]);
     let desk = world.executor.desk();
     let person = PersonActor::local();
-    let answer = desk.discard_document(&document, &choices, &Default::default(), &person);
+    let none = Default::default();
+    let answer = desk.discard_document(&document, &choices, &none, &none, &person);
     assert!(matches!(answer.unwrap(), DiscardAnswer::Discarded(_)));
     assert_eq!(world.incidents(), [correction("one")]);
 }

@@ -8,6 +8,7 @@
 
 mod copies;
 mod discard;
+mod folders;
 mod fs;
 mod moves;
 mod recovery;
@@ -20,21 +21,23 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
 use tokio::sync::watch as signal;
 
-use crate::auth::PersonActor;
+use crate::auth::{Actor, PersonActor};
 use crate::config::{Config, Destination, Entry, OnNameTaken};
 use crate::store::{
-    Beginning, Begun, Choice, CopyState, Decisions, Delivered, End, Error, Failed, Failure, Kept,
-    NotStarted, Place as DocumentPlace, Refusal, Revision, Settled, Step, StepState, Store,
+    Beginning, Begun, Choice, CopyState, Decisions, Delivered, End, Error, Failed, Failure, FileAt,
+    FolderChoice, Kept, NotStarted, Place as DocumentPlace, Refusal, Revision, Settled, Spot, Step,
+    StepState, Store, Twin,
 };
 use crate::task::{Bell, Work};
 pub use copies::{Found, Obstacle, Survey, TakeBackRefusal};
 pub use discard::{DiscardAnswer, ReturnAnswer};
-use fs::{DestFs, Look, Place, Published, Rights, System};
+use fs::{DestFs, Look, Place, Published, Rights, Same, System};
 pub use moves::MoveAnswer;
 pub use tools::Removal;
 use tools::Tools;
@@ -46,6 +49,9 @@ const NAMES: u32 = 99;
 
 /// How many answers are kept for the pages that still ask for them.
 const ENDED: usize = 64;
+
+/// Between two looks at a removal that holds a name.
+const AGAIN: Duration = Duration::from_millis(50);
 
 /// How long things may take. The tests give shorter times.
 #[derive(Clone, Copy, Debug)]
@@ -66,6 +72,8 @@ pub struct Timing {
     margin: Duration,
     /// Between two looks at the copies that somebody should have taken.
     look: Duration,
+    /// For a page that shows the folders of a destination.
+    list: Duration,
 }
 
 impl Default for Timing {
@@ -79,6 +87,7 @@ impl Default for Timing {
             silence: Duration::from_secs(60),
             margin: Duration::from_secs(60),
             look: Duration::from_secs(60),
+            list: Duration::from_secs(5),
         }
     }
 }
@@ -106,6 +115,8 @@ pub struct Ticket {
     pub document_id: String,
     pub entry_id: String,
     pub entry_label: String,
+    /// The folder that the person chose, when the entry asks for one.
+    pub folder: Option<FolderChoice>,
     outcome: signal::Receiver<Option<Outcome>>,
 }
 
@@ -165,6 +176,8 @@ struct Shared {
     /// For the looks at late copies, by destination. They are apart, so that one that hangs
     /// is known by its destination.
     watched: Mutex<BTreeMap<String, Arc<Tools>>>,
+    /// The readings of folders for the pages, by destination.
+    readings: folders::Readings,
     state: Mutex<State>,
     heartbeat: Mutex<Instant>,
     bell: Sender<()>,
@@ -223,8 +236,10 @@ pub enum Submission {
 pub enum RemovalAnswer {
     /// Removed, or left in place: the state of the copy tells.
     Done,
-    /// Left in place: another document that was sent counts on the same file.
+    /// Left in place: the same file is another copy that somebody counts on.
     Shared,
+    /// Left in place: whether it is could not be checked.
+    Unchecked,
     /// The document is being routed, or another demand about it runs.
     Busy,
     NotFound,
@@ -270,6 +285,7 @@ impl Desk {
             document_id: document_id.to_owned(),
             entry_id: entry.id.clone(),
             entry_label: entry.label.clone(),
+            folder: decisions.folder.clone(),
             outcome,
         };
         state.tickets.insert(document_id.to_owned(), ticket.clone());
@@ -339,7 +355,7 @@ impl Desk {
         Health {
             activity,
             running: running.map(|(running, id)| (id, running.since.elapsed())),
-            abandoned: self.shared.tools.abandoned() + watched,
+            abandoned: self.shared.tools.abandoned() + watched + self.shared.readings.abandoned(),
         }
     }
 
@@ -371,13 +387,14 @@ impl Desk {
         let removal = tools.remove_copy(
             &copy,
             &tools.store.fingerprint(document_id)?,
-            config.and_then(|config| place(config, &copy.destination_id, &copy.folder)),
+            config.and_then(|config| place_of_copy(config, &copy)),
             Instant::now() + tools.timing.page,
             &|| {},
             (person.actor(), Right::Confirmed),
         )?;
         Ok(match removal {
             Removal::Shared => RemovalAnswer::Shared,
+            Removal::Unchecked => RemovalAnswer::Unchecked,
             _ => RemovalAnswer::Done,
         })
     }
@@ -421,7 +438,7 @@ pub struct Executor {
 /// A failure on the way, before what it leaves is cleaned up.
 struct Trouble {
     step: Option<Step>,
-    destination_id: String,
+    spot: Spot,
     name: Option<String>,
     code: Failure,
     publishing: bool,
@@ -431,10 +448,10 @@ struct Trouble {
 
 impl Trouble {
     /// Before any step of the route.
-    fn before(destination_id: &str, code: Failure) -> Self {
+    fn before(spot: Spot, code: Failure) -> Self {
         Self {
             step: None,
-            destination_id: destination_id.to_owned(),
+            spot,
             name: None,
             code,
             publishing: false,
@@ -445,7 +462,7 @@ impl Trouble {
     fn staging(step: &Step, code: Failure) -> Self {
         Self {
             step: Some(step.clone()),
-            ..Self::before(&step.destination_id, code)
+            ..Self::before(step.spot(), code)
         }
     }
 
@@ -468,7 +485,7 @@ impl Trouble {
 /// What stops a routing between two operations.
 enum Halt {
     /// Some destinations are not ready, and nothing was copied.
-    Refused(Vec<(String, Refusal)>),
+    Refused(Vec<(Spot, Refusal)>),
     Trouble(Box<Trouble>),
     /// The process stops.
     Stop,
@@ -508,6 +525,7 @@ impl Executor {
         let shared = Shared {
             tools: Tools::new(store, files, timing),
             watched: Mutex::default(),
+            readings: folders::Readings::default(),
             state: Mutex::default(),
             heartbeat: Mutex::new(Instant::now()),
             bell: bell.clone(),
@@ -535,6 +553,7 @@ impl Executor {
     /// before anything else uses the documents.
     pub fn recover(&self) -> Result<(), Error> {
         recovery::routings(&self.shared.tools)?;
+        recovery::lost(&self.shared.tools)?;
         recovery::undos(&self.shared.tools)
     }
 
@@ -625,6 +644,7 @@ impl Executor {
             entry_id,
             ..
         } = &job.ticket;
+        let mut apart = HashSet::new();
         loop {
             self.go_on()?;
             let active = self.store().active()?;
@@ -641,9 +661,15 @@ impl Executor {
             if let Some(reason) = refused {
                 return Ok(Err(reason));
             }
-            let unknown = self.settle(document_id, config, &job.person)?;
+            let (unknown, lost) = self.settle(document_id, config, &job.person)?;
             if !unknown.is_empty() {
                 return Ok(Err(NotStarted::Uncertain(unknown)));
+            }
+            let confirmed = &job.decisions.unconfirmed;
+            if lost.iter().any(|step| !confirmed.contains(&step.id)) {
+                let mut spots: Vec<Spot> = lost.iter().map(Step::spot).collect();
+                spots.dedup();
+                return Ok(Err(NotStarted::CopyUnconfirmed(spots)));
             }
             let choice = Choice {
                 routing_id,
@@ -652,6 +678,8 @@ impl Executor {
                 decisions: &job.decisions,
                 person: &job.person,
                 chosen_at: job.chosen_at,
+                unconfirmed: &lost,
+                apart: &apart,
             };
             match self
                 .store()
@@ -660,19 +688,70 @@ impl Executor {
                 Beginning::Begun(begun) => return Ok(Ok((begun, revision.clone()))),
                 Beginning::NotStarted(reason) => return Ok(Err(reason)),
                 Beginning::RevisionChanged => {}
+                Beginning::Going(copy, going) => {
+                    let place = Place::of_copy(&copy, known(config, &copy.destination_id));
+                    let file = FileAt::from(&copy);
+                    if !self.is_apart(&file, &place, &going, config, &mut apart, actor)? {
+                        return Ok(Err(NotStarted::CopyGoing(copy.spot())));
+                    }
+                }
             }
         }
     }
 
+    /// Whether these removals, which may be taking a file away, are over or take other files.
+    /// `apart` gets the copies that are other files. One that nobody runs any more is ended.
+    fn is_apart(
+        &self,
+        file: &FileAt,
+        place: &Place,
+        going: &[Twin],
+        config: &Config,
+        apart: &mut HashSet<String>,
+        actor: &Actor,
+    ) -> Result<bool, Error> {
+        let (tools, beat) = (self.tools(), || self.shared.beat());
+        let until = Instant::now() + tools.timing.short;
+        let found = tools.compare(file, place, going, until, &beat)?;
+        for (twin, same) in going.iter().zip(found) {
+            let Twin {
+                copy, document_id, ..
+            } = twin;
+            if same == Same::No {
+                apart.insert(copy.id.clone());
+                continue;
+            }
+            // While the demand that removes it runs, the document is not free.
+            let desk = self.desk();
+            let Some(_reserved) = desk.reserve(document_id) else {
+                return Ok(false);
+            };
+            let step = tools.store.step(&copy.step_id)?;
+            let Some(step) = step.filter(|step| step.state == StepState::Removing) else {
+                continue;
+            };
+            let Some(place) = place_of_step(config, &step) else {
+                return Ok(false);
+            };
+            let fingerprint = tools.store.fingerprint(document_id)?;
+            let until = Instant::now() + tools.timing.short;
+            let settled = tools.settle_open(&step, place, &fingerprint, until, &beat, actor)?;
+            if !settled.is_settled() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// Finds out what became of the steps of a document that did not answer. Returns
-    /// the destinations that do not tell.
+    /// the places that do not tell, then the steps of which their place has no trace.
     fn settle(
         &self,
         document_id: &str,
         config: &Config,
         person: &PersonActor,
-    ) -> Result<Vec<String>, Halt> {
-        let mut unknown = Vec::new();
+    ) -> Result<(Vec<Spot>, Vec<Step>), Halt> {
+        let (mut unknown, mut lost) = (Vec::new(), Vec::new());
         let steps = self.store().unsettled_steps(document_id)?;
         if !steps.is_empty() {
             let short = self.tools().timing.short;
@@ -683,27 +762,25 @@ impl Executor {
         }
         for step in steps {
             self.go_on()?;
-            let Some(place) = place(config, &step.destination_id, &step.folder) else {
-                unknown.push(step.destination_id);
-                continue;
+            let settled = match place_of_step(config, &step) {
+                Some(place) => {
+                    let until = Instant::now() + self.deadline(config, &step.destination_id);
+                    let fingerprint = self.store().fingerprint(document_id)?;
+                    let beat = || self.shared.beat();
+                    let actor = person.actor();
+                    self.tools()
+                        .settle_open(&step, place, &fingerprint, until, &beat, actor)?
+                }
+                None => Settled::Unknown,
             };
-            let until = Instant::now() + self.deadline(config, &step.destination_id);
-            let fingerprint = self.store().fingerprint(document_id)?;
-            let beat = || self.shared.beat();
-            let settled = self.tools().settle_open(
-                &step,
-                place,
-                &fingerprint,
-                until,
-                &beat,
-                person.actor(),
-            )?;
-            if settled == Settled::Unknown {
-                unknown.push(step.destination_id);
+            match unless_moved(config, &step, settled) {
+                Settled::Unknown => unknown.push(step.spot()),
+                Settled::Lost => lost.push(step),
+                _ => {}
             }
         }
         unknown.dedup();
-        Ok(unknown)
+        Ok((unknown, lost))
     }
 
     /// Shows that something runs, whose operations have these deadlines together.
@@ -742,8 +819,8 @@ impl Executor {
             Err(Halt::Refused(reasons)) => {
                 let end = End::Refused(&reasons);
                 self.store().end_routing(&begun, &end, person.actor())?;
-                for (destination_id, reason) in &reasons {
-                    let code = reason.as_str();
+                for (spot, reason) in &reasons {
+                    let (destination_id, code) = (&spot.destination_id, reason.as_str());
                     tracing::warn!(
                         routing_id = begun.id,
                         destination_id,
@@ -786,6 +863,7 @@ impl Executor {
                 config,
                 &begun.original_name,
                 &begun.fingerprint,
+                person.actor(),
             )?);
             if let Some(copy) = published.last()
                 && copy.step_id == step.id
@@ -797,31 +875,47 @@ impl Executor {
         Ok(())
     }
 
-    /// Checks every destination of the route, also those that have their copy.
-    fn check(&self, begun: &Begun, config: &Config) -> Result<(), Halt> {
+    /// Checks every destination of the route, also those that have their copy. A folder that
+    /// a person chose is looked for in a new reading, and its step has its place from then
+    /// on.
+    fn check(&self, begun: &mut Begun, config: &Config) -> Result<(), Halt> {
         let mut reasons = Vec::new();
-        for step in &begun.steps {
+        let mut found = Vec::new();
+        for (index, step) in begun.steps.iter().enumerate() {
             self.go_on()?;
             let destination = known(config, &step.destination_id);
-            let place = Place::new(&destination.path, destination);
-            let staging = destination.staging.as_ref().map(PathBuf::from);
-            let checked = self.run(
-                Instant::now() + self.tools().timing.copy(destination),
-                move |files, _| fs::check(files, &place, staging.as_deref()),
-            );
+            let until = Instant::now() + self.tools().timing.copy(destination);
+            let checked = if let Some(chosen) = &step.chosen {
+                let (name, destination) = (chosen.name.clone(), destination.clone());
+                let folder = self.run(until, move |files, _| {
+                    fs::find_chosen(files, &destination, &name)
+                });
+                folder.map(|folder| folder.map(|folder| found.push((index, folder))))
+            } else {
+                let place = Place::of_destination(destination);
+                self.run(until, move |files, _| {
+                    fs::check(files, &place, place.own_staging())
+                })
+            };
             match checked {
                 Some(Ok(())) => {}
-                Some(Err(reason)) => reasons.push((step.destination_id.clone(), reason)),
-                None => {
-                    return Err(Trouble::before(&step.destination_id, Failure::Timeout).into());
-                }
+                Some(Err(reason)) => reasons.push((step.spot(), reason)),
+                None => return Err(Trouble::before(step.spot(), Failure::Timeout).into()),
             }
         }
-        if reasons.is_empty() {
-            Ok(())
-        } else {
-            Err(Halt::Refused(reasons))
+        if !reasons.is_empty() {
+            return Err(Halt::Refused(reasons));
         }
+        for (index, folder) in found {
+            let step = &mut begun.steps[index];
+            if step.state == StepState::Planned {
+                let staging = known(config, &step.destination_id).staging.as_ref();
+                step.staging = Some(staging.unwrap_or(&folder).clone());
+            }
+            step.folder = folder;
+            self.store().place_step(step)?;
+        }
+        Ok(())
     }
 
     /// Records what became of the copies delivered earlier. Whatever it is, they are
@@ -838,7 +932,7 @@ impl Executor {
             }
             self.go_on()?;
             let destination = known(config, &copy.destination_id);
-            let place = Place::new(&copy.folder, destination);
+            let place = Place::of_copy(copy, destination);
             let until = Instant::now() + self.tools().timing.copy(destination);
             let beat = || self.shared.beat();
             self.tools().look_at(
@@ -866,7 +960,7 @@ impl Executor {
             let removal = self.tools().remove_copy(
                 copy,
                 &begun.fingerprint,
-                place(config, &copy.destination_id, &copy.folder),
+                place_of_copy(config, copy),
                 Instant::now() + self.deadline(config, &copy.destination_id),
                 &|| self.shared.beat(),
                 (person.actor(), Right::Confirmed),
@@ -876,7 +970,7 @@ impl Executor {
                 Removal::Failed => {
                     return Err(Trouble {
                         name: Some(copy.final_name.clone()),
-                        ..Trouble::before(&copy.destination_id, Failure::IoError)
+                        ..Trouble::before(copy.spot(), Failure::IoError)
                     }
                     .into());
                 }
@@ -895,19 +989,21 @@ impl Executor {
         fingerprint: &str,
     ) -> Result<(), Halt> {
         let destination = known(config, &step.destination_id);
-        let rights = Rights::of(destination);
+        let (rights, place) = (Rights::of(destination), Place::of_step(step, destination));
         let (source, part) = (source.to_owned(), step.part());
         let fingerprint = fingerprint.to_owned();
         let staged = self.run(
             Instant::now() + self.tools().timing.copy(destination),
             move |files, abandoned| {
-                let staged = fs::stage(files, &source, &part, rights, &fingerprint, abandoned);
-                if abandoned.load(Ordering::SeqCst) {
-                    // Nobody else comes back for it before the next start.
-                    let _ = files.remove(&part);
-                    return Err(Failure::Timeout);
-                }
-                staged
+                fs::stage(
+                    files,
+                    &place,
+                    &source,
+                    &part,
+                    rights,
+                    &fingerprint,
+                    abandoned,
+                )
             },
         );
         match staged {
@@ -929,19 +1025,21 @@ impl Executor {
         config: &Config,
         original_name: &str,
         fingerprint: &str,
+        actor: &Actor,
     ) -> Result<Option<Delivered>, Halt> {
         let destination = known(config, &step.destination_id);
-        let place = Place::new(&step.folder, destination);
+        let place = Place::of_step(step, destination);
         let until = Instant::now() + self.tools().timing.copy(destination);
         let mut number = 1;
+        let (mut apart, mut patience) = (HashSet::new(), None);
         loop {
             let name = fs::candidate(original_name, number);
             self.store().begin_publish(&step.id, &name)?;
             step.final_name = Some(name);
             step.state = StepState::Publishing;
             let (part, target) = (step.part(), target(step));
-            let path = target.clone();
-            let outcome = self.run(until, move |files, _| fs::publish(files, &part, &path));
+            let (at, path) = (place.clone(), target.clone());
+            let outcome = self.run(until, move |files, _| fs::publish(files, &at, &part, &path));
             match outcome {
                 Some(Published::Yes { durable }) => return self.published(step, durable).map(Some),
                 Some(Published::NameTaken) => {}
@@ -950,9 +1048,10 @@ impl Executor {
                 }
                 Some(unclear @ (Published::NotThere | Published::Unclear)) => {
                     let beat = || self.shared.beat();
-                    let settled =
-                        self.tools()
-                            .settle(step, place.clone(), fingerprint, until, &beat);
+                    let settled = self
+                        .tools()
+                        .settle(step, place.clone(), fingerprint, until, &beat)?
+                        .0;
                     return match settled {
                         Settled::Published(CopyState::Present) => {
                             self.published(step, true).map(Some)
@@ -976,7 +1075,23 @@ impl Executor {
             match look {
                 None => return Err(Trouble::publishing(step, Failure::Timeout).into()),
                 Some(Look::Same) => {
-                    self.store().finish_publish(step, true)?;
+                    let going = self.store().find_present(step, &apart)?;
+                    if !going.is_empty() {
+                        // The name is free once the removal of the file ended.
+                        let file = FileAt::from(&*step);
+                        if !self.is_apart(&file, &place, &going, config, &mut apart, actor)? {
+                            let until = *patience.get_or_insert_with(|| {
+                                until.min(Instant::now() + self.tools().timing.short)
+                            });
+                            if Instant::now() >= until {
+                                return Err(Trouble::publishing(step, Failure::Timeout).into());
+                            }
+                            self.shared.beat();
+                            thread::sleep(AGAIN);
+                        }
+                        self.go_on()?;
+                        continue;
+                    }
                     step.state = StepState::AlreadyPresent;
                     self.discard(step, place)?;
                     return Ok(None);
@@ -1001,7 +1116,7 @@ impl Executor {
     /// Records a copy that has its name. When its folder could not be made durable, the
     /// step counts as failed all the same, although the copy is there.
     fn published(&self, step: &mut Step, durable: bool) -> Result<Delivered, Halt> {
-        let copy = self.store().finish_publish(step, false)?;
+        let copy = self.store().finish_publish(step)?;
         step.state = if durable {
             StepState::Published
         } else {
@@ -1036,7 +1151,7 @@ impl Executor {
             );
             if is_open && !(trouble.uncertain && Some(&step.id) == failed_step) {
                 let destination = known(config, &step.destination_id);
-                self.discard(step, Place::new(&step.folder, destination))?;
+                self.discard(step, Place::of_step(step, destination))?;
             }
         }
         let (mut removed, mut kept) = (Vec::new(), Vec::new());
@@ -1050,7 +1165,7 @@ impl Executor {
             let removal = self.tools().remove_copy(
                 &copy,
                 &begun.fingerprint,
-                Some(Place::new(&copy.folder, destination)),
+                Some(Place::of_copy(&copy, destination)),
                 Instant::now() + self.tools().timing.copy(destination),
                 &|| self.shared.beat(),
                 (person.actor(), right),
@@ -1060,17 +1175,18 @@ impl Executor {
                 Removal::NotAllowed | Removal::Shared => kept.push((copy, Kept::NotAllowed)),
                 Removal::Gone => kept.push((copy, Kept::Missing)),
                 Removal::Changed => kept.push((copy, Kept::Changed)),
+                Removal::Unchecked => kept.push((copy, Kept::Unchecked)),
                 Removal::Failed | Removal::NotOurs => kept.push((copy, Kept::IoError)),
             }
         }
         let uncertain = trouble
             .uncertain
-            .then(|| trouble.destination_id.clone())
+            .then(|| trouble.spot.destination_id.clone())
             .into_iter()
             .collect();
         let failed = Failed {
             step: trouble.step,
-            destination_id: trouble.destination_id,
+            spot: trouble.spot,
             name: trouble.name,
             code: trouble.code,
             publishing: trouble.publishing,
@@ -1082,7 +1198,7 @@ impl Executor {
             .end_routing(begun, &End::Failed(&failed), person.actor())?;
         tracing::warn!(
             routing_id = begun.id,
-            destination_id = failed.destination_id,
+            destination_id = failed.spot.destination_id,
             code = failed.code.as_str(),
             uncertain = trouble.uncertain,
             "routing failed"
@@ -1180,10 +1296,29 @@ fn known<'c>(config: &'c Config, id: &str) -> &'c Destination {
     find(config, id).expect("a checked configuration has every destination of its routes")
 }
 
-/// The folder that a document used at a destination; `None` when the configuration no
-/// longer tells how to recognize it.
-fn place(config: &Config, destination_id: &str, folder: &str) -> Option<Place> {
-    Some(Place::new(folder, find(config, destination_id)?))
+/// The folder of a copy; `None` when the configuration no longer tells how to recognize it.
+fn place_of_copy(config: &Config, copy: &Delivered) -> Option<Place> {
+    Some(Place::of_copy(copy, find(config, &copy.destination_id)?))
+}
+
+/// The folder of a step, as for a copy.
+fn place_of_step(config: &Config, step: &Step) -> Option<Place> {
+    Some(Place::of_step(step, find(config, &step.destination_id)?))
+}
+
+/// What is known of an open step. Where the configuration has no longer the destination of a
+/// chosen folder, or has it elsewhere, what does not tell may never do: a person may go on
+/// without the copy.
+fn unless_moved(config: &Config, step: &Step, settled: Settled) -> Settled {
+    let now = find(config, &step.destination_id).map(|destination| &destination.path);
+    let is_moved = step
+        .chosen
+        .as_ref()
+        .is_some_and(|chosen| now != Some(&chosen.base));
+    match settled {
+        Settled::Unknown if is_moved && step.state == StepState::Uncertain => Settled::Lost,
+        settled => settled,
+    }
 }
 
 fn target(step: &Step) -> PathBuf {

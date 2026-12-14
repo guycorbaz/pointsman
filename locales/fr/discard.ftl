@@ -8,6 +8,7 @@ discard-kept-days = Le document peut revenir depuis l'historique : Pointsman con
 discard-copies = Voici ce que devient chaque copie déjà livrée :
 discard-confirm = Écarter ce document
 discard-copy-uncertain = { $destination } : Pointsman ne sait pas si la copie est arrivée. Il vérifie d'abord, et n'écarte rien tant qu'il ne le sait pas.
+discard-copy-unconfirmed = { $destination } : Pointsman ne sait pas si la copie est arrivée. Il vérifie d'abord. S'il n'en trouve aucune trace, il écarte quand même le document : une copie peut alors rester dans ce dossier, où qu'il soit maintenant.
 discard-copy-already-there = { $destination } : le même fichier s'y trouvait avant Pointsman. Pointsman le laissera.
 
 # ---- Pourquoi rien n'a été écarté ----

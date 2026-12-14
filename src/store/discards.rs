@@ -10,7 +10,7 @@ use super::documents::{DUPLICATE, RESTORED, is_sent};
 use super::incidents::{self, IncidentKind};
 use super::journal::{Event, record};
 use super::retention;
-use super::routings::{CopyState, delivered, one, revision_id};
+use super::routings::{CopyState, Step, delivered, one, revision_id, tell_unconfirmed};
 use super::undos::{CopyOutcome, UndoneCopy, settle_copies, told_outcomes};
 use super::{Database, Error, Store, now, write};
 use crate::auth::PersonActor;
@@ -82,12 +82,15 @@ impl Discard {
 impl Store {
     /// Takes a waiting document out of its queue, once its copies are treated. `outcomes`
     /// tells what became of each copy, by id; one that it does not tell of stays. A copy
-    /// that Pointsman removed while the document waited is told too. Returns the id of the
+    /// that Pointsman removed while the document waited is told too, and the steps that nothing
+    /// told of and that the person goes on without: they stay open, and the document asks about
+    /// them again when it returns. Returns the id of the
     /// discard, or nothing when the document does not wait any more.
     pub fn discard_document(
         &self,
         document_id: &str,
         outcomes: &HashMap<String, CopyOutcome>,
+        unconfirmed: &[Step],
         person: &PersonActor,
     ) -> Result<Option<String>, Error> {
         let mut database = self.database();
@@ -143,17 +146,19 @@ impl Store {
         )?)?;
         retention::remember(&transaction, document_id, &at)?;
         transaction.execute("DELETE FROM claims WHERE document_id = ?1", [document_id])?;
+        let mut data = json!({
+            "discard_id": id,
+            "queue_id": queue_id,
+            "held_reason": held_reason,
+            "copies": copies,
+        });
+        tell_unconfirmed(&mut data, unconfirmed);
         let event = Event {
             kind: "document.discarded",
             document_id: Some(document_id),
             routing_id: None,
             revision_id: None,
-            data: json!({
-                "discard_id": id,
-                "queue_id": queue_id,
-                "held_reason": held_reason,
-                "copies": copies,
-            }),
+            data,
         };
         record(&transaction, ids, &at, actor, &event)?;
         transaction.commit()?;

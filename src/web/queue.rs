@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use askama::Template;
 use axum::extract::{Path, Query, State};
-use axum::http::header::VARY;
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::header::{LOCATION, VARY};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::{Extension, Form};
 use jiff::Timestamp;
@@ -15,13 +15,16 @@ use super::banner::Banner;
 use super::condition::{self, Condition, Confirmation, Link};
 use super::discard;
 use super::file::{self, Preview};
+use super::folders::{Offer, OpenEntry};
 use super::moves::{self, Back};
 use super::page::{Context, Failure, Page, blocking, message, render};
 use super::{Server, routing, words};
 use crate::auth::{self, Action, Actor, PersonActor, Scope};
 use crate::config::{Config, Entry, quote};
 use crate::i18n::{FluentValue, Language};
-use crate::store::{CopyState, Delivered, Document, Error, GoOn, Place, Routing, RoutingState};
+use crate::store::{
+    CopyState, Delivered, Document, Error, FolderChoice, GoOn, Place, Routing, RoutingState, spots,
+};
 
 #[derive(Template)]
 #[template(path = "queue.html")]
@@ -96,6 +99,12 @@ struct EntryButton {
     running: String,
     /// That it opens another queue, and which.
     opens: Option<String>,
+    /// Whether it asks for a folder: then no button of its own sends it.
+    asks_folder: bool,
+    /// The address that shows its folders, or hides them, when there are other entries.
+    toggle: Option<String>,
+    /// Its folders, when they are shown.
+    folders: Option<OpenEntry>,
 }
 
 /// What the address of the page asks for besides the document.
@@ -105,6 +114,13 @@ pub struct View {
     routing: Option<String>,
     /// The entry whose choice needs a confirmation.
     entry: Option<String>,
+    /// The folder of that choice, and what the page said of its place.
+    folder: Option<String>,
+    into: Option<String>,
+    /// The entry whose folders to show.
+    choose: Option<String>,
+    /// The search among them.
+    q: Option<String>,
     /// The copy whose removal to tell.
     copy: Option<String>,
     /// The discard to tell.
@@ -177,10 +193,14 @@ pub async fn show_document(
     Extension(context): Extension<Arc<Context>>,
     Path(id): Path<String>,
     Query(view): Query<View>,
+    headers: HeaderMap,
 ) -> Result<Response, Failure> {
     let page = Page::new(language, context);
+    let is_part = asks_for_a_part(&headers);
+    // It had the document on the screen, so it learns why another one takes its place.
+    let is_stale = is_part || view.choose.is_some();
     blocking(language, move || {
-        Ok::<_, Error>(match server.store.find_document(&id)? {
+        let shown = match server.store.find_document(&id)? {
             Some(Place::InQueue(document)) => {
                 // Opening a document claims it.
                 if !auth::may(
@@ -194,6 +214,7 @@ pub async fn show_document(
                 let queue_id = document.queue_id.clone();
                 queue_page(&server, page, queue_id, Some(document), &view)?
             }
+            place @ Some(Place::Discarded { .. }) if is_stale => discard::elsewhere(page, place),
             Some(Place::Discarded { discard_id, .. }) => {
                 Redirect::to(&format!("/discards/{discard_id}")).into_response()
             }
@@ -202,6 +223,7 @@ pub async fn show_document(
                 Redirect::to(&routing::after(&server, &routing, &id, person.actor())?)
                     .into_response()
             }
+            place @ Some(Place::Left(_)) if is_stale => discard::elsewhere(page, place),
             Some(Place::Left(queue_id)) if page.context.queue(&queue_id).is_some() => {
                 let queue = page.context.queue(&queue_id);
                 let address = if queue.is_some_and(|queue| queue.waiting.count > 0) {
@@ -213,9 +235,38 @@ pub async fn show_document(
                 Redirect::to(&address).into_response()
             }
             _ => message(StatusCode::NOT_FOUND, page, "document-not-found"),
-        })
+        };
+        Ok::<_, Error>(if is_part { as_whole_page(shown) } else { shown })
     })
     .await
+}
+
+/// Whether htmx asks, which may put the answer in a part of the page.
+pub fn asks_for_a_part(headers: &HeaderMap) -> bool {
+    headers.contains_key("hx-request")
+}
+
+/// Makes htmx leave the page for the address of a redirect. It would follow the redirect by
+/// itself, and put a part of that page, with another document, in the page of this one.
+pub fn as_whole_page(answer: Response) -> Response {
+    match answer.headers().get(LOCATION) {
+        Some(address) if answer.status().is_redirection() => {
+            let name = HeaderName::from_static("hx-redirect");
+            (StatusCode::OK, [(name, address.clone())]).into_response()
+        }
+        _ => answer,
+    }
+}
+
+/// The entries of a queue that a person may choose, in the order of the configuration.
+pub fn offered<'p>(page: &'p Page, queue_id: &str) -> Vec<&'p Entry> {
+    let config = page.context.config().into_iter();
+    let entries = config.flat_map(|config| &config.entries);
+    let entries = entries.filter(|entry| {
+        let opens = entry.opens.as_ref();
+        entry.queue == queue_id && opens.is_none_or(|queue| page.may(Action::Move, queue))
+    });
+    entries.collect()
 }
 
 /// The routing that the address names, when it is one of this document.
@@ -288,25 +339,44 @@ fn queue_page(
         // Where the document went does not tell how its last routing ended.
         let is_moved = matches!(view.notice.as_deref(), Some("moved" | "sent-back"));
         let is_told = banner.is_some() && !is_moved;
-        let offered = page.context.config().into_iter();
-        let offered = offered
-            .flat_map(|config| &config.entries)
-            .filter(|entry| entry.queue == queue_id)
-            .filter(|entry| {
-                let opens = entry.opens.as_ref();
-                opens.is_none_or(|queue| page.may(Action::Move, queue))
-            });
+        let offered = offered(&page, &queue_id);
         let confirmed = offered
-            .clone()
+            .iter()
+            .copied()
             .find(|entry| view.entry.as_ref() == Some(&entry.id) && entry.opens.is_none());
-        entries = offered
-            .map(|entry| entry_button(&page, document, &copies, entry))
-            .collect();
         let mut shown = shown(server, &page, document, &copies, is_told)?;
+        let choice = view.folder.clone().zip(view.into.clone());
+        let choice = choice.map(|(name, into)| FolderChoice { name, into });
         if let Some(entry) = confirmed
             && !shown.is_chosen
+            && let asks = page
+                .context
+                .config()
+                .and_then(|config| Offer::of(config, entry))
+            && asks.is_some() == choice.is_some()
         {
-            shown.confirmation = condition::confirmation(server, &page, document, &copies, entry)?;
+            let asked = (entry, choice);
+            shown.confirmation = condition::confirmation(server, &page, document, &copies, asked)?;
+        }
+        let is_only = offered.len() == 1;
+        for entry in offered {
+            let mut button = entry_button(&page, document, &copies, entry);
+            let config = page.context.config();
+            if let Some(offer) = config.and_then(|config| Offer::of(config, entry)) {
+                let is_asked = view.choose.as_ref() == Some(&entry.id);
+                let address = format!("/documents/{}", document.id);
+                let choose = format!("{address}?choose={}", entry.id);
+                button.asks_folder = true;
+                button.toggle = (!is_only).then_some(if is_asked { address } else { choose });
+                // Only then is the disk read.
+                if !shown.is_chosen && (is_asked || is_only) {
+                    let search = view.q.as_deref().filter(|_| is_asked).unwrap_or_default();
+                    let document = (document, copies.as_slice());
+                    let folders = OpenEntry::read(server, &page, document, offer, search)?;
+                    button.folders = Some(folders);
+                }
+            }
+            entries.push(button);
         }
         shown_document = Some(shown);
     } else if view.routing.is_some() || view.discarded.is_some() || view.notice.is_some() {
@@ -394,6 +464,7 @@ fn told(
         Some("entry-gone") => danger("routing-refused-entry-gone"),
         Some("hold-unconfirmed") => danger("routing-refused-hold-unconfirmed"),
         Some("copy-undecided") => danger("routing-refused-copy-undecided"),
+        Some("folder-undecided") => danger("routing-refused-folder-undecided"),
         Some("returned") if shown.is_some() => Some(Banner::neutral(language.text("discard-back"))),
         Some("discard-busy") => danger("discard-busy"),
         Some("moved") => shown.map(|shown| now_in(page, shown.0, "move-done")),
@@ -404,6 +475,7 @@ fn told(
         Some("move-config-invalid") => danger("move-config-invalid"),
         Some("copy-busy") => danger("routing-copy-busy"),
         Some("copy-shared") => danger("routing-copy-shared"),
+        Some("copy-unchecked") => danger("routing-copy-unchecked"),
         _ => None,
     })
 }
@@ -418,7 +490,7 @@ fn now_in(page: &Page, document: &Document, key: &str) -> Banner {
 /// What became of a copy that a person wanted removed.
 fn removal_banner(page: &Page, copy: &Delivered) -> Banner {
     let args = [
-        ("destination", page.destination(&copy.destination_id)),
+        ("destination", page.spot(&copy.spot())),
         ("file", words::short_name(&copy.final_name)),
         ("consumer", copy.consumer.clone()),
         // Until users exist, the one who looks is the one who acted.
@@ -445,7 +517,8 @@ fn entry_button(
 ) -> EntryButton {
     let language = page.language;
     let remaining = if document.partly_delivered || document.undone {
-        condition::missing_copies(copies, entry)
+        let config = page.context.config();
+        config.and_then(|config| condition::missing_copies(copies, &spots(config, entry, None)))
     } else {
         None
     };
@@ -461,13 +534,10 @@ fn entry_button(
         description: entry.description.clone(),
         remaining: remaining
             .map(|count| language.text_with("document-partial-same-entry", [("count", count)])),
-        running: language.text_with(
-            "routing-running",
-            [
-                ("file", words::short_name(&document.original_name)),
-                ("entry", entry.label.clone()),
-            ],
-        ),
+        running: condition::running(page, document, entry, None),
+        asks_folder: false,
+        toggle: None,
+        folders: None,
     }
 }
 
@@ -477,8 +547,8 @@ pub fn last_outcome(page: &Page, last: &Routing) -> Option<String> {
     let time = ("time", words::time(language, &last.started_at));
     let code = Banner::key(last.reason.as_deref().unwrap_or("io_error"));
     let reason = |kind| language.text(&format!("routing-{kind}-{code}.short"));
-    let destination = last.reason_destination_id.as_ref();
-    let destination = destination.map(|id| ("destination", page.destination(id)));
+    let destination = last.reason_spot.as_ref();
+    let destination = destination.map(|spot| ("destination", page.spot(spot)));
     Some(match (last.state, destination) {
         (RoutingState::Refused, Some(destination)) => language.text_with(
             "document-last-refused",
@@ -616,7 +686,7 @@ pub async fn list(
         })
         .await?
     };
-    let mut response = if headers.contains_key("hx-request") {
+    let mut response = if asks_for_a_part(&headers) {
         render(StatusCode::OK, &DocumentList { documents })
     } else {
         page.queue_id = Some(queue_id);

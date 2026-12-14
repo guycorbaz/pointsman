@@ -37,14 +37,24 @@ routing-refused-not-writable = Not routed. Pointsman cannot write to the destina
     .short = not writable
 routing-refused-staging-unusable = Not routed. The staging folder of { $destination } cannot be used. Nothing was copied. The document stays in this queue.
     .short = staging folder unusable
+routing-refused-folder-missing = Not routed. { $destination } is not a folder that can be chosen now: it was removed, renamed or excluded. Nothing was copied. The document stays in this queue.
+    .short = no such folder to choose
+routing-refused-subfolder-unusable = Not routed. In { $destination }, a file or a link has the name of the subfolder that receives the copies. Nothing was copied. The document stays in this queue.
+    .short = a file or a link has the name of the subfolder
+routing-refused-not-readable = Not routed. Pointsman cannot read the folder of { $destination }. Nothing was copied. The document stays in this queue.
+    .short = folder cannot be read
 routing-refused-config-invalid = Not routed. The active configuration has errors, so Pointsman routes nothing until they are fixed. The document stays in this queue.
     .short = configuration has errors
 routing-refused-hold-unconfirmed = Not routed. This document is held and needs your confirmation first. Nothing was copied.
     .short = held, not confirmed
 routing-refused-copy-undecided = Not routed. Choose what happens to each copy already delivered, then route again. Nothing was copied.
     .short = delivered copies need a decision
+routing-refused-folder-undecided = Not routed. The place where this entry delivers changed, or no folder was chosen. Choose the folder again. Nothing was copied.
 routing-refused-uncertain = Not routed. Pointsman cannot tell yet whether { $destination } received its copy, because its folder is not available. Nothing was copied. The document stays in this queue.
     .short = earlier copy not checked yet
+routing-refused-uncertain-folder = Not routed. Pointsman cannot tell yet what became of the copy in { $destination }, because its destination does not answer, or an earlier removal there did not end. Nothing was copied. Check that the share is mounted. If somebody renamed or deleted the folder, create an empty one with the same name. Then choose again.
+routing-refused-copy-unconfirmed = Not routed yet. Pointsman cannot tell whether an earlier copy arrived in { $destination }: the folder is not there now, or it has no trace of the copy. Nothing was copied. Look for the copy, then answer below.
+routing-refused-copy-going = Not routed. Pointsman is removing the file in { $destination } for another document, and this document counts on the same file. Nothing was copied. Choose again in a moment. If this stays, check that the folders of the destinations are there.
 routing-refused-entry-gone = Not routed. This entry is no longer in the configuration. Nothing was copied. The document stays in this queue.
     .short = entry no longer exists
 routing-refused-claimed = Not routed. This document is open on another screen. Nothing was copied.
@@ -73,6 +83,7 @@ routing-failed-removal = Not routed. Pointsman could not remove the earlier copy
 routing-copy-delivered =
     { $consumer ->
         [takes] { $destination }: delivered and verified
+        [keeps] { $destination }: delivered and verified
        *[other] { $destination }: delivered and verified; it may already have been taken
     }
 routing-copy-already-there = { $destination }: the same file was already there
@@ -89,26 +100,37 @@ routing-copy-left = { $destination }: earlier copy left in place
 routing-copy-removed = { $destination }: copy removed
 routing-copy-failed = { $destination }: copy failed
 routing-copy-not-attempted = { $destination }: not attempted
-routing-copy-left-kept = { $destination }: copy left in place. It may already have been taken; Pointsman does not remove copies here without a person's confirmation.
+routing-copy-left-kept =
+    { $consumer ->
+        [keeps] { $destination }: copy left in place. Files stay there, so somebody may already rely on it; Pointsman does not remove copies here without a person's confirmation.
+       *[other] { $destination }: copy left in place. It may already have been taken; Pointsman does not remove copies here without a person's confirmation.
+    }
 routing-failed-copy-left-missing =
     { $consumer ->
         [takes] { $destination } already took its copy; Pointsman could not take it back.
+        [keeps] The copy in { $destination } is no longer there, although files stay there: somebody may have moved, renamed or deleted it.
        *[other] The copy in { $destination } is gone; it may already have been taken.
     }
 routing-failed-copy-left-changed = The copy { $file } in { $destination } now has other content; Pointsman left it in place.
 routing-failed-copy-left-io-error = Pointsman could not remove the copy { $file } from { $destination }. Remove it by hand.
+routing-failed-copy-left-unchecked = { $destination }: copy left in place. Pointsman could not check whether the file { $file } is also another copy.
 
 # ---- The removal of a copy ----
 
 routing-copy-remove = Remove this copy…
-routing-copy-remove-prompt = Remove { $file } from { $destination }? It may already have been taken. Remove it only if nobody has used it.
+routing-copy-remove-prompt =
+    { $consumer ->
+        [keeps] Remove { $file } from { $destination }? Files stay there, so somebody may already rely on it. Remove it only if nobody needs it.
+       *[other] Remove { $file } from { $destination }? It may already have been taken. Remove it only if nobody has used it.
+    }
 routing-copy-remove-confirm = Remove the copy
 routing-copy-remove-keep = Keep it
 routing-copy-removed-by-person = { $destination }: copy removed by { $actor }
 routing-copy-not-removed = Pointsman could not check or remove the copy { $file } in { $destination }: its folder is not available, or the deletion failed. The copy stays recorded. Try again later.
 routing-copy-not-ours = Pointsman did not create the file { $file } in { $destination }, so it left the file in place.
 routing-copy-busy = Nothing was removed: this document is being routed, or another action on it is running. Look at the document again.
-routing-copy-shared = Nothing was removed: another document that was sent uses the same file. Pointsman leaves it in place.
+routing-copy-shared = Nothing was removed: the same file is also another copy, of this document or of another one. Pointsman leaves it in place.
+routing-copy-unchecked = Nothing was removed: Pointsman could not check whether the same file is also another copy. The folder of another copy is not there, or does not answer. Try again later.
 
 # ---- A document that is partly delivered, held, or chosen before ----
 
@@ -127,6 +149,9 @@ document-partial-same-entry =
 document-partial-other-entry-warning = The copies already delivered stay recorded against this document. Choose for each one, then route to { $entry }.
 document-partial-copy-leave = Leave it
 document-partial-copy-remove = Remove it if unchanged
+document-unconfirmed-title = Copy not confirmed
+document-unconfirmed = An earlier routing stopped just when it placed the copy in { $destination }. Pointsman does not know whether the copy arrived. It checks again when you choose an entry.
+document-unconfirmed-prompt = A copy may already be in { $destination }, or wherever that folder is now. If the share is not mounted, mount it first: Pointsman then checks by itself. Otherwise look for the copy. If you go on, the document may be delivered twice. Your answer counts for this choice only.
 document-route = Route
 document-route-anyway = Route anyway
 document-route-cancel = Cancel

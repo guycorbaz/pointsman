@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use askama::Template;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderName, StatusCode};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::{Extension, Form};
 use serde::Deserialize;
@@ -22,8 +22,8 @@ use crate::config::{Config, Entry, quote};
 use crate::i18n::Language;
 use crate::routing::{Outcome, RemovalAnswer, Submission, Ticket};
 use crate::store::{
-    CopyChoice, Decisions, Detail, Discard, Error, HistoryItem, NotStarted, Place, Routing,
-    RoutingState, UndoStop,
+    CopyChoice, Decisions, Detail, Discard, Error, FolderChoice, HistoryItem, NotStarted, Place,
+    Routing, RoutingState, UndoStop,
 };
 
 /// How many routings a page lists.
@@ -43,15 +43,23 @@ struct Chosen {
 impl Chosen {
     fn read(fields: Vec<(String, String)>) -> Self {
         let mut chosen = Self::default();
+        let (mut folder, mut into) = (None, None);
         for (name, value) in fields {
             match name.as_str() {
                 "entry" => chosen.entry_id = value,
                 "confirm_hold" => chosen.decisions.confirm_hold = value == "true",
                 "confirmed" => chosen.is_confirmed = true,
                 "last_routing" => chosen.known = Some(value),
+                "folder" => folder = Some(value),
+                "into" => into = Some(value),
+                "unconfirmed" => {
+                    chosen.decisions.unconfirmed.insert(value);
+                }
                 _ => chosen.decisions.copies.extend(copy_choice(&name, &value)),
             }
         }
+        let folder = folder.zip(into);
+        chosen.decisions.folder = folder.map(|(name, into)| FolderChoice { name, into });
         chosen
     }
 }
@@ -169,6 +177,10 @@ fn submit(
     let missing = match obstacle {
         Some(NotStarted::HoldUnconfirmed) => Some("hold-unconfirmed"),
         Some(NotStarted::CopyUndecided) => Some("copy-undecided"),
+        Some(NotStarted::FolderUndecided) => {
+            let opened = opened(&entry.id);
+            return answer(page_of(&format!("notice=folder-undecided&{opened}")));
+        }
         // The executor decides, and settles first what it can.
         _ => None,
     };
@@ -179,7 +191,8 @@ fn submit(
         } else {
             String::new()
         };
-        return answer(page_of(&format!("entry={}{notice}", entry.id)));
+        let asked = asked(&entry.id, chosen.decisions.folder.as_ref());
+        return answer(page_of(&format!("{asked}{notice}")));
     }
     let submission =
         server
@@ -190,6 +203,24 @@ fn submit(
         Submission::Overtaken(id) => answer(after(server, &id, document_id, actor)?),
         Submission::Reserved => answer(page_of("notice=copy-busy")),
     }
+}
+
+/// The query that asks about the choice of an entry, and keeps the folder of the choice.
+fn asked(entry_id: &str, folder: Option<&FolderChoice>) -> String {
+    let mut query = format!("entry={entry_id}");
+    if let Some(FolderChoice { name, into }) = folder {
+        query += &format!(
+            "&folder={}&into={}",
+            words::percent_encoded(name),
+            words::percent_encoded(into)
+        );
+    }
+    query
+}
+
+/// The query that shows the folders of an entry, and where they are on the page.
+fn opened(entry_id: &str) -> String {
+    format!("choose={entry_id}#choose-{entry_id}")
 }
 
 /// The entry of this id, in whatever queue.
@@ -206,11 +237,18 @@ pub fn after(
     actor: &Actor,
 ) -> Result<String, Error> {
     let ticket = server.desk.ticket_of(routing_id);
-    let entry = match ticket.and_then(|ticket| Some((ticket.outcome()?, ticket.entry_id))) {
+    let asks = match ticket.and_then(|ticket| Some((ticket.outcome()?, ticket))) {
         Some((
-            Outcome::NotStarted(NotStarted::HoldUnconfirmed | NotStarted::CopyUndecided),
-            entry_id,
-        )) => format!("&entry={entry_id}"),
+            Outcome::NotStarted(
+                NotStarted::HoldUnconfirmed
+                | NotStarted::CopyUndecided
+                | NotStarted::CopyUnconfirmed(_),
+            ),
+            ticket,
+        )) => format!("&{}", asked(&ticket.entry_id, ticket.folder.as_ref())),
+        Some((Outcome::NotStarted(NotStarted::FolderUndecided), ticket)) => {
+            format!("&{}", opened(&ticket.entry_id))
+        }
         _ => String::new(),
     };
     Ok(match server.store.find_document(document_id)? {
@@ -219,7 +257,7 @@ pub fn after(
             queue::go_on(server, document_id, actor, &told)?.1
         }
         Some(Place::Discarded { discard_id, .. }) => format!("/discards/{discard_id}"),
-        _ => format!("/documents/{document_id}?routing={routing_id}{entry}"),
+        _ => format!("/documents/{document_id}?routing={routing_id}{asks}"),
     })
 }
 
@@ -259,6 +297,7 @@ pub async fn remove_copy(
         let query = match server.desk.remove_copy(&id, &copy_id, &person)? {
             RemovalAnswer::Done => format!("?copy={copy_id}"),
             RemovalAnswer::Shared => "?notice=copy-shared".to_owned(),
+            RemovalAnswer::Unchecked => "?notice=copy-unchecked".to_owned(),
             RemovalAnswer::Busy => "?notice=copy-busy".to_owned(),
             RemovalAnswer::NotFound => String::new(),
         };
@@ -316,7 +355,7 @@ pub async fn show(
     headers: HeaderMap,
 ) -> Result<Response, Failure> {
     let page = Page::new(language, context);
-    let asks_for_end = headers.contains_key("hx-request");
+    let asks_for_end = queue::asks_for_a_part(&headers);
     blocking(language, move || {
         let banner = Banner::of(&server, &page, &id, None)?;
         let detail = server.store.routing(&id)?;
@@ -326,7 +365,11 @@ pub async fn show(
             None => server.desk.ticket_of(&id).map(|ticket| ticket.document_id),
         };
         let (Some(banner), Some(document_id)) = (banner, document_id) else {
-            return Ok(message(StatusCode::NOT_FOUND, page, "routing-not-found"));
+            return Ok(if asks_for_end {
+                queue::as_whole_page(go_to(&format!("/routings/{id}")))
+            } else {
+                message(StatusCode::NOT_FOUND, page, "routing-not-found")
+            });
         };
         if asks_for_end {
             if banner.is_pending() {
@@ -334,8 +377,7 @@ pub async fn show(
                 return Ok(render(StatusCode::OK, &BannerFragment { page, banner }));
             }
             let address = after(&server, &id, &document_id, person.actor())?;
-            let name = HeaderName::from_static("hx-redirect");
-            return Ok((StatusCode::OK, [(name, address)]).into_response());
+            return Ok(queue::as_whole_page(go_to(&address)));
         }
         let offer = routing.and_then(|routing| undo::offer(&server, &page, routing));
         let mut document_link = None;
@@ -383,7 +425,7 @@ pub async fn show(
             document_link,
             about: routing.map(|routing| {
                 let args = [
-                    ("entry", routing.entry_label.clone()),
+                    ("entry", words::choice(routing)),
                     ("time", words::time(language, &routing.started_at)),
                     ("actor", routing.actor_id.clone()),
                 ];
@@ -413,11 +455,11 @@ fn undo_notice(page: &Page, detail: &Detail, offer: Option<Offer>) -> Option<Und
     } else {
         let why = undo.reason.unwrap_or(UndoStop::InternalError);
         let key = format!("undo-incomplete-{}", why.as_str().replace('_', "-"));
-        let destination = undo.reason_destination_id.as_ref();
+        let spot = undo.reason_spot.as_ref();
         let args = [
             (
                 "destination",
-                destination.map_or_else(String::new, |id| page.destination(id)),
+                spot.map_or_else(String::new, |spot| page.spot(spot)),
             ),
             ("time", words::time(language, &undo.started_at)),
         ];
@@ -571,7 +613,7 @@ fn row(server: &Server, page: &Page, routing: &Routing, original: Option<Keeping
         time: words::time(language, &routing.started_at),
         name: quote(&routing.document_name),
         short_name: words::short_name(&routing.document_name),
-        entry: routing.entry_label.clone(),
+        entry: words::choice(routing),
         mark,
         outcome,
         actor: routing.actor_id.clone(),
