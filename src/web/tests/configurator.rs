@@ -864,6 +864,107 @@ async fn an_import_that_completes_the_checklist_says_so() {
 }
 
 #[tokio::test]
+async fn an_entry_that_opens_a_queue_is_set_in_its_form() {
+    let (app, _root) = App::furnished();
+    let page = app.get("/config/entry/new").await.body;
+    contains_all(
+        &page,
+        &[
+            "value=\"route\" checked> Copy the document",
+            "value=\"opens\"> Open another queue",
+            "<select id=\"field-opens\" name=\"opens\"",
+        ],
+    );
+    let opens = |label: &'static str, queue: &'static str, copy: &'static str| {
+        let mut fields = entry_fields(label, copy).to_vec();
+        fields.extend([("does", "opens"), ("opens", queue)]);
+        fields
+    };
+    let before = app.toml();
+    let route = |opens: &'static str| {
+        let mut fields = entry_fields("Both", "first").to_vec();
+        fields.extend([("does", "route"), ("opens", opens)]);
+        fields
+    };
+    let cases = [
+        // Both, whatever the choice, and without a script.
+        (opens("Both", "later", "first"), "entry.both"),
+        (route("later"), "entry.both"),
+        // The queue that offers it, one that is gone, and none.
+        (opens("Own", "inbox", ""), "entry.opens_own_queue"),
+        (opens("Gone", "nowhere", ""), "ref.queue"),
+        (opens("None", "", ""), "text.empty"),
+    ];
+    for (mut fields, code) in cases {
+        fields.push(("id", "typed"));
+        for uri in ["/config/entry", "/config/entry/alpha"] {
+            let page = app.save(uri, &fields).await;
+            assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY, "{code}");
+            let code = format!("<span class=\"code\">{code}</span>");
+            contains_all(field(&page.body, "field-opens"), &[&code]);
+            contains_all(&page.body, &["href=\"#field-opens\""]);
+        }
+        assert_eq!(app.toml(), before);
+    }
+    // Neither: the route is the one that is missing.
+    let mut neither = entry_fields("Neither", "").to_vec();
+    neither.push(("id", "typed"));
+    let page = app.save("/config/entry", &neither).await;
+    assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY);
+    contains_all(
+        field(&page.body, "field-route"),
+        &["copy must not be empty. Enter or choose a value."],
+    );
+
+    // What the script sends, without any step, and what a browser without it does.
+    let with_step = opens("It is later", "later", "");
+    let mut without = with_step.clone();
+    without.retain(|field| field.0 != "route[0].copy");
+    for (id, fields) in [("sent", without), ("plain", with_step)] {
+        let mut fields = fields;
+        fields.push(("id", id));
+        if id == "plain" {
+            fields[0].1 = "It is later too";
+        }
+        let page = app.save("/config/entry", &fields).await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        let list = page.body.split("id=\"entry\"").nth(1).unwrap();
+        contains_all(list, &["opens a queue", "Later"]);
+        let config = app.config();
+        let entry = config.entries.iter().find(|it| it.id == id).unwrap();
+        assert_eq!(entry.opens.as_deref(), Some("later"));
+        assert!(entry.route.is_empty());
+        let page = app.get(&format!("/config/entry/{id}")).await.body;
+        contains_all(
+            &page,
+            &[
+                "value=\"opens\" checked",
+                "<option value=\"later\" selected>Later",
+                // For a person who changes the choice.
+                "name=\"route[0].copy\"",
+            ],
+        );
+    }
+    // What was saved is read and written again as it is.
+    let toml = app.toml();
+    contains_all(&toml, &["opens = \"later\"\n"]);
+    assert_eq!(crate::config::to_canonical_toml(&app.config()), toml);
+
+    // Back to a route.
+    let mut fields = entry_fields("It is later", "second").to_vec();
+    fields.extend([("does", "route"), ("opens", "")]);
+    let page = app.save("/config/entry/sent", &fields).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let config = app.config();
+    let entry = config.entries.iter().find(|it| it.id == "sent").unwrap();
+    assert_eq!((entry.opens.as_ref(), entry.route.len()), (None, 2));
+
+    // The queue that an entry opens cannot be removed.
+    let page = app.save("/config/queue/later/remove", &[]).await;
+    assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
 async fn a_removed_object_shows_nowhere() {
     let (app, _root) = App::furnished();
     app.add("a.pdf", b"x");

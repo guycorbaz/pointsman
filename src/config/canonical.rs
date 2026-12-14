@@ -90,7 +90,10 @@ pub fn entry(entry: &Entry) -> String {
     text.string("queue", &entry.queue);
     text.string("label", &entry.label);
     text.string("description", &entry.description);
-    text.route(&entry.route);
+    match &entry.opens {
+        Some(queue) => text.string("opens", queue),
+        None => text.route(&entry.route),
+    }
     text.0
 }
 

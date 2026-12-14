@@ -91,7 +91,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap()
     };
-    assert_eq!(version(), 7);
+    assert_eq!(version(), 8);
 
     let store = Store::open(folder.path()).unwrap();
     store
@@ -99,7 +99,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
         .unwrap();
     drop(store);
     let store = Store::open(folder.path()).unwrap();
-    assert_eq!(version(), 7);
+    assert_eq!(version(), 8);
     assert_eq!(store.active().unwrap().unwrap().number, 1);
 }
 
@@ -127,15 +127,15 @@ fn a_database_of_a_newer_version_is_left_alone() {
     let (folder, store) = open();
     drop(store);
     raw(folder.path())
-        .pragma_update(None, "user_version", 8)
+        .pragma_update(None, "user_version", 9)
         .unwrap();
     let error = Store::open(folder.path()).err().unwrap();
     assert!(
         matches!(
             error,
             Error::NewerDatabase {
-                found: 8,
-                supported: 7
+                found: 9,
+                supported: 8
             }
         ),
         "{error}"
@@ -579,6 +579,62 @@ fn a_database_of_version_0_7_0_keeps_every_row() {
 }
 
 #[test]
+fn a_database_of_an_earlier_version_keeps_its_rows_and_moves_its_documents() {
+    // 0.8.0 had five migrations, and the last state without moves seven.
+    for version in [5, 7] {
+        let folder = database_0_7_0();
+        let mut connection = raw(folder.path());
+        connection
+            .pragma_update(None, "foreign_keys", false)
+            .unwrap();
+        migrations::run_all(&mut connection, &migrations::MIGRATIONS[..version]).unwrap();
+        drop(connection);
+        let before = all_rows(folder.path());
+        let store = Store::open(folder.path()).unwrap();
+        assert_eq!(all_rows(folder.path()), before);
+        assert_eq!(count(folder.path(), "moves"), 0);
+
+        let text = "schema = 1
+[[queue]]
+id = \"inbox\"
+label = \"Inbox\"
+[[queue]]
+id = \"mail\"
+label = \"Mail\"
+[[entry]]
+id = \"open-mail\"
+queue = \"inbox\"
+label = \"It is mail\"
+description = \"Opens the mail\"
+opens = \"mail\"";
+        // As it is, it would leave out the destination of an undo that runs.
+        raw(folder.path())
+            .execute("UPDATE undos SET state = 'done', ended_at = 'T'", [])
+            .unwrap();
+        store
+            .activate_revision(text, Source::Import, None, &local())
+            .unwrap();
+        let revision = store.active().unwrap().unwrap();
+        let active = (revision.number, revision.config.as_ref().unwrap());
+        let person = PersonActor::local();
+        for (id, expected) in [
+            ("d1", Moving::Done),
+            ("d2", Moving::Done),
+            ("d3", Moving::Done),
+            ("d4", Moving::OutOfDate),
+            ("d5", Moving::OutOfDate),
+            ("d6", Moving::OutOfDate),
+        ] {
+            let moving = store.move_document(id, "open-mail", active, &person);
+            assert_eq!(moving.unwrap(), expected, "{id}");
+        }
+        assert_eq!(count(folder.path(), "moves"), 3);
+        let broken = raw(folder.path()).query_row("PRAGMA foreign_key_check", [], |_| Ok(()));
+        assert!(broken.optional().unwrap().is_none());
+    }
+}
+
+#[test]
 fn a_migration_that_fails_leaves_the_database_as_it_was() {
     let folder = database_0_7_0();
     raw(folder.path())
@@ -824,7 +880,7 @@ fn a_duplicate_is_held_in_its_place_in_the_queue() {
     for (current, next) in [(0, 1), (1, 2), (2, 3), (3, 0)] {
         let current = &documents[current];
         assert!(store.claim(&current.id, person.actor()).unwrap());
-        let found = store.skip(current, person.actor()).unwrap();
+        let found = store.skip(current, "inbox", person.actor()).unwrap();
         assert_eq!(found.as_ref(), Some(&documents[next].id));
     }
     leave_queue(folder.path(), &ids[0]);
@@ -1045,21 +1101,26 @@ fn skipping_releases_the_claim_and_wraps_to_the_oldest() {
     let documents = store.documents("inbox").unwrap();
     for (current, next) in [(0, 2), (2, 3), (3, 0)] {
         assert!(store.claim(&ids[current], person.actor()).unwrap());
-        let found = store.skip(&documents[current], person.actor()).unwrap();
+        let found = store
+            .skip(&documents[current], "inbox", person.actor())
+            .unwrap();
         assert_eq!(found.as_ref(), Some(&ids[next]));
         assert_eq!(claim_times(folder.path(), &ids[current]), None);
     }
     // Somebody else's claim stays.
-    store.skip(&documents[1], person.actor()).unwrap();
+    store.skip(&documents[1], "inbox", person.actor()).unwrap();
     assert!(claim_times(folder.path(), &ids[1]).is_some());
 
     for id in &ids[1..] {
         leave_queue(folder.path(), id);
     }
-    let found = store.skip(&documents[0], person.actor()).unwrap();
+    let found = store.skip(&documents[0], "inbox", person.actor()).unwrap();
     assert_eq!(found.as_ref(), Some(&ids[0]), "the only one");
     leave_queue(folder.path(), &ids[0]);
-    assert_eq!(store.skip(&documents[0], person.actor()).unwrap(), None);
+    assert_eq!(
+        store.skip(&documents[0], "inbox", person.actor()).unwrap(),
+        None
+    );
 }
 
 #[test]

@@ -19,7 +19,7 @@ pub use canonical::to_canonical_toml;
 pub use draft::{Draft, Kind, locate};
 pub use finding::{Code, Finding, Severity, quote};
 pub use folders::{check_folders, mount_id};
-pub use form::Fields;
+pub use form::{DOES, Fields, OPENS, ROUTES};
 
 /// The schema this version reads and writes.
 pub const SCHEMA: i64 = 1;
@@ -252,7 +252,10 @@ pub struct Entry {
     pub queue: String,
     pub label: String,
     pub description: String,
+    /// What happens to the document; empty when the entry opens a queue.
     pub route: Vec<Action>,
+    /// The id of the queue where the document goes instead of following a route.
+    pub opens: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

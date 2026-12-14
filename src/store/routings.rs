@@ -1006,7 +1006,10 @@ fn plan<'c>(
     if claimed {
         return Ok(Err(NotStarted::Claimed));
     }
-    let Some(entry) = entry_of(config, &queue_id, entry_id) else {
+    // One that opens a queue since it was chosen has no route: it would send the document
+    // nowhere.
+    let entry = entry_of(config, &queue_id, entry_id).filter(|entry| entry.opens.is_none());
+    let Some(entry) = entry else {
         return Ok(Err(NotStarted::EntryGone));
     };
     if held_reason.is_some() && !decisions.confirm_hold {

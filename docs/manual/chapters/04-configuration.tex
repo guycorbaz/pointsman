@@ -197,13 +197,15 @@ Prefer a network share for such a folder.
 \label{sec:entry-config}
 
 \concept
-An entry is a choice that a queue offers. Its route says where the document goes.
+An entry is a choice that a queue offers. It does one of two things.
+Either its route says where the document goes, or it opens another queue for a second choice (section~\ref{sec:opens}).
 
 \howto
 \begin{steps}
   \item Open \ui{Configuration} and click \ui{Add an entry}.
   \item Type a \ui{Label} and a \ui{One-line description} that tell when to choose it.
   \item Choose the \ui{Queue} that offers it.
+  \item Under \ui{What this entry does}, keep \ui{Copy the document}.
   \item Choose the first destination. Click \ui{Add a copy step} for each further one.
   \item Click \ui{Save}.
 \end{steps}
@@ -215,6 +217,29 @@ An entry is a choice that a queue offers. Its route says where the document goes
   \item Two entries of a queue cannot have the same label.
   \item The arrows change the order in which the queue offers its entries.
   \item An entry or a destination cannot be removed while a document still needs it.
+\end{itemize}
+
+\section{An entry that opens another queue}
+\label{sec:opens}
+
+\concept
+One queue with many entries is slow to read. An entry can open a second queue, which offers the more precise choices.
+For example, the entry \term{Projects} opens a queue with one entry for each kind of project document.
+
+\howto
+\begin{steps}
+  \item Click \ui{Add a queue} and give it a label. It needs no input.
+  \item Add the entries that this queue must offer (section~\ref{sec:entry-config}).
+  \item Add an entry to the first queue. Under \ui{What this entry does}, choose \ui{Open another queue}.
+  \item Choose the \ui{Queue to open} and click \ui{Save}.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item An entry has a route or opens a queue, never both.
+  \item An entry cannot open its own queue. Two queues may open each other.
+  \item A queue that an entry opens cannot be removed. Change the entry first.
+  \item Pointsman moves no document by itself. Each move is the choice of a person.
 \end{itemize}
 
 \section{The settings}

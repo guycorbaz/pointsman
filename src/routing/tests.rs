@@ -16,6 +16,7 @@ use crate::store::tests::{add_file, raw};
 use crate::store::{ActivationError, CopyChoice, Detail, IncidentKind, RoutingState, Source};
 
 mod discard;
+mod moves;
 mod undo;
 mod watch;
 

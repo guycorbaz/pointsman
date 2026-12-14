@@ -1,7 +1,7 @@
 # ---- First run ----
 
 firstrun-title = Set up Pointsman
-firstrun-help = Add these in order, or import a configuration file. An input needs a queue, and an entry needs a queue and a destination.
+firstrun-help = Add these in order, or import a configuration file. An input needs a queue. An entry needs a queue, and either a destination or another queue to open.
 firstrun-destination = Add a destination
 firstrun-queue = Add a queue
 firstrun-input = Add an input
@@ -19,12 +19,12 @@ configurator-exchange = Import and export
 configurator-path = The path of a document
 configurator-path-input = A file arrives in this folder. Pointsman takes it once it no longer changes.
 configurator-path-queue = The document waits here for a person.
-configurator-path-entry = The person chooses one of the entries that the queue offers.
+configurator-path-entry = The person chooses one of the entries that the queue offers. An entry may also open another queue, where the next choice waits.
 configurator-path-destination = Each destination in the route of this entry receives a copy.
 configurator-destination-intro = A destination is a folder that receives copies of the documents. The route of an entry says which destinations get a copy.
-configurator-queue-intro = A queue holds the documents that wait for a choice. The inputs fill it, and its entries are the choices that it offers.
+configurator-queue-intro = A queue holds the documents that wait for a choice. The inputs and the entries of other queues fill it, and its own entries are the choices that it offers.
 configurator-input-intro = An input is a folder that Pointsman takes files from. Each input puts its documents into one queue.
-configurator-entry-intro = An entry is a choice that a queue offers. Its route names the destinations that receive a copy of the document.
+configurator-entry-intro = An entry is a choice that a queue offers. Its route names the destinations that receive a copy of the document, or it opens another queue and copies nothing.
 configurator-destination-list = Destinations
 configurator-destination-add = Add a destination
 configurator-destination-none = No destination yet.
@@ -43,6 +43,7 @@ configurator-destination-tag-takes = takes files
 configurator-destination-tag-keeps = keeps files
 configurator-destination-tag-unknown = not known
 configurator-destination-tag-removes = removes without asking
+configurator-entry-tag-opens = opens a queue
 
 # ---- Saving a form ----
 
@@ -148,6 +149,12 @@ configurator-entry-description = One-line description
 configurator-entry-description-help = Shown under the label in the queue view, at most 200 characters.
 configurator-entry-queue = Queue
 configurator-entry-queue-help = The queue that offers this entry.
+configurator-entry-does = What this entry does
+configurator-entry-does-route = Copy the document
+configurator-entry-does-open = Open another queue
+configurator-entry-does-help = Either it copies the document to the destinations of its route, or it moves the document to another queue for a second choice. It never does both: leave the other part at "Choose…".
+configurator-entry-opens = Queue to open
+configurator-entry-opens-help = The queue where the document waits for the next choice. Nothing is copied.
 configurator-entry-route = Route
 configurator-entry-route-help = What happens to a document for which this entry is chosen, in this order. Each destination appears at most once.
 configurator-route-step = Step { $number }: copy to

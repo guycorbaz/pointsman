@@ -904,6 +904,16 @@ fn the_history_of_a_document_goes_with_its_last_event() {
     world.route(&second);
     let copy = world.take("b");
     let waiting = world.take("c");
+    // Each was moved twice, and sent back once.
+    for id in [&first, &second, &waiting] {
+        world.execute(&format!(
+            "INSERT INTO moves VALUES
+                 ('1-{id}', '{id}', 'inbox', 'mail', 'a', 'A', 'person', 'local', 'T', 'T',
+                     'person', 'local'),
+                 ('2-{id}', '{id}', 'inbox', 'mail', 'a', 'A', 'person', 'local', 'T', NULL,
+                     NULL, NULL)"
+        ));
+    }
     let of_document = |world: &World, id: &str| -> i64 {
         let sql = format!("SELECT COUNT(*) FROM journal_events WHERE document_id = '{id}'");
         world.query(&sql)[0]
@@ -923,6 +933,8 @@ fn the_history_of_a_document_goes_with_its_last_event() {
     for table in ["routings", "steps", "undos", "discards"] {
         assert_eq!(world.count(table), 0, "{table}");
     }
+    let moved: Vec<String> = world.query("SELECT document_id FROM moves");
+    assert_eq!(moved, [waiting.as_str(), &waiting]);
     // The content of the second one waits again.
     assert_eq!(world.count("fingerprints"), 1);
     assert!(world.store.history(None, 10).unwrap().is_empty());

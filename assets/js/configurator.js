@@ -69,6 +69,38 @@ function separateSteps() {
   update();
 }
 
+/** Shows only the part of an entry that counts, the route or the queue to open, and sends
+ * nothing of the other one. Without a script, both show, and the check of the saved form
+ * refuses an entry that fills in both. */
+function showChosenPart() {
+  const does = form.elements.namedItem("does");
+  if (!does) {
+    return;
+  }
+  const parts = {
+    route: form.querySelector("[data-step]").closest("fieldset"),
+    opens: form.elements.namedItem("opens").closest(".field"),
+  };
+  const show = (name, isShown) => {
+    parts[name].hidden = !isShown;
+    for (const control of parts[name].querySelectorAll("select, .step button, [value=add]")) {
+      // A button that has no use now is disabled by the page.
+      control.dataset.disabled ??= control.disabled;
+      control.disabled = !isShown || control.dataset.disabled === "true";
+    }
+  };
+  const update = (mayHideErrors) => {
+    for (const [name, part] of Object.entries(parts)) {
+      const isChosen = name === does.value;
+      show(name, isChosen || (!mayHideErrors && part.querySelector(".note-error") !== null));
+    }
+  };
+  for (const radio of does) {
+    radio.addEventListener("change", () => update(true));
+  }
+  update(false);
+}
+
 /** Asks before a person leaves values that are not saved. */
 function keepUnsavedValues() {
   let isUnsaved = "unsaved" in form.dataset;
@@ -94,5 +126,6 @@ if (form) {
   proposeId();
   showMarkerPlace();
   separateSteps();
+  showChosenPart();
   keepUnsavedValues();
 }

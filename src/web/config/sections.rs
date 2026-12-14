@@ -35,7 +35,7 @@ pub struct Row {
     pub id: String,
     /// The folder.
     pub path: Option<String>,
-    /// The queue, or the destinations of the route.
+    /// The queue, the destinations of the route, or the queue that the entry opens.
     pub leads_to: Option<String>,
     pub tags: Vec<Tag>,
     /// The state of an input, and whether it is a problem.
@@ -132,7 +132,7 @@ fn groups(page: &Page, config: &Config, kind: Kind) -> Vec<Group> {
             };
             config.inputs.iter().zip(lines).map(row).collect()
         }
-        Kind::Entry => return entries(language, config),
+        Kind::Entry => return entries(language, config, &queues),
     };
     vec![Group { title: None, rows }]
 }
@@ -159,7 +159,7 @@ fn destination(language: Language, destination: &Destination) -> Row {
 }
 
 /// The entries by queue: their order matters only there.
-fn entries(language: Language, config: &Config) -> Vec<Group> {
+fn entries(language: Language, config: &Config, queues: &HashMap<&str, &str>) -> Vec<Group> {
     let destinations: HashMap<&str, &str> = config
         .destinations
         .iter()
@@ -180,9 +180,19 @@ fn entries(language: Language, config: &Config) -> Vec<Group> {
                 config::Action::Copy(id) => destinations.get(id.as_str()).copied(),
                 config::Action::Release => None,
             });
+            let opens = entry.opens.as_ref();
+            let opens = opens.map(|id| queues.get(id.as_str()).copied().unwrap_or(id));
+            let tag = || Tag {
+                text: language.text("configurator-entry-tag-opens"),
+                is_warning: false,
+            };
             let name = [("entry", entry.label.as_str())];
             Row {
-                leads_to: Some(copies.collect::<Vec<_>>().join(" → ")),
+                leads_to: Some(match opens {
+                    Some(queue) => queue.to_owned(),
+                    None => copies.collect::<Vec<_>>().join(" → "),
+                }),
+                tags: opens.map(|_| tag()).into_iter().collect(),
                 moves: Some(Moves {
                     up: language.text_with("configurator-entry-up", name),
                     down: language.text_with("configurator-entry-down", name),

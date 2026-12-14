@@ -1,0 +1,32 @@
+# Stories of E04: Dynamic queues, in build order.
+# next_id = 3
+
+[[entry]]
+id = 1
+type = "story"
+title = "An entry opens another queue"
+description = "An entry of a queue sends the document to another queue, where the person goes on with the next choice, and can send it back."
+verify = "Configure an entry that opens a second queue. Choose it: the same document shows in the second queue and nothing was copied. Send it back, then choose again and route it from there; undo the routing: the document is back in the second queue."
+covers = ["E04-REQ-01", "E04-REQ-02", "E04-REQ-03", "E04-REQ-04", "E04-REQ-05", "E04-REQ-06", "E04-REQ-07", "E04-REQ-08", "E04-REQ-09", "E04-REQ-10", "E04-REQ-11", "E04-REQ-12"]
+okrs = ["OKR-3"]
+invariants = ["INV-4", "INV-11"]
+after = ["3.4"]
+hitl = false
+risk = "medium"
+context = ["_bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A document goes into a folder chosen from the disk"
+description = "A person picks one of the folders that a destination holds at that moment, by search or among the recent ones, and the document is copied into it, or into its configured subfolder."
+verify = "Create a folder among the folders of the destination, open a document: the new folder is in the list without a configuration change. Search it with a part of its name, choose it: the copy is in its configured subfolder, which Pointsman created. Undo: the copy is gone. Unmount the destination: the list says so, and the other entries still work."
+covers = ["E04-REQ-20", "E04-REQ-21", "E04-REQ-22", "E04-REQ-23", "E04-REQ-24", "E04-REQ-25", "E04-REQ-26", "E04-REQ-27", "E04-REQ-28", "E04-REQ-29", "E04-REQ-30", "E04-REQ-31", "E04-REQ-32", "E04-REQ-33", "E04-REQ-34", "E04-REQ-35", "E04-REQ-36", "E04-REQ-37", "E04-REQ-38", "E04-REQ-39", "E04-REQ-40"]
+okrs = ["OKR-1"]
+invariants = ["INV-3", "INV-6", "INV-8", "INV-11"]
+after = [1]
+hitl = false
+risk = "high"
+context = ["_bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md"]
+refine = true

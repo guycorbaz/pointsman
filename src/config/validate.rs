@@ -390,8 +390,13 @@ impl Check<'_> {
     }
 
     fn entry(&mut self, table: &Table) -> Entry {
-        self.known_keys(table, &["id", "queue", "label", "description", "route"]);
-        Entry {
+        self.known_keys(
+            table,
+            &["id", "queue", "label", "description", "route", "opens"],
+        );
+        let has = |key: &str| table.values.contains_key(key);
+        let (has_route, has_opens) = (has("route"), has("opens"));
+        let entry = Entry {
             id: self.id(table),
             queue: self.required(table, "queue", Self::filled_string),
             label: self.required(table, "label", |check, table, key| {
@@ -400,8 +405,20 @@ impl Check<'_> {
             description: self.required(table, "description", |check, table, key| {
                 check.line_of_text(table, key, LONGEST_DESCRIPTION)
             }),
-            route: self.required(table, "route", Self::route),
+            route: self.route(table, "route").unwrap_or_default(),
+            opens: self.filled_string(table, "opens"),
+        };
+        if has_route && has_opens {
+            self.report_key(Code::EntryBoth, &table.key_path("opens"), &[]);
+        } else if !has_route && !has_opens {
+            let path = table.key_path("route");
+            self.report(Code::EntryNeither, &path, table.line, &[]);
         }
+        if entry.opens.as_ref() == Some(&entry.queue) {
+            let path = table.key_path("opens");
+            self.report_key(Code::EntryOpensOwnQueue, &path, &[]);
+        }
+        entry
     }
 
     // ---- values ----
@@ -765,6 +782,9 @@ impl Check<'_> {
         let mut labels = HashSet::new();
         for (index, entry) in config.entries.iter().enumerate() {
             self.queue_exists(&format!("entry[{index}].queue"), &entry.queue, &queues);
+            if let Some(opens) = &entry.opens {
+                self.queue_exists(&format!("entry[{index}].opens"), opens, &queues);
+            }
             if !entry.label.is_empty()
                 && !entry.queue.is_empty()
                 && !labels.insert((&entry.queue, &entry.label))

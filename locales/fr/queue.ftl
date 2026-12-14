@@ -98,6 +98,8 @@ queue-no-entries = Cette file n'a pas encore d'entrée. Ajoutez-en une dans la c
 queue-skip = Passer au document suivant
 queue-empty = Rien en attente dans { $queue }.
 queue-empty-hint = Un nouveau fichier apparaît ici quand il n'a plus changé pendant le temps réglé pour son dossier d'entrée.
+queue-empty-hint-opened = Les documents arrivent ici quand une personne choisit une entrée qui ouvre cette file.
+queue-empty-hint-closed = Aucun dossier d'entrée ne remplit cette file et aucune entrée ne l'ouvre : aucun nouveau document n'arrive ici.
 
 # ---- The condition of a document ----
 

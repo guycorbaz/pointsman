@@ -1,7 +1,7 @@
 # ---- First run ----
 
 firstrun-title = Configurer Pointsman
-firstrun-help = Ajoutez ces éléments dans l'ordre, ou importez un fichier de configuration. Un dossier d'entrée a besoin d'une file. Une entrée a besoin d'une file et d'une destination.
+firstrun-help = Ajoutez ces éléments dans l'ordre, ou importez un fichier de configuration. Un dossier d'entrée a besoin d'une file. Une entrée a besoin d'une file, et soit d'une destination, soit d'une autre file à ouvrir.
 firstrun-destination = Ajouter une destination
 firstrun-queue = Ajouter une file
 firstrun-input = Ajouter un dossier d'entrée
@@ -19,12 +19,12 @@ configurator-exchange = Import et export
 configurator-path = Le chemin d'un document
 configurator-path-input = Un fichier arrive dans ce dossier. Pointsman le prend quand il ne change plus.
 configurator-path-queue = Le document attend ici une personne.
-configurator-path-entry = La personne choisit une des entrées que propose la file.
+configurator-path-entry = La personne choisit une des entrées que propose la file. Une entrée peut aussi ouvrir une autre file, où attend le choix suivant.
 configurator-path-destination = Chaque destination de l'envoi de cette entrée reçoit une copie.
 configurator-destination-intro = Une destination est un dossier qui reçoit des copies des documents. L'envoi d'une entrée dit quelles destinations reçoivent une copie.
-configurator-queue-intro = Une file contient les documents qui attendent un choix. Les dossiers d'entrée la remplissent, et ses entrées sont les choix qu'elle propose.
+configurator-queue-intro = Une file contient les documents qui attendent un choix. Les dossiers d'entrée et les entrées d'autres files la remplissent, et ses propres entrées sont les choix qu'elle propose.
 configurator-input-intro = Un dossier d'entrée est un dossier dans lequel Pointsman prend des fichiers. Chaque dossier d'entrée met ses documents dans une seule file.
-configurator-entry-intro = Une entrée est un choix que propose une file. Son envoi nomme les destinations qui reçoivent une copie du document.
+configurator-entry-intro = Une entrée est un choix que propose une file. Son envoi nomme les destinations qui reçoivent une copie du document, ou elle ouvre une autre file et ne copie rien.
 configurator-destination-list = Destinations
 configurator-destination-add = Ajouter une destination
 configurator-destination-none = Pas encore de destination.
@@ -43,6 +43,7 @@ configurator-destination-tag-takes = enlève les fichiers
 configurator-destination-tag-keeps = garde les fichiers
 configurator-destination-tag-unknown = inconnu
 configurator-destination-tag-removes = supprime sans demander
+configurator-entry-tag-opens = ouvre une file
 
 # ---- Saving a form ----
 
@@ -148,6 +149,12 @@ configurator-entry-description = Description sur une ligne
 configurator-entry-description-help = Affichée sous le libellé dans la vue de la file, au plus 200 caractères.
 configurator-entry-queue = File
 configurator-entry-queue-help = La file qui propose cette entrée.
+configurator-entry-does = Ce que fait cette entrée
+configurator-entry-does-route = Copier le document
+configurator-entry-does-open = Ouvrir une autre file
+configurator-entry-does-help = Soit elle copie le document vers les destinations de son envoi, soit elle le déplace dans une autre file pour un second choix. Jamais les deux : laissez l'autre partie sur « Choisir… ».
+configurator-entry-opens = File à ouvrir
+configurator-entry-opens-help = La file où le document attend le choix suivant. Rien n'est copié.
 configurator-entry-route = Envoi
 configurator-entry-route-help = Ce qui arrive, dans cet ordre, à un document pour lequel cette entrée est choisie. Chaque destination apparaît au plus une fois.
 configurator-route-step = Étape { $number } : copier vers

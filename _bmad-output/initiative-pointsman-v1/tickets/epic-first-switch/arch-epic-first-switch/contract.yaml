@@ -8,6 +8,7 @@
 # 2026-12-13: E03 (discard story) adds the kinds document.discarded and document.returned, in place of the reserved name document.trashed, the discard routes, and names the discard in allow_delete.not_takes.
 # 2026-12-14: E03 (incident story) adds the key destination.expect_taken_within with its error and its warning, and the incident kinds route_not_completed, routing_overdue, copy_not_taken and snapshot_failed.
 # 2026-12-14: E03 (retention story) adds the keys store.purge, store.retention_days, store.fingerprint_days and [journal] with the codes retention.floor, retention.fingerprints_shorter and retention.journal_shorter, the confirmation confirm_purge, the kind purge.done in place of the reserved names document.expired and fingerprint.purged, the incident kind purge_failed, and serves the file of a document that left its queue.
+# 2026-12-14: E04 (an entry opens another queue) adds the key entry.opens beside entry.route, the codes entry.both, entry.neither and entry.opens_own_queue, the kinds document.moved and document.sent_back, and the routes /documents/{id}/move and /documents/{id}/send-back.
 # extend it in the change that adds a key, a kind or a route (spine AD-6). Ids, codes and kinds
 # listed here are stable once released. Every example value is a placeholder (INV-12).
 
@@ -100,7 +101,8 @@ configuration:
         queue:       { type: string, required: true, rule: "id of a declared queue" }
         label:       { type: string, required: true, rule: text_rule.label }
         description: { type: string, required: true, rule: text_rule.description }
-        route:       { type: array of inline tables, required: true, rule: "see route_rule" }
+        route:       { type: array of inline tables, required: "unless opens is set", rule: "see route_rule" }
+        opens:       { type: string, required: "unless route is set", rule: "id of a declared queue, other than the one of this entry; never together with route", since: E04 }
   route_rule:
     actions:
       copy:    { form: '{ copy = "<destination id>" }', meaning: "copy the document to the destination folder, verified (AD-27)" }
@@ -113,7 +115,6 @@ configuration:
     execution_note: "copies are staged and verified in route order; they are published with consumer = takes first, then keeps and unknown, each group in route order (spine AD-11, E02-REQ-125)"
   reserved_keys:
     note: "Not accepted in schema 1 as shipped by E02 (unknown-key rule). Named here only so later epics do not pick a different name; each owner settles the shape."
-    entry.opens: E04 (entry that opens a queue)
     "[[option_list]]": E04
     "[smtp]": E10 (alerts epic, split from E06 on 2026-12-12)
     "[alerts]": E10
@@ -163,6 +164,9 @@ validation:
     retention.fingerprints_shorter: "The fingerprints must be kept longer than the originals, and {days} days is not longer than {originals} days. Keep the fingerprints longer, or the originals for less time."   # E03-REQ-49
     retention.journal_shorter: "The journal must be kept at least as long as the originals, and {days} days is shorter than {originals} days. Keep the journal longer, or the originals for less time."   # E03-REQ-53
     glob.invalid:           "The ignore pattern {pattern} is not valid: {detail}. Correct it, or remove it."
+    entry.both:             "An entry follows a route or opens a queue, never both. Remove its route, or the queue that it opens."   # at opens; E04-REQ-01
+    entry.neither:          "An entry must follow a route or open a queue. Add a route, or the queue that it opens."   # at route; in place of key.missing for a missing route
+    entry.opens_own_queue:  "An entry cannot open the queue that offers it. Choose another queue."   # at opens; an unknown queue there is ref.queue
     route.action:           "Each route step must be exactly one of copy or release. Give each step one action: copy with a destination, or release = true."
     route.no_copy:          "The route must copy to at least one destination. Add a copy step."
     route.copy_repeated:    "The route copies to {id} more than once. Keep one of these steps, or choose another destination."
@@ -220,6 +224,16 @@ journal:
       refs: [document_id]
       data: { discard_id: str, queue_id: "str, where the document returned", state: "queued|held", held_reason: "duplicate|restored, or null", duplicate_of: "document id (when duplicate), or null" }
       state_change: "discarded → queued or held"
+    document.moved:
+      when: a person chooses an entry that opens another queue (E04); nothing is copied, and the state, the hold and the copies stay
+      refs: [document_id]
+      data: { move_id: str, from_queue_id: str, to_queue_id: str, entry_id: str, entry_label: str }
+      state_change: none
+    document.sent_back:
+      when: a person sends a moved document back to the queue it came from (E04)
+      refs: [document_id]
+      data: "as document.moved: move_id, entry_id and entry_label are those of the move taken back; from_queue_id is the queue it leaves now"
+      state_change: none
     document.source_kept:
       when: intake cannot delete the source of a committed document (first failure only, per document)
       refs: [document_id]
@@ -323,7 +337,6 @@ journal:
       data: { snapshot_at: str, held: int }
   reserved_names:
     note: "Names only; the owning epic settles data and may rename before first use."
-    E04: [document.moved]
     E06: [user.created, user.role_changed, user.password_reset, session.opened, session.refused, original.opened]
     E10: [alert.sent]
     v2: [proposal.created, proposal.accepted, proposal.rejected]
@@ -387,15 +400,17 @@ web:
     - { method: GET,  path: "/documents/{document_id}",     story: S2, does: "queue view on this document; takes the claim; 303 to its queue when routed, to its discard when discarded (E03); renders the condition panel (held, partly delivered) and the earlier document of a duplicate" }
     - { method: GET,  path: "/documents/{document_id}/file",story: S2, does: "the stored bytes; inline only for the preview allowlist, attachment otherwise (AD-30, E02-REQ-69); also after the document left its queue, for who may view it (E03-REQ-46); an expired original answers 410 with a message page; a missing or unreadable file answers 500 with the queue-file-unreadable message page" }
     - { method: POST, path: "/documents/{document_id}/claim",story: S2, does: "renew the lease (htmx every 60s attribute, no script); 204, or 409 when another actor holds it" }
-    - { method: POST, path: "/documents/{document_id}/skip", story: S2, does: "release the claim; respond with the next unclaimed document of the queue, wrapping (E02-REQ-70)" }
-    - { method: POST, path: "/documents/{document_id}/route",story: S3, form: { entry: "entry id", confirm_hold: "true when the person confirmed a held document (AD-40)", "copy.<copy_id>": "remove|leave, one per delivered copy the route leaves out, leave preselected, one confirmation (spine AD-35, E02-REQ-126); a gone or changed copy sends leave", confirmed: "yes when the form is the confirmation", last_routing: "id of the document's last routing when the page was made, or empty: a late second tap shows how the first ended and starts nothing" }, does: "submit a routing; await the outcome up to 30 s; always 303, to the page that tells: done → next document or empty queue with ?routing=<id>, banner kept until the next action (E02-REQ-135); refused/failed → same document with ?routing=<id>, entries enabled (E02-REQ-72); still running → same page with a pending banner polling /routings/{id}; confirmation missing → ?entry=<entry_id>, the panel with the question; a repeat on a document no longer queued → routing-already-routed" }
+    - { method: POST, path: "/documents/{document_id}/skip", story: S2, form: { queue: "id of the queue of the page (E04); the present queue of the document when it is missing" }, does: "release the claim; respond with the next unclaimed document of that queue, wrapping (E02-REQ-70), or with the empty queue. A document that moved to another queue meanwhile keeps its claim (E04); 404 for a queue that does not exist" }
+    - { method: POST, path: "/documents/{document_id}/route",story: S3, form: { entry: "entry id", confirm_hold: "true when the person confirmed a held document (AD-40)", "copy.<copy_id>": "remove|leave, one per delivered copy the route leaves out, leave preselected, one confirmation (spine AD-35, E02-REQ-126); a gone or changed copy sends leave", confirmed: "yes when the form is the confirmation", last_routing: "id of the document's last routing when the page was made, or empty: a late second tap shows how the first ended and starts nothing" }, does: "submit a routing; await the outcome up to 30 s; always 303, to the page that tells: done → next document, of its queue or else of the nearest queue that it came from (E04-REQ-12), or the empty queue where it started, with ?routing=<id>, banner kept until the next action (E02-REQ-135); refused/failed → same document with ?routing=<id>, entries enabled (E02-REQ-72); still running → same page with a pending banner polling /routings/{id}; confirmation missing → ?entry=<entry_id>, the panel with the question; a repeat on a document no longer queued → routing-already-routed; an entry of another queue than the document, or one that opens a queue → move-outdated (E04); one that does not exist → entry-gone" }
+    - { method: POST, path: "/documents/{document_id}/move", story: "E04 an entry opens another queue", form: { entry: "id of an entry that opens a queue" }, does: "move the document, copying nothing; always 303 to the page that tells where it is: ?notice=moved (also for a second tap), move-outdated, move-busy, move-claimed or move-config-invalid, or, for a document that does not wait, its queue with ?notice=already-routed or the page of its discard with ?notice=outdated; an entry with a route changes nothing here, as one that opens a queue does on /route" }
+    - { method: POST, path: "/documents/{document_id}/send-back", story: "E04 an entry opens another queue", form: { move: "id of the move that the page offered to take back" }, does: "send the document back, when that move is still its way back; answers as /move, with ?notice=sent-back (also for a second tap)" }
     - { method: POST, path: "/documents/{document_id}/copies/{copy_id}/remove", story: S3, form: { confirm: "yes" }, does: "person-confirmed removal of a present copy (spine AD-34, AD-35): deletes it only if it still matches and is not already_present; journals copy.removed or copy.gone / copy.changed; 303 to the document with ?copy=<copy_id>, which says what became of it" }
     - { method: GET,  path: "/routings/{routing_id}",       story: S3, does: "page of one routing with its destinations (History, earlier routing of a duplicate); for htmx (pending poll): the pending banner while it runs, then HX-Redirect to the page that tells the outcome" }
     - { method: GET,  path: /history,                       story: S3, does: "read-only list of routings, and of discards (E03), newest first, each with until when its original is kept and the way to it, ?before=<id of either> paging, 50 per page (E02-REQ-68, kept by E02-OQ-8)" }
     - { method: GET,  path: "/routings/{routing_id}/undo",  story: "E03 undo", does: "look at each copy without writing, then show the confirmation, or why the undo is refused; 303 to the routing when it may not be undone, or not any more because the original expired" }
     - { method: POST, path: "/routings/{routing_id}/undo",  story: "E03 undo", form: { confirm: "yes", "copy.<copy_id>": "leave|remove, one per copy that needs a choice", announced: "copy id, one per copy that the page said will be removed" }, does: "person-only undo; 303 to the routing, which tells the outcome; the confirmation again, with nothing changed, when it is refused or a choice is missing" }
     - { method: GET,  path: "/documents/{document_id}/discard", story: "E03 discard", does: "look at each copy without writing, then show the confirmation, or why the discard is refused; 303 to the page that tells the state when the document does not wait" }
-    - { method: POST, path: "/documents/{document_id}/discard", story: "E03 discard", form: { confirm: "yes", "copy.<copy_id>": "leave|remove, one per copy that needs a choice", announced: "copy id, one per copy that the page said will be removed" }, does: "person-only discard; 303 to the next document or the empty queue with ?discarded=<discard_id>; the page again, with nothing discarded, when it is refused, a removal failed or a choice is missing" }
+    - { method: POST, path: "/documents/{document_id}/discard", story: "E03 discard", form: { confirm: "yes", "copy.<copy_id>": "leave|remove, one per copy that needs a choice", announced: "copy id, one per copy that the page said will be removed" }, does: "person-only discard; 303 to the next document or the empty queue, as after a routing (E04-REQ-12), with ?discarded=<discard_id>; the page again, with nothing discarded, when it is refused, a removal failed or a choice is missing" }
     - { method: GET,  path: "/discards/{discard_id}",       story: "E03 discard", does: "page of one discard: who, when, what became of each copy, until when the original is kept, and the button that returns the document" }
     - { method: POST, path: "/discards/{discard_id}/return", story: "E03 discard", does: "person-only return; 303 to the document; the discard page with the reason when the original expired, when there is no queue to return to or when the configuration has errors" }
     - { method: GET,  path: /incidents,                     story: "E03 undo", does: "open incidents of the queues that the person may see" }

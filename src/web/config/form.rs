@@ -2,8 +2,8 @@
 
 use super::{FindingLink, message};
 use crate::config::{
-    Config, Destination, Fields, Finding, Input, JournalSettings, Kind, OnNameTaken, Severity,
-    StoreSettings, locate,
+    Config, DOES, Destination, Fields, Finding, Input, JournalSettings, Kind, OPENS, OnNameTaken,
+    ROUTES, Severity, StoreSettings, locate,
 };
 use crate::i18n::Language;
 
@@ -558,7 +558,7 @@ impl Builder<'_> {
         let ignore = Control::Lines(self.values.get("ignore").to_owned());
         vec![
             self.mono("path", "input-path"),
-            self.queue("input-queue"),
+            self.queue("queue", "input-queue"),
             number("scan_interval", "input-scan-interval", Input::SCAN_INTERVAL),
             number("quiet_period", "input-quiet-period", Input::QUIET_PERIOD),
             self.checkbox("check_complete", "input-check-complete"),
@@ -568,10 +568,13 @@ impl Builder<'_> {
     }
 
     fn entry(&self) -> Vec<Field> {
+        let does = [(ROUTES, "entry-does-route"), (OPENS, "entry-does-open")];
         vec![
             self.text("description", "entry-description"),
-            self.queue("entry-queue"),
+            self.queue("queue", "entry-queue"),
+            self.radios(DOES, "entry-does", &does, ROUTES),
             self.route(),
+            self.queue("opens", "entry-opens"),
         ]
     }
 
@@ -706,11 +709,11 @@ impl Builder<'_> {
         choices.iter().map(choice).collect()
     }
 
-    fn queue(&self, key: &str) -> Field {
+    fn queue(&self, name: &str, key: &str) -> Field {
         let queues = self.config.queues.iter();
         let queues = queues.map(|queue| (queue.id.as_str(), queue.label.as_str()));
-        let choices = self.options(self.values.get("queue"), queues);
-        self.field("queue", key, Control::Select(choices))
+        let choices = self.options(self.values.get(name), queues);
+        self.field(name, key, Control::Select(choices))
     }
 
     /// The options of a list, where no choice is made for the person.
@@ -768,7 +771,11 @@ impl Builder<'_> {
             step.errors = own.map(note).collect();
             step
         };
-        let steps = self.values.steps();
+        let mut steps = self.values.steps();
+        if steps.is_empty() {
+            // A script sends none for an entry that opens a queue.
+            steps.push("");
+        }
         let steps = steps.into_iter().enumerate().map(step).collect();
         self.field("route", "entry-route", Control::Route(steps))
     }

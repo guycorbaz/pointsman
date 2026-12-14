@@ -78,7 +78,7 @@ Composition reference: [mockups/queue-view.html](mockups/queue-view.html).
 3. IF the file type has no preview, THEN the frame shows "No preview for this file type" with a "Download" button.
 4. For a previewable document, "Open in new tab" stays visible above the frame. It is the fallback when iPad Safari shows only page one ([Q-2](ux-epic-first-switch.md#open-questions)). For other types the same slot reads "Download", because the server sends them as attachments (contract `preview_allowlist`).
 5. Each entry button shows the entry label and its one-line description.
-6. WHEN a person taps an entry button, Pointsman starts the routing at once. No confirmation dialog appears.
+6. WHEN a person taps an entry button, Pointsman starts the routing at once. No confirmation dialog appears. (2026-12-14, E04) An entry that opens another queue says so under its description, with an arrow: "→ opens Letters". It moves the document there at once, held documents too, and the page shows the same document with the entries of that queue and the line "Now in Letters. Nothing was copied.". While the queue it came from exists, "This document came from Inbox." and the button "← Send back to Inbox" stand above the entries. An older page changes nothing, and shows where the document is now. After a document that came by a move was routed or discarded, the page goes on in its queue; when that offers no other document, in the nearest queue before it that does, and else in the one where the document started, with the result above (E04-REQ-12). "Skip" stays in the queue of the page.
 7. WHILE a routing request runs, the queue view disables every entry button and "Skip".
 8. "Skip to next document" releases the claim and shows the next unclaimed document by intake time, wrapping to the first.
 9. "All documents (n)" opens the document list panel over the entry column; choosing a row opens that document.
@@ -210,7 +210,7 @@ Composition reference: [mockups/configurator.html](mockups/configurator.html).
 | Destination | Label (optional; the id shows when empty), id, folder path, **what happens to files here** (consumer behaviour), **removal without asking**, **name collision**, marker file (optional) with its place, staging folder (optional, contract AD-27) | See [Destination form](#destination-form). Path is a text field; no folder picker in E02 (E02-OQ-17, accepted) |
 | Queue | Label, id | — |
 | Input | Label (optional), id, folder path, queue (select), scan interval (s, default 10, 2–3600), quiet period (s, default 60, 5–86400), ignore patterns (one per line), "Check that PDF and JPEG files are complete" (checkbox, default on, `check_complete`), "Delete again a file that comes back within … days" (default 7, 0 turns it off, `reappear_days`) | Defaults shown as placeholders, not prefilled values. Help for the last two: `configurator-input-check-complete-help`, `configurator-input-reappear-help` (no product named). The list row shows the input status (available, unavailable, source kept, paused) |
-| Entry | Label (≤ 80 characters), id, one-line description (≤ 200 characters), queue (select), route | Route editor below. Label unique within its queue |
+| Entry | Label (≤ 80 characters), id, one-line description (≤ 200 characters), queue (select), route | Route editor below. Label unique within its queue. (2026-12-14, E04) "What this entry does" chooses between "Copy the document", with the route, and "Open another queue", with "Queue to open" (select). With scripts, only the chosen part shows and is sent; without, both show, and an entry that fills in both is refused at the field. The list marks such an entry "opens a queue" |
 
 ### Destination form
 
@@ -369,6 +369,8 @@ Fluent keys follow `<screen>-<element>` (spine conventions). Validation messages
 | `queue-no-preview` | No preview for this file type. | Pas d'aperçu pour ce type de fichier. |
 | `queue-empty` | Nothing waiting in { $queue }. | Rien en attente dans { $queue }. |
 | `queue-empty-hint` | A new file appears here once it has stopped changing for the time set for its input folder. | Un nouveau fichier apparaît ici quand il n'a plus changé pendant le temps réglé pour son dossier d'entrée. |
+| `queue-empty-hint-opened` (2026-12-14, E04: a queue without an input) | Documents come here when a person chooses an entry that opens this queue. | Les documents arrivent ici quand une personne choisit une entrée qui ouvre cette file. |
+| `queue-empty-hint-closed` (2026-12-14, E04) | No input fills this queue and no entry opens it, so no new document arrives here. | Aucun dossier d'entrée ne remplit cette file et aucune entrée ne l'ouvre : aucun nouveau document n'arrive ici. |
 | `queue-no-entries` | This queue has no entries yet. Add one in the configuration. | Cette file n'a pas encore d'entrée. Ajoutez-en une dans la configuration. |
 | `routing-running` | Routing { $file } to { $entry }… | Envoi de { $file } vers { $entry }… |
 | `routing-done` | `{ $file } sent to { $entry }: { $count -> [one] 1 copy delivered and verified. *[other] { $count } copies delivered and verified. }` | `{ $file } envoyé vers { $entry } : { $count -> [one] { $count } copie déposée et vérifiée. *[other] { $count } copies déposées et vérifiées. }` |
@@ -627,6 +629,22 @@ Plurals ("1 copy delivered and verified" / "2 copies delivered and verified"; Fr
 | `history-outcome-incomplete` | interrupted by a restart | interrompu par un redémarrage |
 | `history-older` | Older | Plus anciens |
 | `history-routing-line` | { $entry } · { $time } · by { $actor } | { $entry } · { $time } · par { $actor } |
+| `move-entry-opens` | opens { $queue } | ouvre { $queue } |
+| `move-done` | Now in { $queue }. Nothing was copied. | Maintenant dans { $queue }. Rien n'a été copié. |
+| `move-sent-back` | Back in { $queue }. Nothing was copied. | De retour dans { $queue }. Rien n'a été copié. |
+| `move-came-from` | This document came from { $queue }. | Ce document vient de { $queue }. |
+| `move-send-back` | Send back to { $queue } | Renvoyer vers { $queue } |
+| `move-outdated` | Nothing was changed: the document or the configuration changed meanwhile. This is the current state. | Rien n'a été modifié : le document ou la configuration a changé entre-temps. Voici l'état actuel. |
+| `move-busy` | Nothing was changed: this document is being routed, or another action on it is running. Look at the document again. | Rien n'a été modifié : ce document est en cours d'envoi, ou une autre action le concernant est en cours. Regardez à nouveau le document. |
+| `move-claimed` | Nothing was changed: this document is open on another screen. | Rien n'a été modifié : ce document est ouvert sur un autre écran. |
+| `move-config-invalid` | Nothing was changed. The active configuration has errors, so Pointsman moves nothing until they are fixed. | Rien n'a été modifié. La configuration active contient des erreurs ; Pointsman ne déplace rien tant qu'elles ne sont pas corrigées. |
+| `configurator-entry-tag-opens` | opens a queue | ouvre une file |
+| `configurator-entry-does` | What this entry does | Ce que fait cette entrée |
+| `configurator-entry-does-route` | Copy the document | Copier le document |
+| `configurator-entry-does-open` | Open another queue | Ouvrir une autre file |
+| `configurator-entry-does-help` | Either it copies the document to the destinations of its route, or it moves the document to another queue for a second choice. It never does both: leave the other part at "Choose…". | Soit elle copie le document vers les destinations de son envoi, soit elle le déplace dans une autre file pour un second choix. Jamais les deux : laissez l'autre partie sur « Choisir… ». |
+| `configurator-entry-opens` | Queue to open | File à ouvrir |
+| `configurator-entry-opens-help` | The queue where the document waits for the next choice. Nothing is copied. | La file où le document attend le choix suivant. Rien n'est copié. |
 
 ## Component Patterns
 
@@ -882,4 +900,4 @@ Requirement ids are John's [epic PRD](../prd-epic-first-switch/prd-epic-first-sw
 
 Decided items with no requirement in E02, designed as placeholders: trash (administrator only, an entry; E03; 2026-12-14: built as "Discard…" instead, see [Reserved for later epics](#reserved-for-later-epics)), incidents including "copy not taken after delay" (E03), per-queue access rights, security events and the journal export (E06), alert emails and the digest (E10 "Alerts") ([Reserved for later epics](#reserved-for-later-epics)). Kept by the administrator on 2026-12-12 (E02-OQ-29): "also looks into subfolders", the Advanced block (file mode, file group, time limit per copy) and the "Do not deliver" collision option. Designed beyond the requirements: the Settings form's snapshot-off warning.
 
-Epic ticket Done when lines map through these requirements; the ticket's "loop" means an input and a destination or staging folder that are the same folder or nested in either direction (E02-REQ-05; the administrator still confirms it, E02-OQ-5). Queue loops wait for E04.
+Epic ticket Done when lines map through these requirements; the ticket's "loop" means an input and a destination or staging folder that are the same folder or nested in either direction (E02-REQ-05; the administrator still confirms it, E02-OQ-5). Queue loops wait for E04 (2026-12-14: allowed there, since only a person moves a document).

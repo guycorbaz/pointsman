@@ -203,7 +203,11 @@ A choice offered in a queue, in the order of the file.
 | `queue` | required | Queue that offers it |
 | `label` | required | Name shown, unique within the queue |
 | `description` | required | One line shown under the label |
-| `route` | required | What happens to the document, see below |
+| `route` | required, unless `opens` is set | What happens to the document, see below |
+| `opens` | unset | Queue where the document goes instead, for a second choice. It must exist, and cannot be the queue of the entry itself |
+
+An entry has either a route or `opens`, never both (`entry.both`, `entry.neither`,
+`entry.opens_own_queue`).
 
 A route is a list of steps: one or more `{ copy = "<destination id>" }`, each destination
 at most once, then `{ release = true }`, which ends it.
@@ -216,9 +220,22 @@ route = [
 ]
 ```
 
+An entry that opens a queue keeps a long list of choices short: the first queue asks for the
+kind of document, and the second one for the details.
+
+```toml
+[[entry]]
+id = "letter"
+queue = "inbox"
+label = "A letter"
+description = "Opens the letters, where the kind of letter is chosen"
+opens = "letters"
+```
+
 ## How documents are routed
 
-A document leaves its queue only when a person chooses an entry. Pointsman then:
+A document leaves its queue only when a person chooses an entry. When that entry has a route,
+Pointsman then:
 
 1. checks every destination of the route: the folder, its marker, the right to write, the
    staging folder. If one is not ready, nothing is copied and the page names each of them;
@@ -233,6 +250,14 @@ When a copy fails after another one has its name, that copy stays, unless `allow
 on. The document waits in its queue as **partly delivered**. Choose the same entry again, and
 Pointsman delivers only the missing copies. Choose an entry that leaves out a delivered copy,
 and the page first asks whether to leave that copy or to remove it.
+
+**An entry that opens another queue** moves the document there and copies nothing. The document
+keeps its age, its hold and its delivered copies, and the page shows it at once with the
+entries of that queue. While the queue it came from exists, "Send back to …" returns it there,
+one move at a time; no confirmation is asked, since nothing is copied. The journal records
+each move (`document.moved`, `document.sent_back`). Once the document is routed or discarded,
+the page goes on with the next one of the same queue, or of the queue it came from when there
+is none. "Skip to next document" stays in the same queue.
 
 **Pointsman never delivers twice by itself.** A delivered copy that is gone or has changed
 still counts as delivered, until a person says on the page "Incidents" that the document was

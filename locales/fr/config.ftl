@@ -131,6 +131,9 @@ config-retention-floor = Cette durée doit être d'au moins { $min } jours. Choi
 config-retention-fingerprints-shorter = Les empreintes doivent être conservées plus longtemps que les originaux, et { $days } jours ne dépassent pas { $originals } jours. Conservez les empreintes plus longtemps, ou les originaux moins longtemps.
 config-retention-journal-shorter = Le journal doit être conservé au moins aussi longtemps que les originaux, et { $days } jours est plus court que { $originals } jours. Conservez le journal plus longtemps, ou les originaux moins longtemps.
 config-glob-invalid = Le motif à ignorer { $pattern } n'est pas valide : { $detail }. Corrigez-le, ou supprimez-le.
+config-entry-both = Une entrée suit un envoi ou ouvre une file, jamais les deux. Supprimez son envoi, ou la file qu'elle ouvre.
+config-entry-neither = Une entrée doit suivre un envoi ou ouvrir une file. Ajoutez un envoi, ou la file qu'elle ouvre.
+config-entry-opens-own-queue = Une entrée ne peut pas ouvrir la file qui la propose. Choisissez une autre file.
 config-route-action = Chaque étape de l'envoi doit être soit copy, soit release. Donnez à chaque étape une seule action : copy avec une destination, ou release = true.
 config-route-no-copy = L'envoi doit copier vers au moins une destination. Ajoutez une étape de copie.
 config-route-copy-repeated = L'envoi copie plus d'une fois vers { $id }. Gardez une seule de ces étapes, ou choisissez une autre destination.

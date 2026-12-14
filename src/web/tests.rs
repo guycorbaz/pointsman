@@ -9,6 +9,7 @@ use tower::ServiceExt;
 mod configurator;
 mod discard;
 mod incidents;
+mod moves;
 mod retention;
 mod routing;
 mod undo;
@@ -128,6 +129,12 @@ impl App {
 
     async fn post(&self, uri: &str) -> Answer {
         self.send(Request::post(uri).body(Body::empty()).unwrap())
+            .await
+    }
+
+    /// Skips a document on the page of this queue.
+    async fn skip(&self, id: &str, queue: &str) -> Answer {
+        self.form(&format!("/documents/{id}/skip"), &[("queue", queue)])
             .await
     }
 
@@ -356,8 +363,8 @@ async fn an_import_is_stored_only_once_confirmed() {
         "The file is valid.",
         "1 input<",
         "2 destinations<",
-        "1 queue<",
-        "1 entry<",
+        "2 queues<",
+        "3 entries<",
         "Importing replaces the whole active configuration.",
         "Replace the active configuration",
         // The folders of the example do not exist here.
@@ -976,7 +983,7 @@ async fn skip_shows_the_next_document_and_wraps() {
     let app = App::with_queue();
     let ids = [app.add("a", b"x"), app.add("b", b"x"), app.add("c", b"x")];
     for (current, next) in [(0, 1), (1, 2), (2, 0)] {
-        let answer = app.post(&format!("/documents/{}/skip", ids[current])).await;
+        let answer = app.skip(&ids[current], "inbox").await;
         assert_eq!(answer.status, StatusCode::SEE_OTHER);
         assert_eq!(
             answer.headers[LOCATION].to_str().unwrap(),
@@ -984,7 +991,7 @@ async fn skip_shows_the_next_document_and_wraps() {
         );
     }
     leave_queue(app.folder.path(), &ids[0]);
-    let answer = app.post(&format!("/documents/{}/skip", ids[0])).await;
+    let answer = app.skip(&ids[0], "inbox").await;
     assert_eq!(answer.headers[LOCATION], "/queues/inbox");
 }
 
@@ -1033,7 +1040,7 @@ async fn unknown_and_routed_documents_lead_to_a_page_that_says_so() {
         assert!(!page.body.contains("secret-name"), "{}", page.body);
     }
     assert_eq!(
-        app.post("/documents/unknown/skip").await.status,
+        app.skip("unknown", "inbox").await.status,
         StatusCode::NOT_FOUND
     );
 }
@@ -1255,7 +1262,7 @@ async fn no_request_releases_a_held_document() {
 
     // In its place: the skip of the first leads to it, its own to the last.
     for (current, next) in [(&first, &held), (&held, &last), (&last, &first)] {
-        let answer = app.post(&format!("/documents/{current}/skip")).await;
+        let answer = app.skip(current, "inbox").await;
         assert_eq!(answer.headers[LOCATION], *format!("/documents/{next}"));
     }
     for (uri, expected) in [("", 200), ("/file", 200)] {
