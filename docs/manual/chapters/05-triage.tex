@@ -7,6 +7,7 @@
 \concept
 A queue shows one document at a time, with its preview and the entries you can choose.
 One click on an entry sends the document to every destination of its route.
+An entry marked with an arrow opens another queue instead (section~\ref{sec:move}).
 
 \howto
 \begin{steps}
@@ -24,6 +25,28 @@ One click on an entry sends the document to every destination of its route.
   \item Pointsman checks every destination first. If one is not ready, it copies nothing and names the reason.
   \item Documents are routed one after the other.
   \item A document that is open on another screen cannot be routed from yours. It becomes free five minutes after that screen closed.
+\end{itemize}
+
+\section{Go on in another queue}
+\label{sec:move}
+
+\concept
+Some entries open another queue, where you make a second choice. The document moves there, and nothing is copied.
+
+\howto
+\begin{steps}
+  \item Click an entry marked with an arrow. The same document shows in its new queue.
+  \item Click the entry that fits there.
+  \item If the first choice was wrong, click the button \ui{Send back to} with the name of the first queue.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item A moved document keeps its place by age, its hold and the copies already delivered.
+  \item After several moves, each click on \ui{Send back to} goes one step back.
+  \item If you stop halfway, the document waits in the queue where it is now.
+  \item Once this queue is empty, Pointsman goes on with the queue that the document came from.
+  \item When you undo its routing, the document returns to the queue where you chose the entry.
 \end{itemize}
 
 \section{A partly delivered document}

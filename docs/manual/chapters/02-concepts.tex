@@ -10,7 +10,8 @@ Pointsman and this manual use one name for each thing.
   \glossaryterm{Document}{One file that Pointsman took.}{}
   \glossaryterm{Queue}{A list of documents that wait for a choice.}{waiting list}
   \glossaryterm{Entry}{A choice that a queue offers, with a label and a one-line description.}{}
-  \glossaryterm{Route}{What an entry does: copy to one or more destinations, then release the document.}{workflow}
+  \glossaryterm{Route}{The steps of an entry that copies: one or more destinations, then the release of the document.}{workflow}
+  \glossaryterm{Move}{Putting a waiting document in another queue, without a copy. An entry can do it.}{transfer}
   \glossaryterm{Routing}{One document going through one route.}{dispatch}
   \glossaryterm{Destination}{A folder that receives copies.}{target folder; output folder}
   \glossaryterm{Receiving application}{The program that uses the files of a destination.}{downstream application}
@@ -31,7 +32,8 @@ Pointsman and this manual use one name for each thing.
   \item A file arrives in an input. Pointsman waits until the file no longer changes.
   \item Pointsman copies the file into its data folder, checks this copy, and deletes the file of the input.
   \item The document waits in a queue until a person chooses an entry.
-  \item Pointsman copies the document to every destination of the route and checks each copy.
+  \item If the entry opens another queue, the document moves there and waits for the next choice. Nothing is copied.
+  \item If the entry has a route, Pointsman copies the document to every destination and checks each copy.
   \item The document is routed. Its original stays in the data folder, so the routing can be undone.
 \end{enumerate}
 
