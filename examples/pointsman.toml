@@ -41,6 +41,10 @@ copy_timeout = 300
 id = "inbox"
 label = "Inbox"
 
+[[queue]]
+id = "letters"
+label = "Letters"
+
 [[input]]
 id = "scans"
 label = "Scanned documents"
@@ -59,6 +63,23 @@ label = "Household accounts"
 description = "Invoice or receipt: accounting import and archive"
 route = [
   { copy = "accounting-import" },
+  { copy = "archive-consume" },
+  { release = true },
+]
+
+[[entry]]
+id = "letter"
+queue = "inbox"
+label = "A letter"
+description = "Opens the letters, where the kind of letter is chosen"
+opens = "letters"
+
+[[entry]]
+id = "letter-to-keep"
+queue = "letters"
+label = "To keep"
+description = "A letter to find again: archive only"
+route = [
   { copy = "archive-consume" },
   { release = true },
 ]

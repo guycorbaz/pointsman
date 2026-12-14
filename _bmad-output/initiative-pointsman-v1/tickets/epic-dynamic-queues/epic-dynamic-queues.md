@@ -55,6 +55,7 @@ A person files a document into a project created the same day, without a configu
 - **E04-REQ-09 — Undo after a move:** WHEN a routing is undone, Pointsman shall return the document to the queue where its entry was chosen, with its way back.
 - **E04-REQ-10 — Opened queue checked:** IF an entry opens an unknown queue or its own queue, THEN Pointsman shall refuse the configuration.
 - **E04-REQ-11 — Queue in use:** IF a configuration removes a queue where documents wait, THEN Pointsman shall refuse it, also when the queue is fed by entries only.
+- **E04-REQ-12 — Back to the queue before:** WHEN a document that came by a move was routed or discarded and its queue offers no other document, the web UI shall go on with the queue that the document came from.
 
 ### A folder chosen for each document
 
@@ -84,7 +85,7 @@ A person files a document into a project created the same day, without a configu
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | An entry opens another queue | E04-REQ-01, E04-REQ-02, E04-REQ-03, E04-REQ-04, E04-REQ-05, E04-REQ-06, E04-REQ-07, E04-REQ-08, E04-REQ-09, E04-REQ-10, E04-REQ-11 | INV-4, INV-11 | OKR-3 |
+| **S1** | An entry opens another queue | E04-REQ-01, E04-REQ-02, E04-REQ-03, E04-REQ-04, E04-REQ-05, E04-REQ-06, E04-REQ-07, E04-REQ-08, E04-REQ-09, E04-REQ-10, E04-REQ-11, E04-REQ-12 | INV-4, INV-11 | OKR-3 |
 | **S2** | A document goes into a folder chosen from the disk | E04-REQ-20, E04-REQ-21, E04-REQ-22, E04-REQ-23, E04-REQ-24, E04-REQ-25, E04-REQ-26, E04-REQ-27, E04-REQ-28, E04-REQ-29, E04-REQ-30, E04-REQ-31, E04-REQ-32, E04-REQ-33, E04-REQ-34, E04-REQ-35, E04-REQ-36, E04-REQ-37, E04-REQ-38, E04-REQ-39, E04-REQ-40 | INV-3, INV-6, INV-8, INV-11 | OKR-1 |
 
 ## Done when

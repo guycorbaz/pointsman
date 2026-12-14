@@ -14,7 +14,7 @@ use tracing::subscriber::DefaultGuard;
 use super::*;
 use crate::auth::PersonActor;
 use crate::intake::tests::{Fake, Log};
-use crate::routing::Executor;
+use crate::routing::{Executor, MoveAnswer};
 use crate::store::tests::{add_document, add_duplicate, leave_queue, raw, shift_clock};
 use crate::store::{Hold, IncidentKind, Return, SnapshotHistory, Source};
 
@@ -880,6 +880,40 @@ fn a_discarded_document_is_still_discarded_after_a_restore() {
     let back = world.store.return_document(&again, "inbox", 1, &person);
     assert_eq!(back.unwrap(), Return::Done);
     assert_eq!(hold(&world), Some(expected));
+}
+
+#[test]
+fn a_moved_document_is_still_in_its_queue_after_a_restore() {
+    let mut world = World::new("2026-12-13T11:00:00Z");
+    world.activate(
+        "[[entry]]
+id = \"open-mail\"
+queue = \"inbox\"
+label = \"It is mail\"
+description = \"Opens the mail\"
+opens = \"mail\"
+[[queue]]
+id = \"mail\"
+label = \"Mail\"",
+    );
+    let document = world.add("moved");
+    let person = PersonActor::local();
+    let moved = world
+        .executor
+        .desk()
+        .move_document(&document, "open-mail", &person);
+    assert_eq!(moved.unwrap(), MoveAnswer::Moved);
+    let way = world.store.way_back(&document).unwrap().unwrap();
+    world.tick();
+    assert!(world.kinds().contains(&"snapshot.written".to_owned()));
+    assert_eq!(world.restore(), Some(1));
+    assert_eq!(world.states(), ["held restored"]);
+    let documents = world.store.documents("mail").unwrap();
+    assert_eq!(documents.len(), 1);
+    assert_eq!(world.store.way_back(&document).unwrap(), Some(way.clone()));
+    let back = world.executor.desk().send_back(&document, &way.id, &person);
+    assert_eq!(back.unwrap(), MoveAnswer::Moved);
+    assert_eq!(world.store.documents("inbox").unwrap().len(), 1);
 }
 
 #[test]

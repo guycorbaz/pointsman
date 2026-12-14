@@ -106,6 +106,9 @@ pub enum Action {
     Triage,
     /// Choose an entry for a document.
     Route,
+    /// Take a document out of a queue to put it in another one, or put it there. Only a person
+    /// may.
+    Move,
     /// Route a document that is held. Only a person may.
     ConfirmHold,
     /// Have a delivered copy removed. Only a person may.
@@ -132,7 +135,8 @@ pub fn may(actor: &Actor, action: Action, scope: Scope) -> bool {
         (Action::Configure, Scope::Install) => true,
         (Action::View | Action::Triage | Action::Route, Scope::Queue(_)) => true,
         (
-            Action::ConfirmHold
+            Action::Move
+            | Action::ConfirmHold
             | Action::RemoveCopy
             | Action::Undo
             | Action::Discard

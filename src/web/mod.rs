@@ -7,6 +7,7 @@ mod discard;
 mod file;
 mod guard;
 mod incidents;
+mod moves;
 mod original;
 mod overview;
 mod page;
@@ -76,6 +77,8 @@ pub fn router(store: Arc<Store>, monitor: Monitor, desk: Desk) -> Router {
         .route("/documents/{id}/claim", post(queue::claim))
         .route("/documents/{id}/skip", post(queue::skip))
         .route("/documents/{id}/route", post(routing::choose))
+        .route("/documents/{id}/move", post(moves::choose))
+        .route("/documents/{id}/send-back", post(moves::send_back))
         .route(
             "/documents/{id}/discard",
             get(discard::ask).post(discard::confirm),

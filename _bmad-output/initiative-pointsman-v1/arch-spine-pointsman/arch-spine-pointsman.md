@@ -1,7 +1,7 @@
 ---
 title: "Pointsman v1 — Architecture Spine"
 template: arch-spine
-version: 1.7.0
+version: 1.8.0
 status: final
 created: "2026-12-11"
 updated: "2026-12-14"
@@ -56,6 +56,8 @@ Stakes: launch. Pointsman runs in a household and must also run in an SME (initi
 **Revision 1.6.0 (2026-12-14)** records what the incident story of E03 builds: an incident for a document that was not routed, a routing that does not end, a copy that nobody took and a snapshot that failed (AD-11, AD-12, AD-18, AD-36); the setting `expect_taken_within` and the task `watch` that looks at late copies (AD-34); what closes each of them (AD-38).
 
 **Revision 1.7.0 (2026-12-14)** records what the retention story of E03 builds: one switch, off by default, for the three nightly purges, with a confirmation each time they would delete earlier (AD-5, AD-13); what keeps an original, and the clock that a purge believes (AD-13); the state `expired` (AD-10); the source and the content of an expired document (AD-7); the purges after the snapshot (AD-36).
+
+**Revision 1.8.0 (2026-12-14)** records what the first story of E04 builds: an entry that opens another queue, with its key (AD-6), the move and the way back (AD-10), their rows and the purge (AD-13), the claim, the triage time and the next document (AD-15), the rights on both queues (AD-37) and the person (AD-38).
 
 OKR bounds every AD is checked against:
 
@@ -233,6 +235,7 @@ Telemetry hooks for the OKRs, all read from the database (no external telemetry,
 - **Rule:** the journal stores the `id` and the label of an entry at routing time, so the history stays readable after the entry is removed.
 - **Rule:** an epic that adds a setting adds it to the schema, to the validation, to the configurator, to `examples/pointsman.toml` and to `docs/configuration.md` in the same change.
 - **Rule:** a new setting ships with its help in the configurator, in English and in French: what it does, when to change it, which value is safe when in doubt, and an example for a text, a number or a path. The test suite fails without it.
+- **Rule (2026-12-14, E04):** the key is `opens`, the id of a queue, beside `route`: an entry has exactly one of them, and never opens the queue that offers it. Entries of several queues may lead around in a circle: only a person moves a document, so nothing runs in one.
 - **Note:** E02 owns the exact keys: [contract.yaml](../tickets/epic-first-switch/arch-epic-first-switch/contract.yaml) `configuration`; the example is [pointsman.example.toml](../tickets/epic-first-switch/arch-epic-first-switch/pointsman.example.toml), placeholders only (INV-12).
 
 ### AD-7 — Intake by polling, a quiet period and a completeness check (OQ-4)
@@ -285,6 +288,9 @@ Telemetry hooks for the OKRs, all read from the database (no external telemetry,
 - **Rule (2026-12-13, E03):** a return puts the document in the queue it left, or in the one of its input when that one is gone. It is `held` with the reason it had; else `held` as `restored` when Pointsman started from a snapshot after the discard, since it may have been returned and routed before that restore (INV-3); else `held` as a duplicate when another document with its fingerprint was routed since the discard, or is being routed; else `queued`.
 - **Rule (2026-12-13, E03):** a discarded document waits in no queue, counts nowhere and protects nothing in the configuration. A restore leaves it discarded; its return is then held.
 - **Rule (2026-12-14, E03):** a `routed` or `discarded` document becomes `expired` in a transaction that checks again, for the active revision, all that allows it (AD-13); only then its file is deleted. An expired document cannot be opened, undone, returned or routed. Its last routing and its discard tell how it ended.
+- **Rule (2026-12-14, E04):** an entry that opens a queue moves a `queued` or `held` document: `store` changes `queue_id` and nothing else, so the state, the hold, the copies, the claim and every time of the document stay, `state_changed_at` too. The same transaction checks again the active revision, the state, the claim, the entry and the rights on both queues, adds a row of `moves` and writes `document.moved`. A move is not a routing: no destination is looked at.
+- **Rule (2026-12-14, E04):** the way back of a waiting document is its latest move that was not taken back and that leads to its present queue, while the queue it came from exists. Sending it back marks that move as taken back and writes `document.sent_back`. Moves thus come back one after the other, also after an undo or a return, which put the document in the queue that it left.
+- **Rule (2026-12-14, E04):** a move runs under the same reservation of its document as a routing, an undo and a discard. A routing refuses an entry that opens a queue, also one that began to after it was chosen: it would have no copy to make.
 - **Rule:** a waiting document with at least one delivered copy (AD-35) is **partially delivered**. This is derived from the copies, not another state.
 - **Rule:** an entry that opens a queue changes `queue_id`; the state stays `queued`.
 - **Rule:** every state change goes through one `store` function. That function writes the journal event in the same transaction.
@@ -295,7 +301,8 @@ stateDiagram-v2
     [*] --> held: intake, fingerprint already seen (duplicate)
     queued --> held: restore from a snapshot (restored)
     held --> queued: a person confirms
-    queued --> queued: entry opens a queue
+    queued --> queued: an entry opens a queue, or a person sends it back
+    held --> held: the same, with its hold
     queued --> routing: a person chooses an entry
     routing --> routed: every copy verified and published
     routing --> queued: refused, failed, or restart (partially delivered when copies stay)
@@ -361,6 +368,7 @@ stateDiagram-v2
 - **Rule (2026-12-14, E03):** a purge believes the clock only once it ran evenly with the time that the process runs, for 24 hours. Until then it counts on from the last time found right, which `meta` keeps across a restart (`clock_confirmed`, also while the purges are off), and never goes beyond the clock. A clock found right takes that time back when it was ahead. Without such a time, or when the clock is behind it, nothing is deleted.
 - **Rule (2026-12-14, E03):** WHEN a document is routed or discarded, `documents.state_changed_at` and the `last_at` of its fingerprint take the latest of the clock, `clock_confirmed` and the time in the last event id. The periods count from there. `ended_at`, `discarded_at` and the `at` of an event stay as the clock told them. An event goes only when its `at` and the time in its id are both past the period.
 - **Rule (2026-12-14, E03):** a time still to come keeps everything while the clock is not found right. Once it is, the next purge sets such a `state_changed_at` or `last_at` to the present, so the full period begins then, and logs how many. An id later than the present then tells nothing, and an event dated later stays until its date.
+- **Rule (2026-12-14, E04):** the rows of `moves` leave with their document. A move begins and ends no period.
 - **Rule (2026-12-13, E03):** the retention of a discarded original counts from its discard. The pages promise at least 90 days from one constant, until the setting exists (2026-12-14: they tell the end that the setting gives).
 - **Rule:** the journal default of 365 days is decided (2026-12-12, E02-OQ-26).
 
@@ -383,6 +391,8 @@ stateDiagram-v2
 - **Rule:** the queue view offers the oldest unclaimed document first. Choosing an entry checks the claim in the same transaction as the move to `routing`.
 - **Rule (WF-M4):** opening a document whose live claim belongs to another actor shows it read-only, with the holder and the claim's expiry. Before E06, one actor exists, so this view appears only from E06.
 - **Rule:** claims are live state, not records: the journal does not record claims (AD-39).
+- **Rule (2026-12-14, E04):** the claim of a document goes along when it moves. The triage time thus counts once, from its opening in the first queue to the choice that routes it.
+- **Rule (2026-12-14, E04):** after a routing or a discard, `store::go_on_after` chooses the next document: of the same queue, else of the nearest queue that the document came from by its open moves, that exists, that the person may triage and that offers one; with none, the page shows the empty queue where the document started. "Skip" goes on in the queue of its page only, and frees the claim only while the document is in that queue.
 - **Why:** E02 has one actor, so claims cost nothing then; E06 gets "two triagers see different documents" without changing the model.
 
 ### AD-16 — Alerts through an outbox, content-free by type (INV-14)
@@ -488,6 +498,7 @@ stateDiagram-v2
 - **Rule:** one function, `auth::may(actor, action, scope)`, decides every access. Actions: view a queue's documents, route, confirm a hold, remove or leave a copy, undo, discard (and return, 2026-12-13), open a retained original, configure, export the journal. Scope: a queue id or the whole install.
 - **Rule:** from E02, every page, fragment, file route and count that shows a document goes through `auth::may` for the document's queue; lists filter by it. Until E06, `auth::may` allows everything.
 - **Rule (E06):** E06 settles how rights are stored and set (per user or group, per queue) and the two roles: the administrator configures and exports the journal; who may discard is settled there (since 2026-12-13 whoever may use the queue discards, with a confirmation, in place of the administrator's trash); users triage the queues they may see.
+- **Rule (2026-12-14, E04):** moving a document and sending it back ask `auth::may` for both queues, the one that it leaves and the one that it enters. The page offers neither an entry nor a way back to a queue that the person may not use.
 - **Why:** rights are a check on the `Actor` (AD-14); with the call sites in place from E02, E06 changes one function and adds its tables.
 
 ### AD-38 — Person-only actions and the agent boundary (v2)
@@ -497,6 +508,7 @@ stateDiagram-v2
 - **Rule:** the `store` functions that start a routing, confirm a hold, remove or leave a copy, undo, discard, return and resolve an incident take a `PersonActor`, a type that cannot hold an agent or the system. `activate_revision` takes a person, or the system for schema conversion and the repair CLI; never an agent.
 - **Rule (2026-12-13, E03):** Pointsman closes by itself an incident that it can check (it removed the copy, a routing counts on it, the undo ended), with the actor of that change and no answer. Only a person answers an incident about a copy. Nobody settles an unfinished undo by hand: its end closes the incident. At start the actor is `system:startup`.
 - **Rule (2026-12-14, E03):** a person answers `copy_not_taken` only with "stays there"; the copy then never opens one again. The revision that withdraws or lengthens a delay closes the incidents that it no longer justifies, with its actor. What the task `watch` records has the actor `system:watch`.
+- **Rule (2026-12-14, E04):** only a person moves a document or sends it back. Moving a held document does not confirm its hold.
 - **Rule (v2):** a **Proposal** is its own noun and table, never a routing. An agent never holds a claim and never executes. A person who accepts a proposal is the routing's actor; the routing records the proposing agent.
 - **Why:** the boundary is fixed now (initiative decision) and costs only a type in E02.
 

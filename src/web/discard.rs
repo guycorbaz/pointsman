@@ -13,6 +13,7 @@ use serde::Deserialize;
 use super::banner::Banner;
 use super::original::Keeping;
 use super::page::{Context, Failure, Page, blocking, message, render};
+use super::queue::go_on;
 use super::routing::go_to;
 use super::take_back::{self, Answer, Demand, Refusal, Subject, Words};
 use super::{Server, words};
@@ -20,10 +21,10 @@ use crate::auth::{self, Action, PersonActor, Scope};
 use crate::config::{Config, quote};
 use crate::i18n::Language;
 use crate::routing::{DiscardAnswer, ReturnAnswer, Survey};
-use crate::store::{Discard, Document, Error, Place};
+use crate::store::{Discard, Document, Error, GoOn, Place};
 
-/// The page of a document that does not wait, for a person who wanted to discard it.
-fn elsewhere(page: Page, place: Option<Place>) -> Response {
+/// The page of a document that does not wait, for a person who wanted to do something with it.
+pub fn elsewhere(page: Page, place: Option<Place>) -> Response {
     match place {
         Some(Place::Discarded { discard_id, .. }) => outdated(&discard_id),
         Some(Place::Left(queue_id)) => go_to(&format!("/queues/{queue_id}?notice=already-routed")),
@@ -110,15 +111,13 @@ pub async fn confirm(
             .discard_document(&id, &choices, &announced, &person)?;
         let (asked, is_asked_again) = match answer {
             DiscardAnswer::Discarded(discard_id) => {
-                let next = server.store.next_after(&id, person.actor())?;
-                return Ok(go_to(&match next {
-                    Some(next) => format!("/documents/{next}?discarded={discard_id}"),
+                let told = format!("discarded={discard_id}");
+                return Ok(go_to(&match go_on(&server, &id, person.actor(), &told)? {
                     // Without a usable configuration, an empty queue has no page.
-                    None if page.context.is_invalid() => format!("/discards/{discard_id}"),
-                    None => {
-                        let queue_id = document.queue_id;
-                        format!("/queues/{queue_id}?discarded={discard_id}")
+                    (GoOn::Queue(_), _) if page.context.is_invalid() => {
+                        format!("/discards/{discard_id}")
                     }
+                    (_, address) => address,
                 }));
             }
             DiscardAnswer::Busy => return Ok(busy(&id)),

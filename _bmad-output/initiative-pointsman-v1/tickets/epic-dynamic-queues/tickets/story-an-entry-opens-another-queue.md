@@ -3,7 +3,7 @@ id: 1
 type: story
 title: "An entry opens another queue"
 parent: epic-dynamic-queues
-covers: [E04-REQ-01, E04-REQ-02, E04-REQ-03, E04-REQ-04, E04-REQ-05, E04-REQ-06, E04-REQ-07, E04-REQ-08, E04-REQ-09, E04-REQ-10, E04-REQ-11]
+covers: [E04-REQ-01, E04-REQ-02, E04-REQ-03, E04-REQ-04, E04-REQ-05, E04-REQ-06, E04-REQ-07, E04-REQ-08, E04-REQ-09, E04-REQ-10, E04-REQ-11, E04-REQ-12]
 okrs: [OKR-3]
 invariants: [INV-4, INV-11]
 context:
@@ -36,6 +36,7 @@ An entry of a queue sends the document to another queue, where the person goes o
 - **E04-REQ-09 — Undo after a move:** WHEN a routing is undone, Pointsman shall return the document to the queue where its entry was chosen, with its way back.
 - **E04-REQ-10 — Opened queue checked:** IF an entry opens an unknown queue or its own queue, THEN Pointsman shall refuse the configuration.
 - **E04-REQ-11 — Queue in use:** IF a configuration removes a queue where documents wait, THEN Pointsman shall refuse it, also when the queue is fed by entries only.
+- **E04-REQ-12 — Back to the queue before:** WHEN a document that came by a move was routed or discarded and its queue offers no other document, the web UI shall go on with the queue that the document came from.
 - **Two languages:** The web UI shall show every new text in English and in French, with the help of the new settings.
 
 ## Invariants & Boundaries
@@ -55,6 +56,7 @@ An entry of a queue sends the document to another queue, where the person goes o
 | E04-REQ-08 | Choose from two pages; choose while it is routed | One move; the second page shows the current state | Automated test |
 | E04-REQ-09 | Move, route, undo; move, discard, return | In the second queue, with its way back | Automated test |
 | E04-REQ-11 | Remove a queue where a moved document waits | Refused | Automated test |
+| E04-REQ-12 | Move and route with the second queue empty, then with another document in it; two moves, then route; discard in the second queue | Next document of the first queue; of the second queue; of the nearest queue before that offers one | Automated test, browser |
 | Restart, restore | Stop after a move; restore from a snapshot | Document in its queue; held after the restore | Automated test |
 | Upgrade | Database of 0.8.0 | Same rows | Automated test, container trial |
 

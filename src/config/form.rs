@@ -3,6 +3,11 @@
 use super::canonical::Writer;
 use super::{Action, Config, Consumer, Destination, Entry, Input, Kind, OnNameTaken, Queue};
 
+/// The field of an entry, with no key of its own, that says which of its two groups counts.
+pub const DOES: &str = "does";
+pub const ROUTES: &str = "route";
+pub const OPENS: &str = "opens";
+
 /// The fields of a form, named by the keys of the configuration: `path`,
 /// `route[0].copy`. An absent field reads as an empty one.
 #[derive(Clone, Debug, Default)]
@@ -22,7 +27,10 @@ impl Fields {
                 fields.set("on_name_taken", OnNameTaken::Suffix.as_str());
             }
             Kind::Input => fields.set("check_complete", true),
-            Kind::Entry => fields.set_steps(&[""]),
+            Kind::Entry => {
+                fields.set(DOES, ROUTES);
+                fields.set_steps(&[""]);
+            }
             Kind::Queue => {}
         }
         fields
@@ -148,10 +156,16 @@ impl Fields {
                 for key in ["queue", "label", "description"] {
                     text.string(key, self.get(key));
                 }
-                let copies = self.steps().into_iter();
-                let mut route: Vec<Action> = copies.map(|id| Action::Copy(id.to_owned())).collect();
-                route.push(Action::Release);
-                text.route(&route);
+                // The form shows both. What is filled in beside the choice is written too, for
+                // the validator to refuse: nothing that a person set goes without a word.
+                let (steps, does_open) = (self.steps(), self.get(DOES) == OPENS);
+                if does_open || !self.get("opens").is_empty() {
+                    text.string("opens", self.get("opens"));
+                }
+                if !does_open || steps.iter().any(|id| !id.is_empty()) {
+                    let copies = steps.into_iter().map(|id| Action::Copy(id.to_owned()));
+                    text.route(&copies.chain([Action::Release]).collect::<Vec<_>>());
+                }
             }
         }
         text.0
@@ -258,7 +272,17 @@ impl From<&Entry> for Fields {
             Action::Copy(id) => Some(id.as_str()),
             Action::Release => None,
         });
-        fields.set_steps(&copies.collect::<Vec<_>>());
+        let mut steps: Vec<&str> = copies.collect();
+        match &entry.opens {
+            Some(queue) => {
+                fields.set(DOES, OPENS);
+                fields.set("opens", queue);
+                // One to fill in, for a person who changes the choice.
+                steps.push("");
+            }
+            None => fields.set(DOES, ROUTES),
+        }
+        fields.set_steps(&steps);
         fields
     }
 }

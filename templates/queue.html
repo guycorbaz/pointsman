@@ -22,7 +22,7 @@
     {# On an error the page stays as it is, and asks again. #}
     <section class="empty" id="empty-queue" hx-get="/queues/{{ queue_id }}{{ query }}" hx-trigger="every 10s" hx-target="body" hx-swap="innerMorph" hx-status:5xx="swap:none">
       <h1>{{ empty }}</h1>
-      <p>{{ page.language.text("queue-empty-hint") }}</p>
+      <p>{{ empty_hint }}</p>
     </section>
     {% when Some(document) %}
     <div hidden hx-post="/documents/{{ document.id }}/claim" hx-trigger="every 60s" hx-swap="none"></div>
@@ -113,23 +113,40 @@
           {% endif %}
         </section>
         {% endif %}
+        {% if let Some(back) = document.back %}
+        <form class="way-back" method="post" action="/documents/{{ document.id }}/send-back">
+          <p>{{ back.came_from }}</p>
+          <button class="button skip" name="move" value="{{ back.id }}"{% if document.is_chosen %} disabled{% endif %}><span aria-hidden="true">←</span> {{ back.button }}</button>
+        </form>
+        {% endif %}
         <h2 id="entries-title">{{ page.language.text("queue-entries") }}</h2>
         {% if !entries.is_empty() %}
         <form class="entries" method="post" action="/documents/{{ document.id }}/route" hx-post="/documents/{{ document.id }}/route" hx-target="body" hx-swap="innerHTML" hx-sync="this:drop" hx-indicator="#routing-pending" hx-disable=".entry, .skip, .confirm button">
           <input type="hidden" name="last_routing" value="{{ document.last_routing }}">
           {% for entry in entries %}
+          {% if let Some(opens) = entry.opens %}
+          {# In the order of the configuration, but sent by the form below. #}
+          <button class="entry" form="move-form" name="entry" value="{{ entry.id }}" title="{{ entry.description }}"{% if document.is_chosen %} disabled{% endif %}>
+            <span class="entry-label">{{ entry.label }}</span>
+            <span class="entry-description">{{ entry.description }}</span>
+            <span class="entry-opens"><span aria-hidden="true">→</span> {{ opens }}</span>
+          </button>
+          {% else %}
           <button class="entry" name="entry" value="{{ entry.id }}" title="{{ entry.description }}" data-running="{{ entry.running }}"{% if document.is_chosen %} disabled{% endif %}>
             <span class="entry-label">{{ entry.label }}</span>
             <span class="entry-description">{{ entry.description }}</span>
             {% if let Some(remaining) = entry.remaining %}<span class="entry-remaining">{{ remaining }}</span>{% endif %}
           </button>
+          {% endif %}
           {% endfor %}
         </form>
+        {% if opens_queues %}<form id="move-form" method="post" action="/documents/{{ document.id }}/move"></form>{% endif %}
         {% else if !page.context.is_invalid() %}
         <p>{{ page.language.text("queue-no-entries") }} <a href="/config">{{ page.language.text("nav-configuration") }}</a></p>
         {% endif %}
         <div class="other-actions">
           <form method="post" action="/documents/{{ document.id }}/skip">
+            <input type="hidden" name="queue" value="{{ queue_id }}">
             <button class="button skip"{% if document.is_chosen %} disabled{% endif %}>{{ page.language.text("queue-skip") }}</button>
           </form>
           {% if document.can_discard %}<a class="button" href="/documents/{{ document.id }}/discard">{{ page.language.text("discard-ask") }}</a>{% endif %}

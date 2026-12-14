@@ -330,6 +330,7 @@ impl Store {
                  (SELECT id FROM routings WHERE document_id = ?1)",
             "DELETE FROM routings WHERE document_id = ?1",
             "DELETE FROM discards WHERE document_id = ?1",
+            "DELETE FROM moves WHERE document_id = ?1",
             "UPDATE documents SET duplicate_of = NULL WHERE duplicate_of = ?1",
             "DELETE FROM documents WHERE id = ?1",
         ] {

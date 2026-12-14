@@ -398,6 +398,30 @@ fn error_cases() -> Vec<Case> {
             "  { release = false },",
             &[("release.value", 19, "entry[0].route[1].release")],
         ),
+        // An entry follows a route or opens another queue: one of them.
+        case(
+            16,
+            "description = \"Copies to the archive\"\nopens = \"inbox\"",
+            &[
+                ("entry.both", 17, "entry[0].opens"),
+                ("entry.opens_own_queue", 17, "entry[0].opens"),
+            ],
+        ),
+        case(
+            20,
+            "]\n[[entry]]\nid = \"none\"\nqueue = \"inbox\"\nlabel = \"None\"\ndescription = \"Does nothing\"",
+            &[("entry.neither", 21, "entry[1].route")],
+        ),
+        case(
+            20,
+            "]\n[[entry]]\nid = \"mail\"\nqueue = \"inbox\"\nlabel = \"Mail\"\ndescription = \"Opens the mail\"\nopens = \"mail\"",
+            &[("ref.queue", 26, "entry[1].opens")],
+        ),
+        case(
+            20,
+            "]\n[[entry]]\nid = \"mail\"\nqueue = \"inbox\"\nlabel = \"Mail\"\ndescription = \"Opens the mail\"\nopens = \"\"",
+            &[("text.empty", 26, "entry[1].opens")],
+        ),
         // A malformed step or table does not shift the place of the next ones.
         case(
             18,

@@ -103,6 +103,23 @@ A person returned a discarded document to a queue. Refers to `document_id`.
 | `held_reason` | With `held`: the reason it had before, `restored` when Pointsman came back from a snapshot after the discard, or `duplicate` when another document with the same content was routed meanwhile; `null` otherwise |
 | `duplicate_of` | With `duplicate`: the other document; `null` otherwise |
 
+### `document.moved`
+
+A person chose an entry that opens another queue. Nothing was copied; the state of the
+document, its hold and its copies are as before. Refers to `document_id`.
+
+| Key | Content |
+| --- | --- |
+| `move_id` | The move |
+| `from_queue_id`, `to_queue_id` | The queue that the document left, and the one where it is now |
+| `entry_id`, `entry_label` | The choice |
+
+### `document.sent_back`
+
+A person sent a moved document back to the queue it came from. Refers to `document_id`. It has
+the same keys as `document.moved`: `move_id`, `entry_id` and `entry_label` are those of the
+move that was taken back, and the document went from `from_queue_id` to `to_queue_id`.
+
 ### `document.source_kept`
 
 The document was taken, but its file could not be deleted from the input, or came back and

@@ -11,6 +11,7 @@ mod incidents;
 mod journal;
 mod late;
 mod migrations;
+mod moves;
 mod retention;
 mod routings;
 mod snapshot;
@@ -32,6 +33,7 @@ use serde_json::json;
 
 use crate::auth::{Actor, ConfigActor};
 use crate::config::{self, Code, Config, Finding, Retention, SnapshotSettings, StoreSettings};
+pub use claims::GoOn;
 pub use discards::{Discard, Return};
 pub use documents::{
     DOCUMENTS_FOLDER, Document, Duplicate, Earlier, Hold, NewDocument, Place, SourceVersion,
@@ -43,6 +45,7 @@ pub use incidents::{Incident, IncidentKind, SettledAs, Settling};
 use journal::Event;
 pub use journal::Pause;
 pub use late::LateCopy;
+pub use moves::Moving;
 pub use retention::{Future, Original, Purge, PurgeEnd, Purged, Rule};
 pub use routings::{
     Beginning, Begun, Choice, CopyChoice, CopyState, Decisions, Delivered, End, Failed, Failure,

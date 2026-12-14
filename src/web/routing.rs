@@ -14,10 +14,11 @@ use super::condition::Link;
 use super::discard;
 use super::original::Keeping;
 use super::page::{Context, Failure, Page, blocking, message, render};
+use super::queue;
 use super::undo::{self, Offer};
 use super::{Server, words};
 use crate::auth::{self, Action, Actor, PersonActor, Scope};
-use crate::config::quote;
+use crate::config::{Config, Entry, quote};
 use crate::i18n::Language;
 use crate::routing::{Outcome, RemovalAnswer, Submission, Ticket};
 use crate::store::{
@@ -154,13 +155,13 @@ fn submit(
     let Some(config) = page.context.config() else {
         return answer(page_of("notice=config-invalid"));
     };
-    let entry = config
-        .entries
-        .iter()
-        .find(|entry| entry.id == chosen.entry_id && entry.queue == document.queue_id);
-    let Some(entry) = entry else {
+    let Some(entry) = entry(config, &chosen.entry_id) else {
         return answer(page_of("notice=entry-gone"));
     };
+    // The document moved since the page was made, or the entry opens a queue now.
+    if entry.queue != document.queue_id || entry.opens.is_some() {
+        return answer(page_of("notice=move-outdated"));
+    }
     let obstacle =
         server
             .store
@@ -191,9 +192,14 @@ fn submit(
     }
 }
 
+/// The entry of this id, in whatever queue.
+pub fn entry<'c>(config: &'c Config, id: &str) -> Option<&'c Entry> {
+    config.entries.iter().find(|entry| entry.id == id)
+}
+
 /// The address of the page that tells how a routing ended: the next document when this
 /// one is routed, the same one otherwise.
-fn after(
+pub fn after(
     server: &Server,
     routing_id: &str,
     document_id: &str,
@@ -208,10 +214,10 @@ fn after(
         _ => String::new(),
     };
     Ok(match server.store.find_document(document_id)? {
-        Some(Place::Left(queue_id)) => match server.store.next_after(document_id, actor)? {
-            Some(next) => format!("/documents/{next}?routing={routing_id}"),
-            None => format!("/queues/{queue_id}?routing={routing_id}"),
-        },
+        Some(Place::Left(_)) => {
+            let told = format!("routing={routing_id}");
+            queue::go_on(server, document_id, actor, &told)?.1
+        }
         Some(Place::Discarded { discard_id, .. }) => format!("/discards/{discard_id}"),
         _ => format!("/documents/{document_id}?routing={routing_id}{entry}"),
     })

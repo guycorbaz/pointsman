@@ -121,6 +121,9 @@ config-retention-floor = This period must be at least { $min } days. Choose a lo
 config-retention-fingerprints-shorter = The fingerprints must be kept longer than the originals, and { $days } days is not longer than { $originals } days. Keep the fingerprints longer, or the originals for less time.
 config-retention-journal-shorter = The journal must be kept at least as long as the originals, and { $days } days is shorter than { $originals } days. Keep the journal longer, or the originals for less time.
 config-glob-invalid = The ignore pattern { $pattern } is not valid: { $detail }. Correct it, or remove it.
+config-entry-both = An entry follows a route or opens a queue, never both. Remove its route, or the queue that it opens.
+config-entry-neither = An entry must follow a route or open a queue. Add a route, or the queue that it opens.
+config-entry-opens-own-queue = An entry cannot open the queue that offers it. Choose another queue.
 config-route-action = Each route step must be exactly one of copy or release. Give each step one action: copy with a destination, or release = true.
 config-route-no-copy = The route must copy to at least one destination. Add a copy step.
 config-route-copy-repeated = The route copies to { $id } more than once. Keep one of these steps, or choose another destination.

@@ -74,6 +74,8 @@ queue-no-entries = This queue has no entries yet. Add one in the configuration.
 queue-skip = Skip to next document
 queue-empty = Nothing waiting in { $queue }.
 queue-empty-hint = A new file appears here once it has stopped changing for the time set for its input folder.
+queue-empty-hint-opened = Documents come here when a person chooses an entry that opens this queue.
+queue-empty-hint-closed = No input fills this queue and no entry opens it, so no new document arrives here.
 
 # ---- The condition of a document ----
 

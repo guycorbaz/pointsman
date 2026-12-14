@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use askama::Template;
-use axum::Extension;
 use axum::extract::{Path, Query, State};
 use axum::http::header::VARY;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
+use axum::{Extension, Form};
 use jiff::Timestamp;
 use serde::Deserialize;
 
@@ -15,12 +15,13 @@ use super::banner::Banner;
 use super::condition::{self, Condition, Confirmation, Link};
 use super::discard;
 use super::file::{self, Preview};
+use super::moves::{self, Back};
 use super::page::{Context, Failure, Page, blocking, message, render};
-use super::{Server, words};
-use crate::auth::{self, Action, PersonActor, Scope};
-use crate::config::{Entry, quote};
+use super::{Server, routing, words};
+use crate::auth::{self, Action, Actor, PersonActor, Scope};
+use crate::config::{Config, Entry, quote};
 use crate::i18n::{FluentValue, Language};
-use crate::store::{CopyState, Delivered, Document, Error, Place, Routing, RoutingState};
+use crate::store::{CopyState, Delivered, Document, Error, GoOn, Place, Routing, RoutingState};
 
 #[derive(Template)]
 #[template(path = "queue.html")]
@@ -29,8 +30,11 @@ struct QueuePage {
     queue_id: String,
     label: String,
     empty: String,
+    empty_hint: String,
     shown: Option<Shown>,
     entries: Vec<EntryButton>,
+    /// Whether one of them opens a queue.
+    opens_queues: bool,
     banner: Option<Banner>,
     /// How the routing that the address names ended, while the banner tells of another.
     ended: Option<Banner>,
@@ -40,6 +44,23 @@ struct QueuePage {
 
 fn empty(page: &Page, queue: &str) -> String {
     page.language.text_with("queue-empty", [("queue", queue)])
+}
+
+/// How documents come to an empty queue.
+fn empty_hint(page: &Page, queue_id: &str) -> String {
+    let config = page.context.config();
+    let has_input = |config: &Config| config.inputs.iter().any(|input| input.queue == queue_id);
+    let is_opened = |config: &Config| {
+        let mut entries = config.entries.iter();
+        entries.any(|entry| entry.opens.as_deref() == Some(queue_id))
+    };
+    page.language.text(if config.is_none_or(has_input) {
+        "queue-empty-hint"
+    } else if config.is_some_and(is_opened) {
+        "queue-empty-hint-opened"
+    } else {
+        "queue-empty-hint-closed"
+    })
 }
 
 /// The document on the page.
@@ -60,6 +81,7 @@ struct Shown {
     /// Its entry is chosen: no other one can be.
     is_chosen: bool,
     can_discard: bool,
+    back: Option<Back>,
     /// The id of its last routing, or nothing.
     last_routing: String,
 }
@@ -72,6 +94,8 @@ struct EntryButton {
     remaining: Option<String>,
     /// What the page says while the routing runs.
     running: String,
+    /// That it opens another queue, and which.
+    opens: Option<String>,
 }
 
 /// What the address of the page asks for besides the document.
@@ -173,13 +197,70 @@ pub async fn show_document(
             Some(Place::Discarded { discard_id, .. }) => {
                 Redirect::to(&format!("/discards/{discard_id}")).into_response()
             }
+            // A page without scripts asks for the same address until its routing ends.
+            Some(Place::Left(_)) if let Some(routing) = own_routing(&server, &id, &view)? => {
+                Redirect::to(&routing::after(&server, &routing, &id, person.actor())?)
+                    .into_response()
+            }
             Some(Place::Left(queue_id)) if page.context.queue(&queue_id).is_some() => {
-                Redirect::to(&format!("/queues/{queue_id}")).into_response()
+                let queue = page.context.queue(&queue_id);
+                let address = if queue.is_some_and(|queue| queue.waiting.count > 0) {
+                    format!("/queues/{queue_id}")
+                } else {
+                    // As after its routing, which htmx shows under this address.
+                    go_on(&server, &id, person.actor(), "")?.1
+                };
+                Redirect::to(&address).into_response()
             }
             _ => message(StatusCode::NOT_FOUND, page, "document-not-found"),
         })
     })
     .await
+}
+
+/// The routing that the address names, when it is one of this document.
+fn own_routing(server: &Server, document_id: &str, view: &View) -> Result<Option<String>, Error> {
+    let Some(id) = &view.routing else {
+        return Ok(None);
+    };
+    let routed = match server.desk.ticket_of(id) {
+        Some(ticket) => Some(ticket.document_id),
+        None => {
+            let detail = server.store.routing(id)?;
+            detail.map(|detail| detail.routing.document_id)
+        }
+    };
+    Ok(routed
+        .is_some_and(|routed| routed == document_id)
+        .then(|| id.clone()))
+}
+
+/// The address to go on with after a document that was routed or discarded, with what it
+/// tells there.
+pub fn go_on(
+    server: &Server,
+    document_id: &str,
+    actor: &Actor,
+    told: &str,
+) -> Result<(GoOn, String), Error> {
+    // The configuration may have changed while a routing ran.
+    let active = server.store.active()?;
+    let config = active
+        .as_ref()
+        .and_then(|active| active.config.as_ref().ok());
+    let is_usable = |id: &str| {
+        config.is_some_and(|config| config.queues.iter().any(|queue| queue.id == id))
+            && auth::may(actor, Action::Triage, Scope::Queue(id))
+    };
+    let next = server.store.go_on_after(document_id, actor, is_usable)?;
+    let mut address = match &next {
+        GoOn::Document(id) => format!("/documents/{id}"),
+        GoOn::Queue(id) => format!("/queues/{id}"),
+    };
+    if !told.is_empty() {
+        address += &format!("?{told}");
+    }
+    Ok((next, address))
 }
 
 /// Whether an entry is chosen for a document and its routing is not over.
@@ -204,14 +285,20 @@ fn queue_page(
     if let Some(document) = &document {
         let copies = server.store.copies(&document.id)?;
         banner = told(server, &page, view, Some((document, &copies)))?;
-        let is_told = banner.is_some();
+        // Where the document went does not tell how its last routing ended.
+        let is_moved = matches!(view.notice.as_deref(), Some("moved" | "sent-back"));
+        let is_told = banner.is_some() && !is_moved;
         let offered = page.context.config().into_iter();
         let offered = offered
             .flat_map(|config| &config.entries)
-            .filter(|entry| entry.queue == queue_id);
+            .filter(|entry| entry.queue == queue_id)
+            .filter(|entry| {
+                let opens = entry.opens.as_ref();
+                opens.is_none_or(|queue| page.may(Action::Move, queue))
+            });
         let confirmed = offered
             .clone()
-            .find(|entry| view.entry.as_ref() == Some(&entry.id));
+            .find(|entry| view.entry.as_ref() == Some(&entry.id) && entry.opens.is_none());
         entries = offered
             .map(|entry| entry_button(&page, document, &copies, entry))
             .collect();
@@ -238,10 +325,12 @@ fn queue_page(
     };
     let view = QueuePage {
         empty: empty(&page, &label),
+        empty_hint: empty_hint(&page, &queue_id),
         page,
         queue_id,
         label,
         shown: shown_document,
+        opens_queues: entries.iter().any(|entry| entry.opens.is_some()),
         entries,
         banner,
         ended,
@@ -307,10 +396,23 @@ fn told(
         Some("copy-undecided") => danger("routing-refused-copy-undecided"),
         Some("returned") if shown.is_some() => Some(Banner::neutral(language.text("discard-back"))),
         Some("discard-busy") => danger("discard-busy"),
+        Some("moved") => shown.map(|shown| now_in(page, shown.0, "move-done")),
+        Some("sent-back") => shown.map(|shown| now_in(page, shown.0, "move-sent-back")),
+        Some("move-outdated") => Some(Banner::neutral(language.text("move-outdated"))),
+        Some("move-busy") => danger("move-busy"),
+        Some("move-claimed") => danger("move-claimed"),
+        Some("move-config-invalid") => danger("move-config-invalid"),
         Some("copy-busy") => danger("routing-copy-busy"),
         Some("copy-shared") => danger("routing-copy-shared"),
         _ => None,
     })
+}
+
+/// Says in which queue a document is after a person moved it.
+fn now_in(page: &Page, document: &Document, key: &str) -> Banner {
+    let queue = page.context.queue(&document.queue_id);
+    let label = queue.map_or(&document.queue_id, |queue| &queue.label);
+    Banner::neutral(page.language.text_with(key, [("queue", label.as_str())]))
 }
 
 /// What became of a copy that a person wanted removed.
@@ -347,7 +449,13 @@ fn entry_button(
     } else {
         None
     };
+    let opens = entry.opens.as_ref().map(|id| {
+        let queue = page.context.queue(id);
+        let label = queue.map_or(id, |queue| &queue.label);
+        language.text_with("move-entry-opens", [("queue", label.as_str())])
+    });
     EntryButton {
+        opens,
         id: entry.id.clone(),
         label: entry.label.clone(),
         description: entry.description.clone(),
@@ -448,6 +556,7 @@ fn shown(
         conditions: condition::conditions(server, page, document, copies)?,
         confirmation: None,
         is_chosen: is_chosen(server, document),
+        back: moves::back(server, page, document)?,
         can_discard: !is_chosen(server, document) && page.may(Action::Discard, &document.queue_id),
         last_routing: last.map_or_else(String::new, |last| last.id),
     })
@@ -551,33 +660,47 @@ pub async fn claim(
     .await
 }
 
-/// Releases the claim, and leads to the next document.
+#[derive(Deserialize)]
+pub struct Skipped {
+    /// The queue of the page. The document may have moved since.
+    queue: Option<String>,
+}
+
+/// Releases the claim, and leads to the next document of the queue of the page.
 pub async fn skip(
     language: Language,
     person: PersonActor,
     State(server): State<Server>,
     Extension(context): Extension<Arc<Context>>,
     Path(id): Path<String>,
+    Form(Skipped { queue }): Form<Skipped>,
 ) -> Result<Response, Failure> {
     let page = Page::new(language, context);
     blocking(language, move || {
         let actor = person.actor();
-        let next = match server.store.find_document(&id)? {
-            Some(Place::InQueue(document)) => {
-                if !auth::may(actor, Action::Triage, Scope::Queue(&document.queue_id)) {
-                    return Ok(StatusCode::FORBIDDEN.into_response());
-                }
-                match server.store.skip(&document, actor)? {
-                    Some(next) => format!("/documents/{next}"),
-                    None => format!("/queues/{}", document.queue_id),
-                }
-            }
-            Some(Place::Left(queue_id) | Place::Discarded { queue_id, .. }) => {
-                format!("/queues/{queue_id}")
-            }
+        let place = server.store.find_document(&id)?;
+        let present = match &place {
+            Some(Place::InQueue(document)) => &document.queue_id,
+            Some(Place::Left(queue_id) | Place::Discarded { queue_id, .. }) => queue_id,
             None => return Ok(message(StatusCode::NOT_FOUND, page, "document-not-found")),
         };
-        Ok::<_, Error>(Redirect::to(&next).into_response())
+        let queue_id = queue.unwrap_or_else(|| present.clone());
+        // The queue of a document is known even without a usable configuration.
+        if queue_id != *present && page.context.queue(&queue_id).is_none() {
+            return Ok(message(StatusCode::NOT_FOUND, page, "queue-not-found"));
+        }
+        if !auth::may(actor, Action::Triage, Scope::Queue(&queue_id)) {
+            return Ok(StatusCode::FORBIDDEN.into_response());
+        }
+        let next = match &place {
+            Some(Place::InQueue(document)) => server.store.skip(document, &queue_id, actor)?,
+            _ => None,
+        };
+        let address = match next {
+            Some(next) => format!("/documents/{next}"),
+            None => format!("/queues/{queue_id}"),
+        };
+        Ok::<_, Error>(Redirect::to(&address).into_response())
     })
     .await
 }

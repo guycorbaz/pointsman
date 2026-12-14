@@ -5,6 +5,7 @@ use serde_json::Value;
 use super::Server;
 use super::condition::Link;
 use super::page::Page;
+use super::routing;
 use super::take_back::Demand;
 use super::words;
 use crate::i18n::{FluentValue, Language};
@@ -196,7 +197,9 @@ impl Banner {
         if let Some(ticket) = server.desk.ticket_of(routing_id) {
             match ticket.outcome() {
                 None => return pending(server, page, &ticket),
-                Some(Outcome::NotStarted(why)) => return Ok(Some(not_started(page, &why))),
+                Some(Outcome::NotStarted(why)) => {
+                    return Ok(Some(not_started(page, &why, &ticket.entry_id)));
+                }
                 Some(Outcome::Broken) => {
                     let text = page.language.text("routing-broken");
                     return Ok(Some(Self::danger(text)));
@@ -242,13 +245,18 @@ fn running(language: Language, text: String, routing_id: &str) -> Banner {
     }
 }
 
-fn not_started(page: &Page, why: &NotStarted) -> Banner {
+fn not_started(page: &Page, why: &NotStarted, entry_id: &str) -> Banner {
     let language = page.language;
+    let is_there = |config| routing::entry(config, entry_id).is_some();
     let code = match why {
         NotStarted::NotQueued => {
             return Banner::neutral(language.text("routing-already-routed"));
         }
         NotStarted::Claimed => "claimed",
+        // In another queue than the document by now, or it opens a queue.
+        NotStarted::EntryGone if page.context.config().is_some_and(is_there) => {
+            return Banner::neutral(language.text("move-outdated"));
+        }
         NotStarted::EntryGone => "entry-gone",
         NotStarted::ConfigInvalid => "config-invalid",
         NotStarted::HoldUnconfirmed => "hold-unconfirmed",

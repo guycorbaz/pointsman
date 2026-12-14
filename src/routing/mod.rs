@@ -9,6 +9,7 @@
 mod copies;
 mod discard;
 mod fs;
+mod moves;
 mod recovery;
 mod tools;
 mod undo;
@@ -34,6 +35,7 @@ use crate::task::{Bell, Work};
 pub use copies::{Found, Obstacle, Survey, TakeBackRefusal};
 pub use discard::{DiscardAnswer, ReturnAnswer};
 use fs::{DestFs, Look, Place, Published, Rights, System};
+pub use moves::MoveAnswer;
 pub use tools::Removal;
 use tools::Tools;
 pub use undo::{SettlingAnswer, UndoAnswer};
@@ -144,7 +146,7 @@ struct State {
     current: Option<String>,
     running: Option<Running>,
     /// The documents that a demand of a person works on: the removal of a copy, an undo, a
-    /// discard or its return, or the answer to an incident.
+    /// discard or its return, a move to another queue, or the answer to an incident.
     reserved: HashSet<String>,
     /// A routing that stopped halfway cannot be ended, and nothing is routed meanwhile.
     is_blocked: bool,
