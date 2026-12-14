@@ -87,7 +87,7 @@ Pointsman keeps the original, and the document can come back.
 
 \rules
 \begin{itemize}
-  \item Pointsman keeps the original for at least 90 days.
+  \item Pointsman keeps the original. If nightly deletions are on, it keeps it for the period that you set (section~\ref{sec:retention}).
   \item A document that was held comes back held, for the same reason.
   \item It also comes back held when the same content was sent meanwhile, or after a restore.
   \item If its queue is gone, it returns to the queue of its input.
@@ -105,6 +105,7 @@ The page \ui{History} lists the routings and the discarded documents, the latest
 \begin{steps}
   \item Click \ui{History} at the top of the page.
   \item Click a document to see what became of each copy.
+  \item Click \ui{Open} or \ui{Download} to see the original again.
 \end{steps}
 
 \rules
@@ -171,6 +172,7 @@ Most lines close by themselves when their cause is gone.
   \ui{Routing takes too long} & A destination does not answer & when the routing ends \\
   \ui{Copy not taken} & A copy is still in the folder after the delay of its destination & when the copy is gone, or with your answer \\
   \ui{Snapshot failed} & Pointsman could not write its nightly snapshot & with the next good snapshot \\
+  \ui{Nightly deletions failed} & Pointsman could not delete what is past its period & when the deletions succeed \\
   \ui{Undo not finished} & An undo stopped before its end & when the undo ends \\
   \ui{Correction needed} & A copy stayed in a destination or was taken, although its routing was undone or changed & with your answer, or when a new routing uses the copy \\
   \bottomrule

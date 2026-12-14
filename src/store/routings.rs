@@ -12,9 +12,11 @@ use jiff::Timestamp;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde_json::{Value, json};
 
+use super::documents::is_sent;
 use super::ids::IdGenerator;
 use super::incidents::{self, IncidentKind, Subject};
 use super::journal::{Event, record};
+use super::retention;
 use super::{Database, Error, Store, now, write};
 use crate::auth::{Actor, PersonActor};
 use crate::config::{Action, Config, Consumer, Entry};
@@ -676,6 +678,9 @@ impl Store {
             "queued"
         };
         set_document(&transaction, &routing.document_id, "routing", next, &at)?;
+        if state == RoutingState::Done {
+            retention::remember(&transaction, &routing.document_id, &at)?;
+        }
         let event = Event {
             kind,
             document_id: Some(&routing.document_id),
@@ -901,15 +906,19 @@ impl Store {
     pub fn is_shared(&self, copy: &Delivered) -> Result<bool, Error> {
         let database = self.database();
         Ok(database.connection.query_row(
-            "SELECT EXISTS (SELECT 1 FROM copies AS own
+            concat!(
+                "SELECT EXISTS (SELECT 1 FROM copies AS own
                  JOIN documents AS mine ON mine.id = own.document_id
                  JOIN documents AS theirs ON theirs.fingerprint = mine.fingerprint
-                     AND theirs.id <> mine.id AND theirs.state IN ('routed', 'routing')
+                     AND theirs.id <> mine.id AND (theirs.state = 'routing' OR ",
+                is_sent!("theirs"),
+                ")
                  JOIN copies AS other ON other.document_id = theirs.id
                      AND other.state IN ('present', 'left')
                      AND other.destination_path = own.destination_path
                      AND other.final_name = own.final_name
-                 WHERE own.id = ?1)",
+                 WHERE own.id = ?1)"
+            ),
             [&copy.id],
             |row| row.get(0),
         )?)

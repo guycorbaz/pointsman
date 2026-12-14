@@ -1,0 +1,3 @@
+{% if let Some(original) = original %}
+    <p>{{ original.text }}{% if let Some(open) = original.open %} · <a href="{{ open.address }}">{{ open.text }}</a>{% endif %}</p>
+{% endif %}

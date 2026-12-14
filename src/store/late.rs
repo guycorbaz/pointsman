@@ -4,6 +4,7 @@
 use jiff::{SignedDuration, Timestamp};
 use rusqlite::{Transaction, params};
 
+use super::documents::is_sent;
 use super::ids::IdGenerator;
 use super::incidents::{self, IncidentKind, Subject};
 use super::routings::{COPY, CopyState, Delivered, change, revision_id};
@@ -27,12 +28,16 @@ pub struct LateCopy {
 /// The tables and the rows of the copies that may be reported. One of a document that is
 /// being routed, or that Pointsman is deleting, waits; one that a person answered for is
 /// not looked at again.
-const WATCHED: &str = "copies JOIN documents ON documents.id = copies.document_id
+const WATCHED: &str = concat!(
+    "copies JOIN documents ON documents.id = copies.document_id
          JOIN steps ON steps.id = copies.step_id
-     WHERE copies.state = 'present' AND documents.state IN ('queued', 'held', 'routed')
+     WHERE copies.state = 'present' AND (documents.state IN ('queued', 'held') OR ",
+    is_sent!("documents"),
+    ")
        AND steps.state <> 'removing'
        AND NOT EXISTS (SELECT 1 FROM incidents WHERE incidents.copy_id = copies.id
-           AND incidents.kind = 'copy_not_taken' AND answer IS NOT NULL)";
+           AND incidents.kind = 'copy_not_taken' AND answer IS NOT NULL)"
+);
 
 impl Store {
     /// The copies that are still recorded as present after the delay of their destination,

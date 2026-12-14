@@ -11,6 +11,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0004_undos_incidents.sql"),
     include_str!("../../migrations/0005_discards.sql"),
     include_str!("../../migrations/0006_incidents_without_document.sql"),
+    include_str!("../../migrations/0007_fingerprints.sql"),
 ];
 
 /// Brings the database up to date. Foreign keys must be off: a migration that builds a

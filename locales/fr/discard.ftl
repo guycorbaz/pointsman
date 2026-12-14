@@ -3,7 +3,8 @@
 discard-ask = Écarter…
 discard-title = Écarter un document
 discard-prompt = Le document quitte sa file. Rien n'est envoyé.
-discard-kept = Le document peut revenir depuis l'historique : Pointsman conserve son original pendant au moins { $days } jours.
+discard-kept = Le document peut revenir depuis l'historique : Pointsman conserve son original.
+discard-kept-days = Le document peut revenir depuis l'historique : Pointsman conserve son original pendant au moins { $days } jours.
 discard-copies = Voici ce que devient chaque copie déjà livrée :
 discard-confirm = Écarter ce document
 discard-copy-uncertain = { $destination } : Pointsman ne sait pas si la copie est arrivée. Il vérifie d'abord, et n'écarte rien tant qu'il ne le sait pas.
@@ -23,13 +24,13 @@ discard-done = { $file } écarté.
 discard-done-link = Voir le document écarté, ou le remettre dans sa file
 discard-told = { $file } écarté le { $time } par { $actor }.
 discard-outcome-already-present = { $destination } : le même fichier s'y trouvait avant Pointsman ; laissé en place
-discard-kept-until = Pointsman conserve l'original au moins jusqu'au { $date }.
 discard-return = Remettre dans sa file
 discard-return-short = Remettre dans sa file…
 discard-returned = Remis dans sa file le { $time } par { $actor }.
 discard-open-document = Ouvrir le document
 discard-back = Le document est revenu dans sa file.
 discard-return-busy = Rien n'a changé : une autre action concernant le document est en cours. Réessayez dans un moment.
+discard-return-expired = Rien n'a changé : l'original a expiré, et le document ne peut donc pas revenir dans sa file.
 discard-not-found = Ce document écarté n'existe pas.
 return-refused-no-queue = Non remis. La file que le document a quittée et celle de son dossier d'entrée ne sont plus dans la configuration ; le document n'a nulle part où revenir. Il reste écarté.
 return-refused-config-invalid = Non remis. La configuration active contient des erreurs ; Pointsman ne remet rien tant qu'elles ne sont pas corrigées. Le document reste écarté.
@@ -37,7 +38,7 @@ return-refused-config-invalid = Non remis. La configuration active contient des 
 # ---- L'historique ----
 
 history-discarded = Écarté
-history-outcome-discarded = original conservé
+history-outcome-discarded = hors de sa file
 history-outcome-returned = remis dans sa file le { $time } par { $actor }
 
 # ---- Un document au contenu d'un document écarté ----

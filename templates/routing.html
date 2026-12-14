@@ -19,6 +19,7 @@
     {% endif %}
     {% endif %}
     {% include "banner.html" %}
+    {% include "original.html" %}
     <p>
       {% if let Some(link) = document_link %}<a class="button button-primary" href="{{ link.address }}">{{ link.text }}</a>{% endif %}
       {% if let Some(link) = undo_link %}<a class="button" href="{{ link.address }}">{{ link.text }}</a>{% endif %}

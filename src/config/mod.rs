@@ -10,6 +10,9 @@ mod validate;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use jiff::Timestamp;
+use jiff::civil::Time;
+use jiff::tz::TimeZone;
 use toml::de::DeTable;
 
 pub use canonical::to_canonical_toml;
@@ -29,20 +32,62 @@ pub const IMPORT_LIMIT: usize = 1024 * 1024;
 pub struct Config {
     pub store: StoreSettings,
     pub snapshot: SnapshotSettings,
+    pub journal: JournalSettings,
     pub destinations: Vec<Destination>,
     pub queues: Vec<Queue>,
     pub inputs: Vec<Input>,
     pub entries: Vec<Entry>,
 }
 
+impl Config {
+    /// How long each thing is kept; `None` while the purges are off.
+    pub fn retention(&self) -> Option<Retention> {
+        self.store.purge.then_some(Retention {
+            originals: self.store.retention_days,
+            fingerprints: self.store.fingerprint_days,
+            journal: self.journal.retention_days,
+        })
+    }
+}
+
+/// The periods of the purges, in days.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Retention {
+    pub originals: i64,
+    pub fingerprints: i64,
+    pub journal: i64,
+}
+
+impl Retention {
+    /// Whether something is deleted earlier than by `former`, which keeps everything when
+    /// there is none.
+    pub fn is_shorter(self, former: Option<Self>) -> bool {
+        former.is_none_or(|former| {
+            self.originals < former.originals
+                || self.fingerprints < former.fingerprints
+                || self.journal < former.journal
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreSettings {
     pub min_free_mb: i64,
+    /// Whether Pointsman deletes what is older than the periods.
+    pub purge: bool,
+    /// How long an original is kept.
+    pub retention_days: i64,
+    pub fingerprint_days: i64,
 }
 
 impl Default for StoreSettings {
     fn default() -> Self {
-        Self { min_free_mb: 1024 }
+        Self {
+            min_free_mb: 1024,
+            purge: false,
+            retention_days: 90,
+            fingerprint_days: 365,
+        }
     }
 }
 
@@ -58,6 +103,35 @@ impl Default for SnapshotSettings {
         Self {
             enabled: true,
             at: "02:30".to_owned(),
+        }
+    }
+}
+
+impl SnapshotSettings {
+    /// The last moment, up to `now`, when the clocks showed the time of the night, which is
+    /// also the one of the purges. A time that they skip counts as much later as they skip;
+    /// of a time that they repeat, the first counts.
+    pub fn last_night(&self, now: Timestamp, zone: &TimeZone) -> Option<Timestamp> {
+        // The validation refused every text that would fail here.
+        let at = Time::strptime("%H:%M", &self.at).ok()?;
+        let today = zone.to_datetime(now).date();
+        [Some(today), today.yesterday().ok()]
+            .into_iter()
+            .flatten()
+            .filter_map(|day| zone.to_timestamp(day.to_datetime(at)).ok())
+            .find(|time| *time <= now)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JournalSettings {
+    pub retention_days: i64,
+}
+
+impl Default for JournalSettings {
+    fn default() -> Self {
+        Self {
+            retention_days: 365,
         }
     }
 }

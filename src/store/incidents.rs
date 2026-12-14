@@ -1,5 +1,6 @@
 //! What a person must look at: the copies whose records somebody has to correct or that
-//! nobody took, the routings and the undos that did not end well, and the failed snapshots.
+//! nobody took, the routings and the undos that did not end well, and the failed snapshots
+//! and purges.
 //!
 //! Every opening and closing commits in the transaction of the change that causes it,
 //! with its journal event.
@@ -24,6 +25,7 @@ states!(IncidentKind {
     /// A copy is still there after the delay of its destination.
     CopyNotTaken "copy_not_taken",
     SnapshotFailed "snapshot_failed",
+    PurgeFailed "purge_failed",
 });
 
 states!(
@@ -317,15 +319,15 @@ pub(super) fn close_about_document(
     close(transaction, ids, at, actor, of_document, None)
 }
 
-/// Closes the incident of a failed snapshot.
-pub(super) fn close_snapshot(
+/// Closes the incident of this kind about Pointsman itself.
+pub(super) fn close_about_itself(
     transaction: &Transaction,
     ids: &mut IdGenerator,
     at: &str,
     actor: &Actor,
+    kind: IncidentKind,
 ) -> rusqlite::Result<()> {
-    let kind = IncidentKind::SnapshotFailed.as_str();
-    close(transaction, ids, at, actor, ("kind", kind), None)
+    close(transaction, ids, at, actor, ("kind", kind.as_str()), None)
 }
 
 /// Closes the open incidents where `column` has this value.

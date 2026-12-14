@@ -24,10 +24,18 @@ impl IdGenerator {
         let stored = stored
             .and_then(|id| Uuid::try_parse(&id).ok())
             .map_or(0, |id| id.as_u128());
-        self.last = after(self.last.max(stored), Uuid::now_v7());
+        self.last = after(self.last.max(stored), candidate());
         Ok(Uuid::from_u128(self.last).to_string())
     }
 }
+
+#[cfg(not(test))]
+fn candidate() -> Uuid {
+    Uuid::now_v7()
+}
+
+#[cfg(test)]
+use super::tests::candidate;
 
 /// `candidate`, or the id that follows `last` when the candidate does not.
 fn after(last: u128, candidate: Uuid) -> u128 {

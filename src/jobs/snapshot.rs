@@ -11,23 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use jiff::Timestamp;
 use rusqlite::ErrorCode;
 
+use super::Step;
 use crate::intake::Monitor;
 use crate::store::{DATABASE_FILE, DOCUMENTS_FOLDER, Error, SnapshotFailure, Store, check_copy};
-
-/// The steps of a snapshot, in their order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    CreateFolder,
-    CopyDatabase,
-    /// Before each document.
-    LinkDocument,
-    Check,
-    Sync,
-    RemovePrevious,
-    MoveFormer,
-    MoveNew,
-    SyncNames,
-}
 
 /// Why a snapshot was not written. Holds no path: it ends up in the log.
 #[derive(Debug, thiserror::Error)]
@@ -163,7 +149,8 @@ fn build(
     fs::create_dir(folder)?;
     fs::create_dir(&documents)?;
 
-    // First: the file of a document is in place before its row, and never goes away.
+    // First: the file of a document is in place before its row. Only a purge deletes one,
+    // and it never runs beside a snapshot.
     before(Step::CopyDatabase)?;
     let files = store.copy_database(&database, at)?;
     for file in &files {

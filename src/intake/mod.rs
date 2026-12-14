@@ -330,6 +330,12 @@ impl Intake {
                 observation.kept = None;
             }
             if let Some(kept) = observation.kept.clone() {
+                // The source of an expired document is the last copy: a new file.
+                let Some(_original) = self.store.rely_on_original(&kept.document.id)? else {
+                    observation.restart(seen, None);
+                    status.count(observation.waiting_reason(), 1);
+                    continue;
+                };
                 if kept.reason != SourceKept::Unverified
                     && self.delete_source(scan, &kept.document, &path, observation)?
                 {
@@ -467,6 +473,10 @@ impl Intake {
             return Ok(Known::New);
         };
         let document = Committed { id, reappeared };
+        // No purge deletes the stored copy between this look and the end of the source.
+        let Some(_original) = self.store.rely_on_original(&document.id)? else {
+            return Ok(Known::New);
+        };
         let stored = self.store.documents_folder().join(&document.id);
         if self.files().read_back(&stored).ok() != Some(fingerprint) {
             // The source may be the only good copy left.

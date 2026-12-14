@@ -15,7 +15,7 @@ use super::Server;
 use super::page::{Context, Failure, Page, blocking, message};
 use crate::auth::{self, Action, PersonActor, Scope};
 use crate::i18n::Language;
-use crate::store::{Document, Error, Place, Store};
+use crate::store::{Error, Original, Place, Store};
 
 /// The types a browser may show: the preview allow-list of `contract.yaml`. No other
 /// type is ever served as itself, because some can run scripts as Pointsman.
@@ -48,13 +48,42 @@ fn allowed(name: &str) -> Option<(&'static str, Preview)> {
 }
 
 /// Whether the stored file can be opened and has the size that was taken.
-pub fn is_readable(store: &Store, document: &Document) -> bool {
-    File::open(store.documents_folder().join(&document.id))
+pub fn is_readable(store: &Store, document_id: &str, size: u64) -> bool {
+    File::open(store.documents_folder().join(document_id))
         .and_then(|file| file.metadata())
-        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == document.size)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == size)
 }
 
-/// The stored bytes, to show or to download.
+/// An original that may be served.
+struct Found {
+    queue_id: String,
+    name: String,
+    original: Original,
+    is_readable: bool,
+}
+
+impl Found {
+    fn read(store: &Store, id: &str) -> Result<Option<Self>, Error> {
+        let queue_id = match store.find_document(id)? {
+            Some(Place::InQueue(document)) => document.queue_id,
+            Some(Place::Discarded { queue_id, .. } | Place::Left(queue_id)) => queue_id,
+            None => return Ok(None),
+        };
+        let Some((_, size, _)) = store.original(id)? else {
+            return Ok(None);
+        };
+        let is_readable = is_readable(store, id, size);
+        // After the file, which a purge deletes once it changed the state.
+        Ok(store.original(id)?.map(|(name, _, original)| Self {
+            queue_id,
+            name,
+            original,
+            is_readable,
+        }))
+    }
+}
+
+/// The stored bytes, to show or to download, also after the document left its queue.
 pub async fn serve(
     language: Language,
     person: PersonActor,
@@ -64,28 +93,25 @@ pub async fn serve(
     request: Request,
 ) -> Result<Response, Failure> {
     let page = Page::new(language, context);
-    let store = server.store.clone();
-    let found = blocking(language, move || {
-        Ok::<_, Error>(match store.find_document(&id)? {
-            Some(Place::InQueue(document)) => {
-                let is_readable = is_readable(&store, &document);
-                Some((document, is_readable))
-            }
-            _ => None,
-        })
-    })
-    .await?;
-    let Some((document, is_readable)) = found else {
+    let found = {
+        let (store, id) = (server.store.clone(), id.clone());
+        blocking(language, move || Found::read(&store, &id)).await?
+    };
+    let Some(found) = found else {
         return Ok(message(StatusCode::NOT_FOUND, page, "document-not-found"));
     };
-    let scope = Scope::Queue(&document.queue_id);
+    let scope = Scope::Queue(&found.queue_id);
     if !auth::may(person.actor(), Action::View, scope) {
         return Ok(StatusCode::FORBIDDEN.into_response());
     }
 
-    let path = server.store.documents_folder().join(&document.id);
+    if found.original == Original::Expired {
+        return Ok(message(StatusCode::GONE, page, "original-expired-page"));
+    }
+
+    let path = server.store.documents_folder().join(&id);
     // Answers a request for a part of the file too, as PDF viewers send them.
-    let served = if is_readable {
+    let served = if found.is_readable {
         ServeFile::new(path).try_call(request).await.ok()
     } else {
         None
@@ -99,12 +125,12 @@ pub async fn serve(
             response.map(Body::new)
         }
         _ => {
-            tracing::error!(document_id = document.id, "the stored file cannot be read");
+            tracing::error!(document_id = id, "the stored file cannot be read");
             let status = StatusCode::INTERNAL_SERVER_ERROR;
             return Ok(message(status, page, "queue-file-unreadable"));
         }
     };
-    let (content_type, disposition) = match allowed(&document.original_name) {
+    let (content_type, disposition) = match allowed(&found.name) {
         Some((content_type, _)) => (content_type, "inline"),
         None => ("application/octet-stream", "attachment"),
     };
@@ -112,7 +138,7 @@ pub async fn serve(
     headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
     // Asked again each time, so that a browser shows no file that is gone.
     headers.insert(CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
-    let disposition = content_disposition(disposition, &document.original_name);
+    let disposition = content_disposition(disposition, &found.name);
     if let Ok(disposition) = HeaderValue::from_str(&disposition) {
         headers.insert(CONTENT_DISPOSITION, disposition);
     }

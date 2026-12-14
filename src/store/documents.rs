@@ -22,6 +22,35 @@ macro_rules! in_queue {
     };
 }
 
+/// Whether a person took the document of this table out of its queue and did not return it,
+/// as an SQL condition: an expired original does not tell.
+macro_rules! is_discarded {
+    ($table:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM discards AS open_discard
+                 WHERE open_discard.document_id = ",
+            $table,
+            ".id AND open_discard.returned_at IS NULL)"
+        )
+    };
+}
+
+/// Whether the document of this table was sent, as an SQL condition.
+macro_rules! is_sent {
+    ($table:literal) => {
+        concat!(
+            "(",
+            $table,
+            ".state = 'routed' OR ",
+            $table,
+            ".state = 'expired' AND NOT ",
+            $crate::store::documents::is_discarded!($table),
+            ")"
+        )
+    };
+}
+pub(super) use {is_discarded, is_sent};
+
 /// Whether a document in a queue has a copy that a routing later than its latest undone
 /// one delivered, as an SQL condition: an undo already told of the earlier copies.
 macro_rules! partly_delivered {
@@ -65,6 +94,12 @@ pub struct Document {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Hold {
     Duplicate(Duplicate),
+    /// The same content was routed or discarded, last at this time, by a document that left
+    /// the history since.
+    SeenBefore {
+        /// UTC, RFC 3339.
+        last_at: String,
+    },
     /// Pointsman came back from a snapshot taken at this time, and may have routed the
     /// document since.
     Restored {
@@ -91,11 +126,16 @@ pub(super) const RESTORED: &str = "restored";
 /// found when it was held, unless that one is discarded since and another one was routed.
 macro_rules! earlier {
     () => {
-        "coalesce((SELECT routed.id FROM documents AS named
-             JOIN documents AS routed ON routed.fingerprint = named.fingerprint
-                 AND routed.state IN ('routed', 'routing') AND routed.id <> documents.id
-             WHERE named.id = documents.duplicate_of AND named.state = 'discarded'
-             ORDER BY routed.taken_at DESC, routed.id DESC LIMIT 1), documents.duplicate_of)"
+        concat!(
+            "coalesce((SELECT routed.id FROM documents AS named
+                 JOIN documents AS routed ON routed.fingerprint = named.fingerprint
+                     AND (routed.state = 'routing' OR ",
+            is_sent!("routed"),
+            ") AND routed.id <> documents.id
+                 WHERE named.id = documents.duplicate_of AND ",
+            is_discarded!("named"),
+            " ORDER BY routed.taken_at DESC, routed.id DESC LIMIT 1), documents.duplicate_of)"
+        )
     };
 }
 
@@ -146,7 +186,9 @@ pub(super) const COLUMNS: &str = concat!(
      (SELECT discards.id FROM discards
       WHERE discards.returned_at IS NULL AND discards.document_id = ",
     earlier!(),
-    ")"
+    "),
+     iif(held_reason = 'duplicate', coalesce((SELECT last_at FROM fingerprints
+         WHERE fingerprints.fingerprint = documents.fingerprint), taken_at), NULL)"
 );
 
 impl Document {
@@ -159,15 +201,16 @@ impl Document {
             original_name: row.get(3)?,
             size: row.get::<_, i64>(4)?.unsigned_abs(),
             taken_at: row.get(5)?,
-            hold: match (row.get(6)?, row.get(9)?) {
-                (Some(earlier_id), _) => Some(Hold::Duplicate(Duplicate {
+            hold: match (row.get(6)?, row.get(9)?, row.get(15)?) {
+                (Some(earlier_id), ..) => Some(Hold::Duplicate(Duplicate {
                     earlier_id,
                     earlier_name: row.get(7)?,
                     earlier_queue_id: row.get(8)?,
                     earlier_discard_id: row.get(14)?,
                 })),
-                (None, Some(snapshot_at)) => Some(Hold::Restored { snapshot_at }),
-                (None, None) => None,
+                (None, Some(snapshot_at), _) => Some(Hold::Restored { snapshot_at }),
+                (None, None, Some(last_at)) => Some(Hold::SeenBefore { last_at }),
+                (None, None, None) => None,
             },
             routing: row.get(10)?,
             partly_delivered,
@@ -177,15 +220,16 @@ impl Document {
     }
 }
 
-/// In two parts, so that each uses its own index.
+/// In two parts, so that each uses its own index. One whose original expired is no reason to
+/// delete a source: it would be the last copy.
 pub(super) const EARLIER_DOCUMENTS: &str = "
     SELECT id, fingerprint, 0 AS reappeared FROM documents
     WHERE source_path = ?1 AND source_size = ?2 AND source_mtime_ns = ?3
-      AND source_deleted_at IS NULL
+      AND source_deleted_at IS NULL AND state <> 'expired'
     UNION ALL
     SELECT id, fingerprint, 1 FROM documents
     WHERE source_path = ?1 AND source_size = ?2 AND source_mtime_ns = ?3
-      AND source_deleted_at >= ?4
+      AND source_deleted_at >= ?4 AND state <> 'expired'
     ORDER BY reappeared, id DESC";
 
 /// Where a document is.
@@ -266,9 +310,10 @@ impl Store {
         Ok(ids.next(&transaction)?)
     }
 
-    /// Adds a document to its queue, with its journal events. It is held when an
-    /// earlier document has the same content: the latest one, but a discarded one only
-    /// when there is no other.
+    /// Adds a document to its queue, with its journal events. It is held when an earlier
+    /// document has the same content, or when the index of the fingerprints has it. It names
+    /// the latest of these documents in the history, but a discarded one only when there is
+    /// no other.
     pub fn take_document(&self, document: &NewDocument) -> Result<Taking, Error> {
         let mut database = self.database();
         let Database { connection, ids } = &mut *database;
@@ -284,15 +329,24 @@ impl Store {
         let Some(revision_id) = revision_id else {
             return Ok(Taking::RevisionChanged);
         };
+        let is_duplicate: bool = transaction.query_row(
+            "SELECT EXISTS (SELECT 1 FROM documents WHERE fingerprint = ?1 AND state <> 'expired')
+                 OR EXISTS (SELECT 1 FROM fingerprints WHERE fingerprint = ?1)",
+            [document.fingerprint],
+            |row| row.get(0),
+        )?;
         let duplicate_of: Option<String> = transaction
             .query_row(
-                "SELECT id FROM documents WHERE fingerprint = ?1
-                 ORDER BY state = 'discarded', taken_at DESC, id DESC LIMIT 1",
-                [document.fingerprint],
+                concat!(
+                    "SELECT id FROM documents WHERE ?2 AND fingerprint = ?1 ORDER BY ",
+                    is_discarded!("documents"),
+                    ", taken_at DESC, id DESC LIMIT 1"
+                ),
+                params![document.fingerprint, is_duplicate],
                 |row| row.get(0),
             )
             .optional()?;
-        let held_reason = duplicate_of.as_ref().map(|_| DUPLICATE);
+        let held_reason = is_duplicate.then_some(DUPLICATE);
         let state = if held_reason.is_some() {
             "held"
         } else {
@@ -335,18 +389,18 @@ impl Store {
                 "state": state,
             }),
         };
-        if let Some(earlier) = &duplicate_of {
+        if is_duplicate {
             event.data["held_reason"] = DUPLICATE.into();
-            event.data["duplicate_of"] = earlier.as_str().into();
+            event.data["duplicate_of"] = duplicate_of.as_deref().into();
         }
         record(&transaction, ids, &at, &Actor::intake(), &event)?;
-        if let Some(earlier) = &duplicate_of {
+        if is_duplicate {
             let event = Event {
                 kind: "document.held",
                 document_id: Some(document.id),
                 routing_id: None,
                 revision_id: None,
-                data: json!({"reason": DUPLICATE, "duplicate_of": earlier}),
+                data: json!({"reason": DUPLICATE, "duplicate_of": duplicate_of}),
             };
             record(&transaction, ids, &at, &Actor::intake(), &event)?;
         }

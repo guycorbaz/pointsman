@@ -105,6 +105,7 @@ document-held-duplicate-queued-title = Retenu : même contenu déjà en attente
 document-held-duplicate-queued = Un fichier au contenu identique attend déjà dans { $queue } (fichier { $file }). Envoyer les deux risque de le livrer deux fois.
 document-held-duplicate-taken-title = Retenu : même contenu déjà pris
 document-held-duplicate-taken = Pointsman a déjà pris un fichier au contenu identique. Envoyer celui-ci risque de le livrer deux fois.
+document-held-seen-before = Un fichier au contenu identique a été envoyé ou écarté pour la dernière fois le { $time }. Le document précédent n'est plus dans l'historique. Envoyer celui-ci risque de le livrer deux fois.
 document-held-earlier-document-link = Voir le document précédent
 document-held-restore-title = À vérifier avant l'envoi
 document-held-restore = Pointsman a été restauré à partir d'une sauvegarde du { $time }. Ce document a peut-être été envoyé après cette sauvegarde. Vérifiez ses destinations avant de l'envoyer.

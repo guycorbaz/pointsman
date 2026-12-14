@@ -2,7 +2,11 @@
 
 The journal records every change Pointsman makes, in the table `journal_events` of its
 database. An event is written in the same transaction as the change it reports, and never
-changes.
+changes. While the [nightly deletions](configuration.md#how-long-things-are-kept) are on, events
+past their period are deleted. Those about a document go together, with the document. Pointsman
+keeps the few that it still reads: the first event, the last state of each input and of each
+pause, the last good and the last failed snapshot, and what an open incident or a document
+held after a restore needs.
 
 | Column | Content |
 | --- | --- |
@@ -18,9 +22,9 @@ changes.
 | Actor | Meaning |
 | --- | --- |
 | `person:local` | Whoever uses the web page, as long as Pointsman has no login |
-| `system:cli` | The command `pointsman config import -` |
+| `system:cli` | The command `pointsman config import`, with or without `--confirm-purge` |
 | `system:intake` | The task that takes files from the inputs |
-| `system:jobs` | The task that writes the nightly snapshot |
+| `system:jobs` | The task that writes the nightly snapshot, then deletes what was kept long enough |
 | `system:watch` | The task that looks at the copies to be taken and at the running routing |
 | `system:startup` | What Pointsman does at its start, before anything else |
 
@@ -49,7 +53,7 @@ was active.
 | `fingerprint` | SHA-256 of the content, in lowercase hexadecimal |
 | `state` | `queued`, or `held` when the document waits for a person |
 | `held_reason` | With `held`: `duplicate` |
-| `duplicate_of` | With `held`: the latest document taken before with the same content; a discarded one only when there is no other |
+| `duplicate_of` | With `held`: the latest document taken before with the same content; a discarded one only when there is no other. `null` when that document has left the history |
 
 ### `document.held`
 
@@ -74,8 +78,8 @@ hold: `duplicate` or `restored`.
 
 ### `document.discarded`
 
-A person took a waiting document out of its queue. Its original stays. Refers to
-`document_id`.
+A person took a waiting document out of its queue. Its original stays until its period is
+over. Refers to `document_id`.
 
 | Key | Content |
 | --- | --- |
@@ -238,13 +242,13 @@ still counts as delivered. Its keys are `copy_id` and `destination_id`.
 ### `incident.opened`
 
 Something needs a person. Refers to `document_id` and to the `routing_id` it comes from,
-except for `snapshot_failed`, which refers to nothing. While an incident is open, the same
+except for `snapshot_failed` and `purge_failed`, which refer to nothing. While an incident is open, the same
 problem opens no other one.
 
 | Key | Content |
 | --- | --- |
 | `incident_id` | The incident |
-| `kind` | `correction_needed`: a copy stays downstream, or was taken or changed there, after an undo, a discard or a routing with another entry. `undo_incomplete`: an undo did not end. `route_not_completed`: a routing was refused, failed or was cut short. `routing_overdue`: a routing runs longer than its deadlines allow. `copy_not_taken`: a copy is still there after the delay of its destination. `snapshot_failed`: a snapshot failed or was skipped |
+| `kind` | `correction_needed`: a copy stays downstream, or was taken or changed there, after an undo, a discard or a routing with another entry. `undo_incomplete`: an undo did not end. `route_not_completed`: a routing was refused, failed or was cut short. `routing_overdue`: a routing runs longer than its deadlines allow. `copy_not_taken`: a copy is still there after the delay of its destination. `snapshot_failed`: a snapshot failed or was skipped. `purge_failed`: a nightly deletion failed |
 | `copy_id`, `destination_id` | The copy in question, for `correction_needed` and `copy_not_taken`; `null` otherwise |
 
 ### `incident.resolved`
@@ -260,7 +264,8 @@ new routing counts on it (`correction_needed`); the undo ended (`undo_incomplete
 document was routed or discarded (`route_not_completed`); the routing ended
 (`routing_overdue`); the copy is no longer `present`, its document was discarded, or a new
 configuration gives it more time or no delay (`copy_not_taken`); a snapshot was written, or
-snapshots were turned off (`snapshot_failed`).
+snapshots were turned off (`snapshot_failed`); a night of deletions had no failure, or they
+were turned off (`purge_failed`).
 
 ### `input.unavailable`
 
@@ -303,6 +308,16 @@ No snapshot was written; the last complete one is still there. Its only key is `
 `low_space` (also when it was skipped because of `min_free_mb`), `io_error`,
 `document_missing` (the stored file of a document is missing, or has another size) or
 `other`.
+
+### `purge.done`
+
+A nightly deletion ended. Written for each of the three kinds that had something to delete;
+also when it failed on the way, with what it did.
+
+| Key | Content |
+| --- | --- |
+| `kind` | `originals`, `fingerprints` or `journal` |
+| `removed` | How many files, fingerprints or events were deleted |
 
 ### `system.restored`
 

@@ -39,6 +39,7 @@ undo-refused-no-answer = its folder does not answer, or does not tell what becam
 undo-refused-no-queue = Not undone. The queue of this routing and the queue of the document's input are both gone from the configuration, so the document has nowhere to return. Nothing was changed.
 undo-refused-config-invalid = Not undone. The active configuration has errors, so Pointsman undoes nothing until they are fixed. Nothing was changed.
 undo-outdated = Nothing was changed: this routing cannot be undone, or not any more. This page shows its current state.
+undo-expired = Nothing was changed: the original has expired, so this routing cannot be undone any more.
 undo-busy = Nothing was changed: the document is being routed, or another action on it is running. Look again in a moment.
 
 # ---- How an undo ended ----
@@ -90,6 +91,8 @@ incident-copy-not-taken = Copy not taken
 incident-copy-not-taken-next = Check that the receiving application works. The line closes soon after it takes the copy.
 incident-snapshot-failed = Snapshot failed
 incident-snapshot-failed-next = See the notice about the snapshot on this page. The line closes with the next good snapshot.
+incident-purge-failed = Nightly deletions failed
+incident-purge-failed-next = Check the disk and the rights of the data folder. The log of the container tells more. Pointsman tries again each night. The line closes when the deletions succeed.
 incident-copy-still-there = Delivered on { $time }, the copy { $file } is still in the folder.
 # $state is the one Pointsman last saw, $consumer is takes, keeps or unknown.
 incident-copy =

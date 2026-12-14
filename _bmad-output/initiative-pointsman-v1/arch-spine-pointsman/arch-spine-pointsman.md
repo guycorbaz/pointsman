@@ -1,7 +1,7 @@
 ---
 title: "Pointsman v1 — Architecture Spine"
 template: arch-spine
-version: 1.6.0
+version: 1.7.0
 status: final
 created: "2026-12-11"
 updated: "2026-12-14"
@@ -54,6 +54,8 @@ Stakes: launch. Pointsman runs in a household and must also run in an SME (initi
 **Revision 1.5.0 (2026-12-13)** records what the discard story of E03 builds in place of the trash: a person takes a waiting document out of its queue, its original stays, and the history returns it. New state `discarded` (AD-10); a discard treats the copies as an undo does (AD-18) and ends in one transaction; a new duplicate names a discarded document last (AD-7); the retention covers discarded originals (AD-13); discard and return are person-only and scoped to the queue (AD-37, AD-38).
 
 **Revision 1.6.0 (2026-12-14)** records what the incident story of E03 builds: an incident for a document that was not routed, a routing that does not end, a copy that nobody took and a snapshot that failed (AD-11, AD-12, AD-18, AD-36); the setting `expect_taken_within` and the task `watch` that looks at late copies (AD-34); what closes each of them (AD-38).
+
+**Revision 1.7.0 (2026-12-14)** records what the retention story of E03 builds: one switch, off by default, for the three nightly purges, with a confirmation each time they would delete earlier (AD-5, AD-13); what keeps an original, and the clock that a purge believes (AD-13); the state `expired` (AD-10); the source and the content of an expired document (AD-7); the purges after the snapshot (AD-36).
 
 OKR bounds every AD is checked against:
 
@@ -197,6 +199,7 @@ Telemetry hooks for the OKRs, all read from the database (no external telemetry,
 - **Rule:** a routing already running finishes with the revision it started with. Every routing records the revision that ran it.
 - **Rule:** no configuration setting needs a restart. Settings that cannot change while the process runs (the listening port) are environment variables of the container, not configuration.
 - **Rule:** IF a revision shortens `retention_days`, `fingerprint_days` or the journal retention, THEN the configurator asks for confirmation before saving; the next purge deletes for good.
+- **Rule (2026-12-14, E03):** the confirmation is asked when a revision purges earlier than the active one: the switch `[store] purge` goes on, or a period gets shorter while it is on. `activate_revision` refuses such a revision and says how many originals the next night would delete; `activate_confirmed` takes it, for the form, for step 2 of the import, and for the command with `--confirm-purge`.
 - **Rule (RM-M2; decided 2026-12-12):** validation sets floors: every retention is at least 7 days, and the journal retention is at least the retention of originals. The configurator refuses values below them.
 - **Rule:** the administrator can make an earlier revision active again; Pointsman converts it to the current schema and adds it as a new revision.
 - **Rule:** `config` holds one conversion function per schema step (`1 → 2`, `2 → 3`), applied in a chain. A new optional key with a default does not change `schema`; a renamed, removed or restructured key does, and adds a conversion. No conversion code exists until schema 2 exists (RM-M4).
@@ -247,6 +250,7 @@ Telemetry hooks for the OKRs, all read from the database (no external telemetry,
 - **Rule:** `intake` deletes the source only after the copy is fsynced, read back, and its document row is committed. The row records the source path, size and modification time.
 - **Rule:** IF a source file matches a document row by path, size, modification time and fingerprint, THEN `intake` deletes the source and creates no document. This covers a crash between the commit and the deletion, and (WF-I7) a file that Synology Drive brings back after the deletion, within the input's `reappear_days`. Each such deletion is journaled. The reference input is not, in principle, fed by Synology Drive (decided 2026-12-12); the guard stays as a safeguard.
 - **Rule (minimal duplicate guard, from E02):** IF the fingerprint of a new document equals the fingerprint of another document not yet `expired`, or (from E03) is in the fingerprint index, THEN `intake` sets the new document to `held` with reason `duplicate` (INV-3).
+- **Rule (2026-12-14, E03):** an expired document matches no source: its file that comes back, or that could not be deleted, may be the last copy, and is taken as a new document, held while the index has its fingerprint. So `fingerprint_days` must be longer than the `retention_days` of the originals, whether the purges are on or off (`retention.fingerprints_shorter`). The new document names the earlier one while it is in the history; afterwards the page tells only when the content was last routed or discarded. While `intake` reads the stored copy back and deletes the source, the original cannot expire.
 - **Rule (2026-12-13, E03):** the new document names the latest earlier one that is not `discarded`; it names a discarded one only when there is no other, and the page then says who discarded it and when. The rule for a reappeared source holds in every state: a discarded document does not come back with its file.
 - **Rule:** `scan_interval` and `quiet_period` are settings of each input. Defaults: `scan_interval = 10`, `quiet_period = 60` (seconds); `reappear_days = 7` and `[store] min_free_mb = 1024` (decided 2026-12-12, E02-OQ-26). The documentation advises a longer quiet period for inputs fed by a sync client or a slow upload, and a separate input and queue for an archive campaign (WF-I5, WF-I8).
 - **Why:** inputs are local folders on the NAS, bind-mounted into the container. A quiet period does not prove a file is complete (a sheet feeder can pause longer than 60 s), so the completeness check catches the common types; leaving an incomplete file in the input is safer than taking it, because deleting the source of a file a scanner still writes loses its remaining pages.
@@ -280,6 +284,7 @@ Telemetry hooks for the OKRs, all read from the database (no external telemetry,
 - **Rule (2026-12-13, E03):** a person may discard any `queued` or `held` document, and return it. A discard is not an entry and copies nothing. It first removes or leaves the delivered copies as an undo does (AD-18), then sets the state `discarded`, drops the claim and writes the row of `discards` in one transaction; a stop or a failed removal before that leaves the document waiting. Nothing deletes the original.
 - **Rule (2026-12-13, E03):** a return puts the document in the queue it left, or in the one of its input when that one is gone. It is `held` with the reason it had; else `held` as `restored` when Pointsman started from a snapshot after the discard, since it may have been returned and routed before that restore (INV-3); else `held` as a duplicate when another document with its fingerprint was routed since the discard, or is being routed; else `queued`.
 - **Rule (2026-12-13, E03):** a discarded document waits in no queue, counts nowhere and protects nothing in the configuration. A restore leaves it discarded; its return is then held.
+- **Rule (2026-12-14, E03):** a `routed` or `discarded` document becomes `expired` in a transaction that checks again, for the active revision, all that allows it (AD-13); only then its file is deleted. An expired document cannot be opened, undone, returned or routed. Its last routing and its discard tell how it ended.
 - **Rule:** a waiting document with at least one delivered copy (AD-35) is **partially delivered**. This is derived from the copies, not another state.
 - **Rule:** an entry that opens a queue changes `queue_id`; the state stays `queued`.
 - **Rule:** every state change goes through one `store` function. That function writes the journal event in the same transaction.
@@ -301,7 +306,7 @@ stateDiagram-v2
     discarded --> held: returned with its hold, as a duplicate, or after a restore
     routed --> expired: retention over
     discarded --> expired: retention over
-    expired --> [*]
+    expired --> [*]: journal retention over
 ```
 
 ### AD-11 — One executor, write-ahead routing, copy then verify then rename
@@ -349,7 +354,14 @@ stateDiagram-v2
 - **Rule:** the index holds one row per fingerprint with the time of its last `done` routing. The index purge removes only rows whose last routing is older than `fingerprint_days`. No other purge touches the index. An undo keeps the index row and marks it undone (WF-M1, RM-I3).
 - **Rule:** the retention purge deletes the file and sets the document to `expired`; the row and its copies stay as long as the journal references them.
 - **Rule:** until E03 adds the purge, E02 keeps every original.
-- **Rule (2026-12-13, E03):** the retention of a discarded original counts from its discard. The pages promise at least 90 days from one constant, until the setting exists.
+- **Rule (2026-12-14, E03):** one switch, `[store] purge`, default `false`, turns on the three purges together. While it is off, nothing is deleted.
+- **Rule (2026-12-14, E03):** an original is kept without an end while its document waits, while a routing or an undo of it runs, while an undo is incomplete, and while a step is `publishing`, `uncertain` or `removing`. A time that cannot be read keeps it too. Its period counts from the latest end of a routing, or from the discard, and not before a time known to be past (clock rule below). `jobs` reserves the document as an undo or a return does (AD-11), marks it `expired`, deletes its file, then syncs the folder. A stop leaves at most files of expired documents, which the next purge deletes.
+- **Rule (2026-12-14, E03):** the index also takes the time of a discard, and an undo changes nothing in it. A row stays while a document with this fingerprint is not expired.
+- **Rule (2026-12-14, E03):** the events of a document go together, with its rows, once its original expired, its file is gone, its latest event is past the period and it has no open incident. Other events go by their own age, except those that Pointsman reads back: the first event, the last one of each pair of `input.*` and `intake.*`, the last good and the last failed snapshot, `system.restored` while a document is held or discarded, and `incident.opened` of an open incident.
+- **Rule (2026-12-14, E03):** a purge believes the clock only once it ran evenly with the time that the process runs, for 24 hours. Until then it counts on from the last time found right, which `meta` keeps across a restart (`clock_confirmed`, also while the purges are off), and never goes beyond the clock. A clock found right takes that time back when it was ahead. Without such a time, or when the clock is behind it, nothing is deleted.
+- **Rule (2026-12-14, E03):** WHEN a document is routed or discarded, `documents.state_changed_at` and the `last_at` of its fingerprint take the latest of the clock, `clock_confirmed` and the time in the last event id. The periods count from there. `ended_at`, `discarded_at` and the `at` of an event stay as the clock told them. An event goes only when its `at` and the time in its id are both past the period.
+- **Rule (2026-12-14, E03):** a time still to come keeps everything while the clock is not found right. Once it is, the next purge sets such a `state_changed_at` or `last_at` to the present, so the full period begins then, and logs how many. An id later than the present then tells nothing, and an event dated later stays until its date.
+- **Rule (2026-12-13, E03):** the retention of a discarded original counts from its discard. The pages promise at least 90 days from one constant, until the setting exists (2026-12-14: they tell the end that the setting gives).
 - **Rule:** the journal default of 365 days is decided (2026-12-12, E02-OQ-26).
 
 ### AD-14 — Every mutation carries an Actor
@@ -463,6 +475,7 @@ stateDiagram-v2
 - **Rule:** a snapshot is built in `/data/snapshot.new/`: `VACUUM INTO` writes `pointsman.db`; then every document file the snapshot's rows reference and that is not expired is hard-linked into `documents/` (files under `/data/documents/` never change, AD-9, so a link is a consistent copy at no space cost); the snapshot database is marked "restored" (a `meta` row) and fsynced. Then `/data/snapshot/` becomes `/data/snapshot.previous/` and `snapshot.new` becomes `snapshot`, by renames.
 - **Rule:** `jobs` runs the snapshot and the purges (E03) one after the other, never at the same time. IF free space is below `[store] min_free_mb`, THEN the snapshot is skipped; a failure or a skip is journaled and shown as a notice on every page until a snapshot succeeds (E02-REQ-101; from E03 an incident).
 - **Rule (2026-12-14, E03):** the transaction that journals a failed or skipped snapshot opens `snapshot_failed` while snapshots are on; the next written snapshot, or the revision that turns them off, closes it.
+- **Rule (2026-12-14, E03):** the purges run once a night at `[snapshot] at`, right after the snapshot, also when it is off, skipped or failed. Never at a start, nor when a revision is saved; a night that was missed waits for the next one. Each purge that had something to delete journals `purge.done`. A failure opens `purge_failed`; the next night without one, or the revision that turns the purges off, closes it.
 - **Rule:** the NAS backup copies `/data/snapshot/`; its own versioning keeps the history. The install guide says so, and that the backup's destination and encryption are the installer's duty (RM-I8).
 - **Rule:** the restore procedure, `docs/backup-and-restore.md`, is: stop the container; replace the content of `/data` with the content of a snapshot folder; start. No command is needed.
 - **Rule:** WHEN Pointsman starts on a database marked "restored", it first runs the restart recovery (AD-12), then sets every `queued` document to `held` with reason `restored`, journals `system.restored`, and clears the mark, in one transaction. A person checks each held document's destinations before confirming it.

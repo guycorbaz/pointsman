@@ -14,8 +14,8 @@ use tracing::subscriber::DefaultGuard;
 
 use super::*;
 use crate::auth::{ConfigActor, PersonActor};
-use crate::store::Source;
 use crate::store::tests::raw;
+use crate::store::{Rule, Source};
 use crate::task::Task;
 
 /// In every path and file name of these tests: no log may hold it.
@@ -798,6 +798,108 @@ fn a_discarded_document_does_not_come_back_with_its_source() {
     world.pass(40);
     let held = format!("held duplicate {id}");
     assert_eq!(holds(&world), ["discarded".to_owned(), held]);
+}
+
+/// What a routing, and then a purge, make of the first document.
+fn expire(world: &World) {
+    raw(&world.path("data"))
+        .execute_batch(
+            "UPDATE documents SET state = 'expired';
+             INSERT INTO fingerprints SELECT fingerprint, state_changed_at FROM documents",
+        )
+        .unwrap();
+    let stored = world.store.documents_folder().join(&world.documents()[0]);
+    fs::remove_file(stored).unwrap();
+}
+
+/// Checks that the source of an expired document was taken as a new one, which waits for a
+/// person.
+fn is_taken_again(world: &World, source: &Path) {
+    assert!(!source.exists());
+    let documents = world.documents();
+    assert_eq!(documents.len(), 2);
+    let stored = world.store.documents_folder().join(&documents[1]);
+    assert_eq!(fs::read_to_string(stored).unwrap(), "content");
+    let held = format!("held duplicate {}", documents[0]);
+    assert_eq!(holds(world), ["expired", &held]);
+    assert!(world.events("document.source_reappeared").is_empty());
+    let told = json!({"reason": "duplicate", "duplicate_of": documents[0]});
+    assert_eq!(world.events("document.held"), [told]);
+}
+
+#[test]
+fn the_source_of_an_expired_document_that_comes_back_is_a_new_one() {
+    let mut world = World::new();
+    let source = world.drop_file("scan", "content");
+    let time = modified(&source);
+    world.pass(0);
+    expire(&world);
+    world.restart();
+    bring_back(&source, "content", time);
+    world.pass(20);
+    is_taken_again(&world, &source);
+}
+
+#[test]
+fn a_source_that_stayed_after_its_document_expired_is_a_new_one() {
+    for is_restarted in [false, true] {
+        let mut world = World::new();
+        let source = world.drop_file("scan", "content");
+        set_mode(&world.path("one"), 0o555);
+        world.pass(0);
+        assert!(source.exists());
+        expire(&world);
+        set_mode(&world.path("one"), 0o755);
+        if is_restarted {
+            world.restart();
+        }
+        world.tick(30);
+        assert!(source.exists(), "it is the last copy");
+        world.pass(50);
+        is_taken_again(&world, &source);
+    }
+}
+
+#[test]
+fn an_original_does_not_expire_while_its_source_is_deleted() {
+    let mut world = World::new();
+    let source = world.drop_file("scan", "content");
+    let time = modified(&source);
+    world.pass(0);
+    let id = world.documents().remove(0);
+    let person = PersonActor::local();
+    let nothing = std::collections::HashMap::new();
+    let discard = world.store.discard_document(&id, &nothing, &person);
+    assert!(discard.unwrap().is_some());
+
+    let configuration = format!("store.purge = true\n{}", world.configuration());
+    world
+        .store
+        .activate_confirmed(&configuration, Source::Import, None, &person.into())
+        .unwrap();
+    let revision = world.store.active().unwrap().unwrap();
+    let rule = Rule {
+        revision: revision.number,
+        retention: revision.retention().unwrap(),
+        now: Timestamp::now() + SignedDuration::from_hours(24 * 1000),
+        is_checked: true,
+    };
+    let tries = Arc::new(Mutex::new(Vec::new()));
+    for step in [Step::ReadBack, Step::Delete] {
+        let (store, tries, id) = (world.store.clone(), tries.clone(), id.clone());
+        world.files.before(step, move |_| {
+            let is_expired = store.expire_original(&id, &rule).unwrap();
+            tries.lock().unwrap().push(is_expired);
+            Ok(())
+        });
+    }
+    bring_back(&source, "content", time);
+    world.pass(20);
+    assert!(!source.exists());
+    assert_eq!(*tries.lock().unwrap(), [false, false]);
+    assert_eq!(world.contents(), ["content"]);
+    // Nothing keeps it any more.
+    assert!(world.store.expire_original(&id, &rule).unwrap());
 }
 
 #[test]

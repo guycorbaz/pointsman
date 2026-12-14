@@ -7,6 +7,7 @@
     {% endif %}
     {% if let Some(refusal) = refusal %}{% include "refusal.html" %}{% endif %}
     {% include "banner.html" %}
+    {% include "original.html" %}
     {% if let Some(returned) = returned %}
     <p class="box box-neutral"><span aria-hidden="true">↶</span> {{ returned }}</p>
     <p>
@@ -14,7 +15,6 @@
       <a class="button" href="/history">{{ page.language.text("nav-history") }}</a>
     </p>
     {% else %}
-    <p>{{ kept_until }}</p>
     <form class="form-actions" method="post" action="/discards/{{ id }}/return">
       {% if can_return %}<button class="button button-primary">{{ page.language.text("discard-return") }}</button>{% endif %}
       <a class="button" href="/history">{{ page.language.text("nav-history") }}</a>

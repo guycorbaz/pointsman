@@ -44,6 +44,7 @@ pub fn locate(path: &str) -> Option<(Kind, usize, &str)> {
 pub struct Draft {
     store: String,
     snapshot: String,
+    journal: String,
     /// By kind, in the order of [`Kind::ALL`].
     objects: [Vec<Object>; 4],
 }
@@ -92,6 +93,7 @@ impl Draft {
         Self {
             store: canonical::store(&config.store),
             snapshot: canonical::snapshot(&config.snapshot),
+            journal: canonical::journal(&config.journal),
             objects: [
                 config.destinations.iter().map(destination).collect(),
                 config.queues.iter().map(queue).collect(),
@@ -103,7 +105,7 @@ impl Draft {
 
     pub fn to_toml(&self) -> String {
         let objects = self.objects.iter().flatten();
-        let mut text = canonical::schema() + &self.store + &self.snapshot;
+        let mut text = canonical::schema() + &self.store + &self.snapshot + &self.journal;
         text.extend(objects.map(|object| object.text.as_str()));
         text
     }
@@ -161,15 +163,21 @@ impl Draft {
         neighbour.is_some()
     }
 
-    /// Replaces `[store]` and `[snapshot]`.
+    /// Replaces `[store]`, `[snapshot]` and `[journal]`.
     pub fn set_settings(&mut self, fields: &Fields) {
         let mut store = Writer::table("[store]");
         fields.number(&mut store, "min_free_mb", "store.min_free_mb");
+        fields.flag(&mut store, "purge", "store.purge");
+        fields.number(&mut store, "retention_days", "store.retention_days");
+        fields.number(&mut store, "fingerprint_days", "store.fingerprint_days");
         self.store = store.0;
         let mut snapshot = Writer::table("[snapshot]");
         fields.flag(&mut snapshot, "enabled", "snapshot.enabled");
         fields.optional(&mut snapshot, "at", "snapshot.at");
         self.snapshot = snapshot.0;
+        let mut journal = Writer::table("[journal]");
+        fields.number(&mut journal, "retention_days", "journal.retention_days");
+        self.journal = journal.0;
     }
 
     fn objects(&self, kind: Kind) -> &Vec<Object> {

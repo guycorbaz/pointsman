@@ -3,17 +3,17 @@
 use super::*;
 use crate::config::{Config, parse_toml};
 
-type Pairs<'p> = &'p [(&'p str, &'p str)];
+pub type Pairs<'p> = &'p [(&'p str, &'p str)];
 
 impl App {
     /// Sends a form as a browser does: `encode` ends the lines with CRLF.
-    async fn submit(&self, uri: &str, fields: &[(&str, &str)]) -> Answer {
+    pub async fn submit(&self, uri: &str, fields: &[(&str, &str)]) -> Answer {
         self.send(form_request(uri).body(body(fields)).unwrap())
             .await
     }
 
     /// Saves a form opened on the active revision.
-    async fn save(&self, uri: &str, fields: &[(&str, &str)]) -> Answer {
+    pub async fn save(&self, uri: &str, fields: &[(&str, &str)]) -> Answer {
         let base = self.number().to_string();
         let mut fields = fields.to_vec();
         fields.push(("base_revision", &base));
@@ -29,7 +29,7 @@ impl App {
         self.store.active().unwrap().unwrap().toml.clone()
     }
 
-    fn config(&self) -> Config {
+    pub fn config(&self) -> Config {
         parse_toml(&self.toml(), &[]).unwrap().config
     }
 
@@ -93,7 +93,7 @@ fn body(fields: &[(&str, &str)]) -> Body {
 }
 
 /// The markup of one field, from its control to the end of its notes.
-fn field<'p>(page: &'p str, id: &str) -> &'p str {
+pub fn field<'p>(page: &'p str, id: &str) -> &'p str {
     let start = position(page, &format!("id=\"{id}\""));
     let rest = &page[start..];
     let end = [

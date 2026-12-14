@@ -39,6 +39,7 @@ undo-refused-no-answer = son dossier ne répond pas, ou ne dit pas ce qu'est dev
 undo-refused-no-queue = Non annulé. La file de cet envoi et celle du dossier d'entrée du document ne sont plus dans la configuration ; le document n'a nulle part où revenir. Rien n'a changé.
 undo-refused-config-invalid = Non annulé. La configuration active contient des erreurs ; Pointsman n'annule rien tant qu'elles ne sont pas corrigées. Rien n'a changé.
 undo-outdated = Rien n'a changé : cet envoi ne peut pas, ou plus, être annulé. Cette page montre son état actuel.
+undo-expired = Rien n'a changé : l'original a expiré, et cet envoi ne peut donc plus être annulé.
 undo-busy = Rien n'a changé : le document est en cours d'envoi, ou une autre action le concernant est en cours. Regardez à nouveau dans un moment.
 
 # ---- L'issue d'une annulation ----
@@ -90,6 +91,8 @@ incident-copy-not-taken = Copie non prise
 incident-copy-not-taken-next = Vérifiez que l'application qui reçoit fonctionne. La ligne se ferme peu après la prise de la copie.
 incident-snapshot-failed = Instantané échoué
 incident-snapshot-failed-next = Voyez l'avis sur l'instantané, sur cette page. La ligne se ferme au prochain instantané réussi.
+incident-purge-failed = Suppressions de la nuit échouées
+incident-purge-failed-next = Vérifiez le disque et les droits du dossier de données. Le journal du conteneur en dit plus. Pointsman réessaie chaque nuit. La ligne se ferme quand les suppressions réussissent.
 incident-copy-still-there = Livrée le { $time }, la copie { $file } est toujours dans le dossier.
 # $state est le dernier que Pointsman a vu ; $consumer vaut takes, keeps ou unknown.
 incident-copy =

@@ -136,10 +136,29 @@ help-settings-snapshot =
     .when = Décochez seulement si vous acceptez de perdre les documents en attente avec le dossier de données.
     .safe = Laissez coché.
 help-settings-snapshot-at =
-    .what = L'heure à laquelle Pointsman écrit l'instantané. Elle suit l'horloge du conteneur, qui peut avoir un autre fuseau horaire que vous.
+    .what = L'heure à laquelle Pointsman écrit l'instantané. Elle suit l'horloge du conteneur, qui peut avoir un autre fuseau horaire que vous. Les suppressions de la nuit commencent juste après l'instantané, et à cette heure-là s'il est désactivé.
     .when = Changez-la pour que l'instantané soit fini avant le début de votre sauvegarde.
     .safe = Prenez 02:30, et lancez votre sauvegarde plus tard, par exemple à 04:00.
     .example = 23:15, pour onze heures et quart du soir.
+help-settings-purge =
+    .what = Chaque nuit après l'instantané, Pointsman supprime les originaux, les empreintes et les événements du journal dont la durée est écoulée. Il ne touche jamais aux copies qu'il a livrées. Rien ne fait revenir ce qui est supprimé.
+    .when = Cochez quand vous avez décidé combien de temps les documents peuvent rester ici. Pointsman indique d'abord combien d'originaux la nuit prochaine supprimerait.
+    .safe = Laissez décoché tant que vous n'êtes pas sûr des trois durées.
+help-settings-originals =
+    .what = Le fichier tel qu'il a été pris. Tant que Pointsman l'a, l'historique permet de l'ouvrir, d'annuler son envoi ou de le remettre dans sa file. Ensuite, l'historique dit seulement ce que le document est devenu.
+    .when = Raccourcissez cette durée quand des documents personnels ne doivent pas rester longtemps. Elle va de 7 à 36500 jours.
+    .safe = Prenez 90, soit environ trois mois.
+    .example = 30, pour conserver les originaux un mois.
+help-settings-fingerprints =
+    .what = Une empreinte est un nombre calculé à partir du contenu d'un fichier. Elle indique à Pointsman qu'un fichier a déjà été envoyé, même après la suppression de son original. Personne ne peut reconstituer le fichier à partir d'elle.
+    .when = Allongez cette durée quand les mêmes documents peuvent revenir après plus d'un an. Elle va de 7 à 36500 jours, et doit dépasser celle des originaux.
+    .safe = Prenez 365, soit un an.
+    .example = 730, pour deux ans.
+help-settings-journal =
+    .what = Le journal dit qui a fait quoi, et quand, avec les noms des fichiers. L'historique en est tiré. Ce qui attend encore, ou a un incident ouvert, reste aussi longtemps que nécessaire.
+    .when = Allongez cette durée quand vous devez pouvoir rendre compte d'envois plus anciens. Elle va de 7 à 36500 jours.
+    .safe = Prenez 365, soit un an.
+    .example = 730, pour deux ans.
 
 # ---- The three situations of a destination ----
 

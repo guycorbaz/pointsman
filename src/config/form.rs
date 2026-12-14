@@ -31,6 +31,10 @@ impl Fields {
     pub fn of_settings(config: &Config) -> Self {
         let mut fields = Self::default();
         fields.set("store.min_free_mb", config.store.min_free_mb);
+        fields.set("store.purge", config.store.purge);
+        fields.set("store.retention_days", config.store.retention_days);
+        fields.set("store.fingerprint_days", config.store.fingerprint_days);
+        fields.set("journal.retention_days", config.journal.retention_days);
         fields.set("snapshot.enabled", config.snapshot.enabled);
         fields.set("snapshot.at", &config.snapshot.at);
         fields
@@ -47,6 +51,12 @@ impl Fields {
             Kind::Input => config.inputs.iter().find(|it| it.id == id).map(Self::from),
             Kind::Entry => config.entries.iter().find(|it| it.id == id).map(Self::from),
         }
+    }
+
+    /// Every field with its value.
+    pub fn all(&self) -> impl Iterator<Item = (&str, &str)> {
+        let fields = self.0.iter();
+        fields.map(|(name, value)| (name.as_str(), value.as_str()))
     }
 
     pub fn has(&self, name: &str) -> bool {

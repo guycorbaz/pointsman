@@ -68,11 +68,38 @@
       {% call findings::list(&valid.warnings) %}{% endcall %}
       {% endif %}
       <p><strong>{{ page.language.text("import-replace-warning") }}</strong></p>
+      {% if !valid.purge_warning.is_empty() %}
+      <h3><span aria-hidden="true">⚠</span> {{ page.language.text("purge-confirm-title") }}</h3>
+      {% for text in valid.purge_warning %}
+      <p>{{ text }}</p>
+      {% endfor %}
+      {% endif %}
       <form method="post" action="/config/import/confirm">
         <input type="hidden" name="base_revision" value="{{ valid.base_revision }}">
         <input type="hidden" name="toml" value="{{ valid.toml }}">
+        {% if !valid.purge_warning.is_empty() %}
+        <input type="hidden" name="{{ CONFIRM_PURGE }}" value="yes">
+        <button class="button button-danger">{{ page.language.text("import-replace-purge") }}</button>
+        {% else %}
         <button class="button button-primary">{{ page.language.text("import-replace") }}</button>
+        {% endif %}
         <a class="button" href="/config">{{ page.language.text("configurator-cancel") }}</a>
+      </form>
+    </div>
+    {% when Outcome::Unconfirmed(question) %}
+    <div class="box box-warning" role="alert" tabindex="-1" autofocus>
+      <h2><span aria-hidden="true">⚠</span> {{ page.language.text("purge-confirm-title") }}</h2>
+      {% for text in question.warning %}
+      <p>{{ text }}</p>
+      {% endfor %}
+      <p>{{ page.language.text("purge-confirm-unsaved") }}</p>
+      <form method="post" action="{{ question.action }}">
+        {% for (name, value) in question.fields %}
+        <input type="hidden" name="{{ name }}" value="{{ value }}">
+        {% endfor %}
+        <input type="hidden" name="{{ CONFIRM_PURGE }}" value="yes">
+        <button class="button button-danger">{{ page.language.text("purge-confirm") }}</button>
+        <a class="button" href="{{ question.cancel }}">{{ page.language.text("configurator-cancel") }}</a>
       </form>
     </div>
     {% endmatch %}

@@ -26,9 +26,16 @@ struct Outcome {
 
 /// Runs `pointsman config import -` on `file`.
 fn import(data: &Path, file: &[u8]) -> Outcome {
+    import_with(data, file, &[])
+}
+
+/// Does the same with options.
+fn import_with(data: &Path, file: &[u8], options: &[&str]) -> Outcome {
     let mut command = pointsman("8080")
         .env(DATA, data)
-        .args(["config", "import", "-"])
+        .args(["config", "import"])
+        .args(options)
+        .arg("-")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -354,6 +361,37 @@ fn import_command_reports_every_error_and_stores_only_a_valid_file() {
         assert!(!refused.success);
         assert!(refused.stderr.contains(message), "{}", refused.stderr);
     }
+}
+
+#[test]
+fn import_command_asks_for_an_option_before_anything_is_deleted_earlier() {
+    let data = tempfile::tempdir().unwrap();
+    let option = ["--confirm-purge"];
+    let on = b"schema = 1\nstore.purge = true\n";
+    let shorter = b"schema = 1\nstore.purge = true\nstore.retention_days = 8\n";
+    for (file, told, number) in [(&on[..], "turns on", 1), (&shorter[..], "shortens", 2)] {
+        let refused = import(data.path(), file);
+        assert!(!refused.success);
+        assert_eq!(refused.stdout, "");
+        for text in [
+            told,
+            "No original would be deleted the next night.",
+            "Nothing was imported.",
+            "--confirm-purge",
+        ] {
+            assert!(refused.stderr.contains(text), "{text}: {}", refused.stderr);
+        }
+        // So it was not stored.
+        let added = import_with(data.path(), file, &option);
+        assert!(added.success, "{}", added.stderr);
+        assert_eq!(
+            added.stdout,
+            format!("Imported. Active revision is now {number}.\n")
+        );
+    }
+    let unknown = import_with(data.path(), on, &["--yes"]);
+    assert!(unknown.stderr.contains("usage:"), "{}", unknown.stderr);
+    assert!(!unknown.success);
 }
 
 fn wait_until(mut condition: impl FnMut() -> bool) -> bool {

@@ -242,15 +242,21 @@ Rules:
 
 ### Settings
 
-One form for the values that belong to the whole installation (contract `[store]`, `[snapshot]`; `GET`/`POST /config/settings`; each save is a revision like any other).
+One form for the values that belong to the whole installation (contract `[store]`, `[snapshot]`, and `[journal]` from E03; `GET`/`POST /config/settings`; each save is a revision like any other).
 
 | Field | Control | Default | Help key |
 | --- | --- | --- | --- |
 | Minimum free space for Pointsman's data (MiB) | Number, 100–1048576 | 1024, that is 1 GiB (administrator, 2026-12-12, E02-OQ-26) | `configurator-settings-min-free-help` |
 | Nightly snapshot | Checkbox "Write a snapshot each night" | On | `configurator-settings-snapshot-help` |
 | Snapshot time | Text HH:MM | 02:30 (E02-OQ-26) | `configurator-settings-snapshot-at-help` |
+| Nightly deletions (2026-12-14, E03) | Checkbox "Delete each night what was kept long enough" | Off | `configurator-settings-purge-help` |
+| Period of the originals (E03) | Number of days, 7–36500 | 90 | `configurator-settings-originals-help` |
+| Period of the fingerprints (E03) | Number of days, 7–36500, more than the originals | 365 | `configurator-settings-fingerprints-help` |
+| Period of the journal (E03) | Number of days, 7–36500, at least that of the originals | 365 | `configurator-settings-journal-help` |
 
 WHEN the administrator turns the snapshot off, the warning `configurator-settings-snapshot-off` shows under it and the save is allowed [ASSUMPTION: warning only; no requirement covers it]. E03 adds retention settings to this form.
+
+**Deletions to confirm (2026-12-14, E03):** WHEN a save turns the nightly deletions on, or shortens a period while they are on, the page shows a warning box instead of the form: the new periods, how many originals the next night would delete, that nothing brings them back, and that nothing is saved yet. "Save, and delete each night" (danger button) saves; "Cancel" leads back to the form. The import says the same in its second step, above "Replace the active configuration, and delete each night".
 
 **Ids:** WHEN a person types a label in a new object, the form proposes an id from the label (lowercase letters, digits, single hyphens, 1–48 characters; contract `id_rule`). The person can change the proposed id before the first save. After the first save, the form shows the id as read-only text (contract AD-23; E02-OQ-12 accepted).
 
@@ -316,6 +322,7 @@ Kept in E02: the administrator accepted the joint recommendation on E02-OQ-8 (ep
 - One row per routing, newest first, 50 per page with "Older": time, document file name, entry label, outcome (done, refused, failed, incomplete; "partly delivered" when copies stayed downstream; "remaining copies" for a routing that delivered only the missing copies) with icon and words, actor, and "confirmed by" when a person confirmed a hold.
 - A row opens the routing's details: each destination and its outcome (the `/routings/{id}` fragment); "done" reads "delivered and verified". This is also the target of "See the earlier routing" from a held duplicate.
 - Read-only. No undo, no re-route, no filter in E02.
+- (2026-12-14, E03) A column "Original" tells "Original kept until 14 Mar 2027", "Original kept" while the nightly deletions are off, or "Original expired". Beside it, "Open" when the browser can show the file, "Download" otherwise. The pages of a routing and of a discard say the same. An expired original offers no undo and no return; an older page that asks for one gets a sentence that says why, and the address of its file answers with a plain page.
 - Empty state: "No routing yet."
 
 ## Reserved for later epics
@@ -326,11 +333,11 @@ Decided by the administrator on 2026-12-11, built later. E02 builds none of them
 | --- | --- | --- | --- |
 | Trash (2026-12-13: replaced in E03 by "Discard…", a button-link beside "Skip to next document" that leads to a confirmation page; it is no entry, and the history returns the document. What follows is the earlier decision) | Reserved to the administrator role, with confirmation; "trash is an entry like any other" (John's initiative PRD, Scope) | An entry button shown to the administrator only, last in the list and separated from the others, whose first tap asks an inline confirmation naming the file and the retention (same pattern as the holds). Before E06 the implicit actor holds the administrator's rights (John's OQ-17, proposal) | The entry list and the inline confirmation pattern already exist; nothing else |
 | Per-queue access rights | In v1 (settles OQ-7); E06 (administrator, 2026-12-12) | Nav bar and overview list only the queues a person may see; a queue URL without the right shows E06's permission page; the configurator's Queue form gains "Who may triage this queue" | Queue links and overview rows come from one list, so filtering is one change; the queue form keeps room under its fields |
-| Incidents, including "copy not taken after delay" (2026-12-14: built in E03. The page "Incidents" has one line per problem, with its cause and one sentence on what to do next; lines without document show "–". Every page counts them. The answer to a copy that was not taken is "It stays there…". A partly delivered document has no link to its incident) | Content-free incident when a copy to a "takes" destination is still present after a configured delay | Nav "Incidents" slot (E03/E06); the destination form gains "Expect the file to be taken within … minutes" for "takes" destinations; a partly delivered document links its incident | Hidden nav slot; hidden destination field (see [Destination form](#destination-form) rule 6) |
+| Incidents, including "copy not taken after delay" (2026-12-14: built in E03. The page "Incidents" has one line per problem, with its cause and one sentence on what to do next; lines without document, "Snapshot failed" and "Nightly deletions failed", show "–". Every page counts them. The answer to a copy that was not taken is "It stays there…". A partly delivered document has no link to its incident) | Content-free incident when a copy to a "takes" destination is still present after a configured delay | Nav "Incidents" slot (E03/E06); the destination form gains "Expect the file to be taken within … minutes" for "takes" destinations; a partly delivered document links its incident | Hidden nav slot; hidden destination field (see [Destination form](#destination-form) rule 6) |
 | Security events | E06 (confirmed 2026-12-12): user created, role changed, logins, opening a retained original | Administrator-only page beside the journal export; opening a retained original shows a one-line notice that the opening is recorded | Reserved nav slot, administrator only |
 | Journal export | v1 includes a journal export; journal retention at least as long as the retention of originals; built in E06 (administrator, 2026-12-12) | Administrator-only "Export the journal" with a date range, beside Security events, following the configuration export pattern | None needed in E02 |
 | Alert emails and digest | Content-free emails: only that work is waiting or an error needs handling (CAP-9); the digest carries no age of waiting documents (INV-14). Moved to a new epic E10 "Alerts", with OKR-4 (administrator, 2026-12-12) | E10: email settings in the configurator; no new triage screen | None needed in E02: the overview counts and notices are what an alert points to |
-| Retention of originals (90 days by default) | Initiative decision; setting in E03 | Configurator, E03 settings | As before (E03) |
+| Retention of originals (90 days by default) (2026-12-14: built in E03, off by default, see [Settings](#settings)) | Initiative decision; setting in E03 | Configurator, E03 settings | As before (E03) |
 
 ## Voice and Tone
 

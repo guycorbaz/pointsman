@@ -140,10 +140,29 @@ help-settings-snapshot =
     .when = Turn it off only if you accept losing the waiting documents when the data folder is lost.
     .safe = Leave it on.
 help-settings-snapshot-at =
-    .what = The time of day when Pointsman writes the snapshot. It follows the clock of the container, which may show another time zone than yours.
+    .what = The time of day when Pointsman writes the snapshot. It follows the clock of the container, which may show another time zone than yours. The nightly deletions start right after the snapshot, and at this time when the snapshot is off.
     .when = Change it so that the snapshot is finished before your backup starts.
     .safe = Use 02:30, and start your backup later, for example at 04:00.
     .example = 23:15, for a quarter past eleven in the evening.
+help-settings-purge =
+    .what = Each night after the snapshot, Pointsman deletes the originals, the fingerprints and the journal events whose period is over. It never touches the copies that it delivered. Nothing brings back what was deleted.
+    .when = Turn it on once you have decided how long documents may stay here. Pointsman first tells how many originals the next night would delete.
+    .safe = Leave it off until you are sure of the three periods.
+help-settings-originals =
+    .what = The file as it was taken. While Pointsman has it, the history can open it, undo its routing or return it to its queue. Afterwards, the history only tells what became of the document.
+    .when = Shorten it when personal documents must not stay long. It goes from 7 to 36500 days.
+    .safe = Use 90, about three months.
+    .example = 30, to keep originals for a month.
+help-settings-fingerprints =
+    .what = A fingerprint is a number computed from the content of a file. It tells Pointsman that a file was sent before, also after its original was deleted. Nobody can rebuild the file from it.
+    .when = Lengthen it when the same documents may come back after more than a year. It goes from 7 to 36500 days, and must be longer than the period of the originals.
+    .safe = Use 365, one year.
+    .example = 730, for two years.
+help-settings-journal =
+    .what = The journal tells who did what, and when, with the names of the files. The history is made from it. What still waits, or has an open incident, stays as long as needed.
+    .when = Lengthen it when you must be able to answer for older routings. It goes from 7 to 36500 days.
+    .safe = Use 365, one year.
+    .example = 730, for two years.
 
 # ---- The three situations of a destination ----
 

@@ -14,7 +14,7 @@ use super::take_back::{self, Answer, Demand, Subject, Words};
 use crate::auth::{self, Action, PersonActor, Scope};
 use crate::i18n::Language;
 use crate::routing::{Survey, TakeBackRefusal, UndoAnswer};
-use crate::store::{Error, Routing, UndoState};
+use crate::store::{Error, Original, Routing, UndoState};
 
 /// Why an undo may or may not be offered for a routing.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,6 +41,17 @@ pub fn offer(server: &Server, page: &Page, routing: &Routing) -> Option<Offer> {
 
 fn outdated(id: &str) -> Response {
     go_to(&format!("/routings/{id}?notice=undo-outdated"))
+}
+
+/// The page of a routing that cannot be undone, or not any more.
+fn refused(server: &Server, routing: &Routing) -> Result<Response, Error> {
+    let original = server.store.original(&routing.document_id)?;
+    Ok(match original {
+        Some((.., Original::Expired)) => {
+            go_to(&format!("/routings/{}?notice=undo-expired", routing.id))
+        }
+        _ => outdated(&routing.id),
+    })
 }
 
 fn busy(id: &str) -> Response {
@@ -78,7 +89,7 @@ pub async fn ask(
             return Ok(busy(&id));
         }
         Ok::<_, Error>(match server.desk.survey_undo(&id)? {
-            None => outdated(&id),
+            None => refused(&server, &routing)?,
             Some(survey) => show(page, &routing, survey, false),
         })
     })
@@ -114,7 +125,7 @@ pub async fn confirm(
             {
                 UndoAnswer::Ended => go_to(&format!("/routings/{id}")),
                 UndoAnswer::Busy => busy(&id),
-                UndoAnswer::OutOfDate => outdated(&id),
+                UndoAnswer::OutOfDate => refused(&server, &routing)?,
                 UndoAnswer::Refused(refusal) => show(page, &routing, Err(refusal), false),
                 UndoAnswer::Undecided(survey) => show(page, &routing, Ok(survey), true),
             },

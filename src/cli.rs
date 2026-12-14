@@ -1,4 +1,5 @@
-//! The repair command `pointsman config import -`, for when the web page cannot help.
+//! The repair command `pointsman config import [--confirm-purge] -`, for when the web page
+//! cannot help.
 
 use std::io::Read;
 
@@ -9,8 +10,12 @@ use crate::store::{Activation, ActivationError, Source, Store};
 
 const LANGUAGE: Language = Language::English;
 
-/// Checks and activates the configuration read from `input`.
-pub fn import(store: &Store, input: impl Read) -> Result<(), String> {
+/// The option that stands for the confirmation of a page.
+pub const CONFIRM_PURGE: &str = "--confirm-purge";
+
+/// Checks and activates the configuration read from `input`. One that deletes earlier than
+/// the active one needs `is_confirmed`.
+pub fn import(store: &Store, input: impl Read, is_confirmed: bool) -> Result<(), String> {
     let mut bytes = Vec::new();
     input
         .take(IMPORT_LIMIT as u64 + 1)
@@ -28,12 +33,23 @@ pub fn import(store: &Store, input: impl Read) -> Result<(), String> {
     print(&checked.warnings, text);
 
     let actor = ConfigActor::cli();
-    let message = match store.activate_revision(text, Source::Cli, None, &actor) {
+    let result = if is_confirmed {
+        store.activate_confirmed(text, Source::Cli, None, &actor)
+    } else {
+        store.activate_revision(text, Source::Cli, None, &actor)
+    };
+    let message = match result {
         Ok(Activation::Added { number }) => {
             LANGUAGE.text_with("import-done", [("number", number.to_string())])
         }
         Ok(Activation::Unchanged { .. }) => LANGUAGE.text("import-no-change"),
         Err(ActivationError::Refused(findings)) => return Err(refuse(&findings, text)),
+        Err(ActivationError::Unconfirmed(warning)) => {
+            for text in warning.texts(LANGUAGE) {
+                eprintln!("{text}");
+            }
+            return Err(LANGUAGE.text_with("import-purge-unconfirmed", [("option", CONFIRM_PURGE)]));
+        }
         Err(ActivationError::Store(error)) => return Err(error.to_string()),
     };
     println!("{message}");

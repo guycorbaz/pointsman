@@ -13,12 +13,13 @@ use axum::response::{IntoResponse, Redirect, Response};
 
 use super::form::{EXISTING, ObjectForm, Report, Target, link_to_object};
 use super::{
-    Administrator, FindingLink, Outcome, config_page, editable, message, page_with_form, ready,
+    Administrator, CONFIRM_PURGE, FindingLink, Outcome, Unconfirmed, config_page, editable,
+    message, page_with_form, ready,
 };
 use crate::auth::ConfigActor;
 use crate::config::{self, Code, Config, Draft, Fields, Finding, Kind};
 use crate::i18n::Language;
-use crate::store::{self, Activation, ActivationError, Error, Source};
+use crate::store::{self, Activation, ActivationError, Error, PurgeWarning, Source};
 use crate::web::Server;
 use crate::web::page::{self, Context, Failure, Page, blocking};
 
@@ -280,17 +281,38 @@ impl Edit {
         let text = draft.to_toml();
         let Submission { server, actor, .. } = &self.submission;
         let base = Some(self.base);
-        let result = server
-            .store
-            .activate_revision(&text, Source::Configurator, base, actor);
+        let (store, source) = (&server.store, Source::Configurator);
+        let result = if self.fields.get(CONFIRM_PURGE) == "yes" {
+            store.activate_confirmed(&text, source, base, actor)
+        } else {
+            store.activate_revision(&text, source, base, actor)
+        };
         let context = Arc::new(Context::load(server, actor.actor())?);
         match result {
             Ok(activation) => self.saved(context, change, &draft, edited, &text, &activation),
             Err(ActivationError::Refused(findings)) => {
                 Ok(self.refused(context, change, Some((&draft, edited)), &findings))
             }
+            Err(ActivationError::Unconfirmed(warning)) => Ok(self.unconfirmed(context, &warning)),
             Err(ActivationError::Store(error)) => Err(error),
         }
+    }
+
+    /// Asks for a confirmation, with what was typed. Nothing is saved.
+    fn unconfirmed(self, context: Arc<Context>, warning: &PurgeWarning) -> Response {
+        let language = self.submission.language;
+        let fields = self.fields.all();
+        let fields = fields.filter(|(name, _)| *name != CONFIRM_PURGE);
+        let question = Unconfirmed {
+            warning: warning.texts(language).into(),
+            action: self.target.action(),
+            fields: fields
+                .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                .collect(),
+            cancel: self.target.address(),
+        };
+        let page = Page::new(language, context);
+        config_page(StatusCode::OK, page, Outcome::Unconfirmed(question))
     }
 
     /// Shows the form again with one step added, moved or removed. Nothing is saved.

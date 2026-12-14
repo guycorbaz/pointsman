@@ -12,6 +12,7 @@ use serde::Deserialize;
 use super::banner::Banner;
 use super::condition::Link;
 use super::discard;
+use super::original::Keeping;
 use super::page::{Context, Failure, Page, blocking, message, render};
 use super::undo::{self, Offer};
 use super::{Server, words};
@@ -276,6 +277,7 @@ struct RoutingPage {
     undo_link: Option<Link>,
     /// The document in the queue where an undo put it.
     document_link: Option<Link>,
+    original: Option<Keeping>,
     banner: Option<Banner>,
 }
 
@@ -348,10 +350,16 @@ pub async fn show(
         };
         let notice = match notice.as_deref() {
             Some("undo-outdated") => Some(language.text("undo-outdated")),
+            Some("undo-expired") => Some(language.text("undo-expired")),
             Some("undo-busy") => Some(language.text("undo-busy")),
             _ => None,
         };
+        let original = match routing {
+            Some(routing) => Keeping::of(&server, &page, &document_id, &routing.queue_id)?,
+            None => None,
+        };
         let view = RoutingPage {
+            original,
             file: quote(&file),
             notice,
             undo: detail
@@ -436,6 +444,7 @@ struct HistoryRow {
     outcome: String,
     actor: String,
     confirmed_by: Option<String>,
+    original: Option<Keeping>,
     /// What leads to the undo of this routing, or to the return of the document.
     action: Option<Link>,
 }
@@ -453,32 +462,32 @@ pub async fn history(
     Query(HistoryQuery { before }): Query<HistoryQuery>,
 ) -> Result<Response, Failure> {
     let page = Page::new(language, context);
-    let mut items = {
-        let store = server.store.clone();
+    blocking(language, move || {
         // One more tells whether there are older ones.
-        blocking(language, move || {
-            store.history(before.as_deref(), PAGE_SIZE + 1)
-        })
-        .await?
-    };
-    let has_older = items.len() > PAGE_SIZE;
-    items.truncate(PAGE_SIZE);
-    let last = items.last().filter(|_| has_older);
-    let older = last.map(|last| format!("/history?before={}", last.id()));
-    items.retain(|item| page.may_see(item.queue_id()));
-    let rows = items.iter().map(|item| match item {
-        HistoryItem::Routing(routing) => row(&server, &page, routing),
-        HistoryItem::Discard(discard) => discard_row(&page, discard),
-    });
-    let view = HistoryPage {
-        rows: rows.collect(),
-        page,
-        older,
-    };
-    Ok(render(StatusCode::OK, &view))
+        let mut items = server.store.history(before.as_deref(), PAGE_SIZE + 1)?;
+        let has_older = items.len() > PAGE_SIZE;
+        items.truncate(PAGE_SIZE);
+        let last = items.last().filter(|_| has_older);
+        let older = last.map(|last| format!("/history?before={}", last.id()));
+        items.retain(|item| page.may_see(item.queue_id()));
+        let rows = items.iter().map(|item| {
+            let original = Keeping::of(&server, &page, item.document_id(), item.queue_id())?;
+            Ok(match item {
+                HistoryItem::Routing(routing) => row(&server, &page, routing, original),
+                HistoryItem::Discard(discard) => discard_row(&page, discard, original),
+            })
+        });
+        let view = HistoryPage {
+            rows: rows.collect::<Result<_, Error>>()?,
+            page,
+            older,
+        };
+        Ok::<_, Error>(render(StatusCode::OK, &view))
+    })
+    .await
 }
 
-fn discard_row(page: &Page, discard: &Discard) -> HistoryRow {
+fn discard_row(page: &Page, discard: &Discard, original: Option<Keeping>) -> HistoryRow {
     let language = page.language;
     let address = format!("/discards/{}", discard.id);
     let (mark, outcome) = match &discard.returned {
@@ -490,7 +499,11 @@ fn discard_row(page: &Page, discard: &Discard) -> HistoryRow {
             ('↶', text)
         }
     };
-    let may_return = discard.returned.is_none() && page.may(Action::Discard, &discard.queue_id);
+    let has_expired = original
+        .as_ref()
+        .is_some_and(|original| original.has_expired);
+    let may_return =
+        discard.returned.is_none() && !has_expired && page.may(Action::Discard, &discard.queue_id);
     HistoryRow {
         action: may_return.then(|| Link {
             address: address.clone(),
@@ -505,10 +518,11 @@ fn discard_row(page: &Page, discard: &Discard) -> HistoryRow {
         outcome,
         actor: discard.actor_id.clone(),
         confirmed_by: None,
+        original,
     }
 }
 
-fn row(server: &Server, page: &Page, routing: &Routing) -> HistoryRow {
+fn row(server: &Server, page: &Page, routing: &Routing, original: Option<Keeping>) -> HistoryRow {
     let language = page.language;
     let mark = match routing.state {
         RoutingState::Running => '…',
@@ -556,5 +570,6 @@ fn row(server: &Server, page: &Page, routing: &Routing) -> HistoryRow {
         outcome,
         actor: routing.actor_id.clone(),
         confirmed_by: confirmed_by(language, routing),
+        original,
     }
 }

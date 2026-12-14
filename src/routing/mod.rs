@@ -380,9 +380,9 @@ impl Desk {
         })
     }
 
-    /// Keeps a document for one demand. `None` while it waits to be routed, is routed, or
-    /// is kept for another demand.
-    fn reserve<'a>(&'a self, document_id: &'a str) -> Option<Reserved<'a>> {
+    /// Keeps a document for one demand, or for its purge. `None` while it waits to be routed,
+    /// is routed, or is kept for another demand.
+    pub fn reserve<'a>(&'a self, document_id: &'a str) -> Option<Reserved<'a>> {
         let mut state = self.shared.state();
         if state.tickets.contains_key(document_id) || state.reserved.contains(document_id) {
             return None;
@@ -396,7 +396,7 @@ impl Desk {
 }
 
 /// Lets a document be routed again, whatever ended the demand about it.
-struct Reserved<'a> {
+pub struct Reserved<'a> {
     shared: &'a Shared,
     document_id: &'a str,
 }
