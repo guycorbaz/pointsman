@@ -521,6 +521,7 @@ impl Builder<'_> {
         vec![
             self.mono("path", "destination-path"),
             self.radios("consumer", "destination-consumer", &consumer, "unknown"),
+            self.number("expect_taken_within", "destination-taken-within", None),
             self.checkbox("allow_delete", "destination-allow-delete"),
             self.mono("marker", "destination-marker"),
             self.field("marker_in_parent", "destination-marker-place", place),

@@ -8,6 +8,7 @@ use tower::ServiceExt;
 
 mod configurator;
 mod discard;
+mod incidents;
 mod routing;
 mod undo;
 

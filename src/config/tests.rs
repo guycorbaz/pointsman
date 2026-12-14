@@ -162,6 +162,20 @@ fn error_cases() -> Vec<Case> {
             &[("file_mode.invalid", 5, "destination[0].file_mode")],
         ),
         case(
+            4,
+            "path = \"/nas/archive\"\nconsumer = \"takes\"\nexpect_taken_within = 60",
+            &[(
+                "expect_taken_within.needs_marker",
+                6,
+                "destination[0].expect_taken_within",
+            )],
+        ),
+        case(
+            4,
+            "path = \"/nas/archive\"\nconsumer = \"takes\"\nexpect_taken_within = 60\nmarker = \"..\"",
+            &[("marker.invalid", 7, "destination[0].marker")],
+        ),
+        case(
             11,
             "queue = \"missing\"",
             &[("ref.queue", 11, "input[0].queue")],
@@ -421,13 +435,29 @@ fn risky_settings_are_warned_about_and_accepted() {
             "allow_delete = true\nconsumer = \"keeps\"",
             ("allow_delete.not_takes", 5, "destination[0].allow_delete"),
         ),
+        (
+            "expect_taken_within = 60",
+            (
+                "expect_taken_within.not_takes",
+                5,
+                "destination[0].expect_taken_within",
+            ),
+        ),
+        (
+            "expect_taken_within = 60\nconsumer = \"keeps\"",
+            (
+                "expect_taken_within.not_takes",
+                5,
+                "destination[0].expect_taken_within",
+            ),
+        ),
     ] {
         let text = with_line(4, &format!("path = \"/nas/archive\"\n{settings}"));
         let checked = parse(&text).unwrap();
         assert_eq!(summary(&checked.warnings), [expected], "{settings}");
         assert_eq!(checked.warnings[0].code.severity(), Severity::Warning);
     }
-    let takes = "path = \"/nas/archive\"\nallow_delete = true\nconsumer = \"takes\"";
+    let takes = "path = \"/nas/archive\"\nallow_delete = true\nconsumer = \"takes\"\nexpect_taken_within = 60\nmarker = \".mounted\"";
     assert!(parse(&with_line(4, takes)).unwrap().warnings.is_empty());
 }
 
@@ -519,6 +549,7 @@ watches_subfolders = true
 file_mode = "0664"
 file_group = 100
 copy_timeout = 3600
+expect_taken_within = 43200
 "#;
     for text in [full, VALID] {
         let config = parse(text).unwrap().config;

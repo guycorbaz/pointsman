@@ -25,11 +25,13 @@
           {% for row in rows %}
           <tr>
             <td>{{ row.opened }}</td>
-            <td>{{ row.kind }}</td>
-            <td>{% if let Some(address) = row.address %}<a href="{{ address }}" title="{{ row.name }}">{{ row.short_name }}</a>{% else %}<span title="{{ row.name }}">{{ row.short_name }}</span>{% endif %}</td>
+            <td>{{ row.kind }}{% if let Some(cause) = row.cause %}<p class="muted">{{ cause }}</p>{% endif %}</td>
+            <td>{% if let Some(document) = row.document %}{% if let Some(address) = document.address %}<a href="{{ address }}" title="{{ document.name }}">{{ document.short_name }}</a>{% else %}<span title="{{ document.name }}">{{ document.short_name }}</span>{% endif %}{% else %}–{% endif %}</td>
             <td>{% if let Some(destination) = row.destination %}{{ destination }}{% else %}–{% endif %}{% if let Some(copy) = row.copy %}<p class="muted">{{ copy }}</p>{% endif %}</td>
             <td>
-              {% if row.can_settle %}
+              <p>{{ row.next }}</p>
+              {% match row.settling %}
+              {% when Some(Answers::Correction) %}
               <details class="confirm" data-confirm>
                 <summary class="button">{{ page.language.text("incident-settle") }}</summary>
                 <form method="post" action="/incidents/{{ row.id }}/settle">
@@ -38,7 +40,16 @@
                   <p><button class="button" name="answer" value="kept_there">{{ page.language.text("incident-kept-there") }}</button> {{ page.language.text("incident-kept-there-help") }}</p>
                 </form>
               </details>
-              {% endif %}
+              {% when Some(Answers::StaysThere) %}
+              <details class="confirm" data-confirm>
+                <summary class="button">{{ page.language.text("incident-stays-there") }}</summary>
+                <form method="post" action="/incidents/{{ row.id }}/settle">
+                  <p>{{ page.language.text("incident-stays-there-prompt") }}</p>
+                  <p><button class="button" name="answer" value="kept_there">{{ page.language.text("incident-stays-there-confirm") }}</button></p>
+                </form>
+              </details>
+              {% when None %}
+              {% endmatch %}
               {% if let Some(address) = row.start_again %}<a href="{{ address }}">{{ page.language.text("undo-again") }}</a>{% endif %}
             </td>
           </tr>

@@ -279,17 +279,19 @@ pub struct Delivered {
     pub state: CopyState,
     /// As the destination was described when it received the copy.
     pub consumer: String,
-    /// Whether it has an incident, open or settled: nobody is asked about it again.
+    /// Whether somebody was told to correct its records, settled or not: nobody is asked
+    /// about it again.
     pub is_reported: bool,
 }
 
-const COPY: &str = "copies.id, step_id, copies.destination_id, copies.destination_path,
+pub(super) const COPY: &str = "copies.id, step_id, copies.destination_id, copies.destination_path,
     copies.final_name, already_present, copies.state,
     (SELECT consumer FROM steps WHERE steps.id = step_id),
-    EXISTS (SELECT 1 FROM incidents WHERE incidents.copy_id = copies.id), copies.routing_id";
+    EXISTS (SELECT 1 FROM incidents WHERE incidents.copy_id = copies.id
+        AND incidents.kind = 'correction_needed'), copies.routing_id";
 
 impl Delivered {
-    fn read(row: &Row) -> rusqlite::Result<Self> {
+    pub(super) fn read(row: &Row) -> rusqlite::Result<Self> {
         Ok(Self {
             id: row.get(0)?,
             step_id: row.get(1)?,
@@ -636,8 +638,14 @@ impl Store {
                 }
                 report_left(&transaction, ids, &at, routing, left, actor)?;
                 for copy in &routing.skipped {
-                    // The copy is wanted where it is.
-                    incidents::close_about_copy(&transaction, ids, &at, actor, &copy.id)?;
+                    incidents::close_correction(&transaction, ids, &at, actor, &copy.id)?;
+                    // One that a person left is wanted where it is again. A file that was
+                    // there before stays decided: no other entry asks about it again.
+                    transaction.execute(
+                        "UPDATE copies SET state = 'present', state_changed_at = ?2
+                         WHERE id = ?1 AND state = 'left' AND NOT already_present",
+                        [&copy.id, &at],
+                    )?;
                 }
                 transaction.execute(
                     "UPDATE steps SET state = 'done', ended_at = ?2
@@ -676,6 +684,8 @@ impl Store {
             data,
         };
         record(&transaction, ids, &at, actor, &event)?;
+        let ended = (routing.document_id.as_str(), routing.id.as_str(), state);
+        follow_routing(&transaction, ids, &at, actor, ended)?;
         transaction.commit()?;
         Ok(())
     }
@@ -875,6 +885,8 @@ impl Store {
             }),
         };
         record(&transaction, ids, &at, &Actor::startup(), &event)?;
+        let ended = (recovered.document_id.as_str(), id.as_str(), incomplete);
+        follow_routing(&transaction, ids, &at, &Actor::startup(), ended)?;
         transaction.commit()?;
         Ok(())
     }
@@ -1235,7 +1247,7 @@ fn publish(
     )
 }
 
-fn change(
+pub(super) fn change(
     transaction: &Transaction,
     ids: &mut IdGenerator,
     at: &str,
@@ -1287,10 +1299,30 @@ fn change(
         data,
     };
     record(transaction, ids, at, actor, &event)?;
-    if state == CopyState::Removed {
-        incidents::close_about_copy(transaction, ids, at, actor, &copy.id)?;
+    incidents::follow_copy(transaction, ids, at, actor, &copy.id, state)
+}
+
+/// Opens or closes the incidents of a document whose routing just ended in this state.
+fn follow_routing(
+    transaction: &Transaction,
+    ids: &mut IdGenerator,
+    at: &str,
+    actor: &Actor,
+    (document_id, routing_id, state): (&str, &str, RoutingState),
+) -> rusqlite::Result<()> {
+    let mut close =
+        |kind| incidents::close_about_document(transaction, ids, at, actor, kind, document_id);
+    close(IncidentKind::RoutingOverdue)?;
+    if state == RoutingState::Done {
+        return close(IncidentKind::RouteNotCompleted);
     }
-    Ok(())
+    let subject = Subject {
+        document_id: Some(document_id),
+        routing_id: Some(routing_id),
+        copy: None,
+    };
+    let kind = IncidentKind::RouteNotCompleted;
+    incidents::open(transaction, ids, at, actor, kind, &subject)
 }
 
 /// Opens an incident for each copy that the route leaves out and that stays downstream:
@@ -1308,8 +1340,8 @@ fn report_left(
             continue;
         }
         let subject = Subject {
-            document_id: &routing.document_id,
-            routing_id: &routing.id,
+            document_id: Some(&routing.document_id),
+            routing_id: Some(&routing.id),
             copy: Some(&copy),
         };
         let kind = IncidentKind::CorrectionNeeded;
@@ -1427,34 +1459,32 @@ fn settle(
             [&step.id, state.as_str(), at],
         )?)
     };
-    let copy = |state: CopyState| {
+    let mut copy = |state: CopyState| {
         transaction.execute(
             "UPDATE copies SET state = ?2, state_changed_at = ?3
              WHERE step_id = ?1 AND state IN ('present', 'left')",
             [&step.id, state.as_str(), at],
-        )
+        )?;
+        let copy_id: Option<String> = transaction
+            .query_row(
+                "SELECT id FROM copies WHERE step_id = ?1",
+                [&step.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match copy_id {
+            Some(id) => incidents::follow_copy(transaction, ids, at, actor, &id, state),
+            None => Ok(()),
+        }
     };
     match (step.state, settled) {
         (StepState::Removing, Settled::Unknown) => Ok(()),
         (StepState::Removing, _) => {
             match settled {
-                Settled::Removed => {
-                    let changed = copy(CopyState::Removed)?;
-                    let copy_id: Option<String> = transaction
-                        .query_row(
-                            "SELECT id FROM copies WHERE step_id = ?1",
-                            [&step.id],
-                            |row| row.get(0),
-                        )
-                        .optional()?;
-                    if let Some(id) = copy_id {
-                        incidents::close_about_copy(transaction, ids, at, actor, &id)?;
-                    }
-                    changed
-                }
+                Settled::Removed => copy(CopyState::Removed)?,
                 Settled::Published(state) if state != CopyState::Present => copy(state)?,
-                _ => 0,
-            };
+                _ => {}
+            }
             if settled != Settled::Removed {
                 transaction.execute(
                     "UPDATE steps SET staging_path = NULL WHERE id = ?1",

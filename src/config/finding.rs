@@ -66,6 +66,7 @@ codes! {
     PathInputOverlap Error "path.input_overlap",
     StagingInsideWatchedDestination Error "staging.inside_watched_destination",
     MarkerInvalid Error "marker.invalid",
+    ExpectTakenWithinNeedsMarker Error "expect_taken_within.needs_marker",
     GlobInvalid Error "glob.invalid",
     RouteAction Error "route.action",
     RouteNoCopy Error "route.no_copy",
@@ -79,6 +80,7 @@ codes! {
     StagingOtherMount Warning "staging.other_mount",
     StagingInsideDestination Warning "staging.inside_destination",
     AllowDeleteNotTakes Warning "allow_delete.not_takes",
+    ExpectTakenWithinNotTakes Warning "expect_taken_within.not_takes",
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

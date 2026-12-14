@@ -72,14 +72,25 @@ document-badge-undone = Envoi annulé
 
 incidents-title = Incidents
 incidents-empty = Aucun incident ouvert.
-incidents-help = Pointsman n'agit que sur des fichiers dans des dossiers. Le responsable de chaque application qui reçoit y corrige ses données, puis dit ici comment l'affaire a été réglée.
+incidents-help = Chaque ligne demande l'attention de quelqu'un. Quand Pointsman peut constater que l'affaire est terminée, il ferme lui-même la ligne.
 incidents-opened = Ouvert
 incidents-kind = Nature
 incidents-document = Document
 incidents-destination = Destination
 incidents-action = Action
 incident-correction-needed = Correction nécessaire
+incident-correction-needed-next = Le responsable de l'application qui reçoit y corrige ses données, puis dit ici comment l'affaire a été réglée.
 incident-undo-incomplete = Annulation non terminée
+incident-undo-incomplete-next = Reprenez l'annulation. Jusqu'à sa fin, le document compte comme envoyé.
+incident-route-not-completed = Document non envoyé
+incident-route-not-completed-next = Corrigez ce qui empêche l'envoi, puis ouvrez le document et choisissez à nouveau l'entrée.
+incident-routing-overdue = Envoi trop long
+incident-routing-overdue-next = Vérifiez que les destinations de cet envoi répondent. La ligne se ferme quand l'envoi se termine.
+incident-copy-not-taken = Copie non prise
+incident-copy-not-taken-next = Vérifiez que l'application qui reçoit fonctionne. La ligne se ferme peu après la prise de la copie.
+incident-snapshot-failed = Instantané échoué
+incident-snapshot-failed-next = Voyez l'avis sur l'instantané, sur cette page. La ligne se ferme au prochain instantané réussi.
+incident-copy-still-there = Livrée le { $time }, la copie { $file } est toujours dans le dossier.
 # $state est le dernier que Pointsman a vu ; $consumer vaut takes, keeps ou unknown.
 incident-copy =
     { $state ->
@@ -99,6 +110,9 @@ incident-removed-there = Supprimé là-bas
 incident-removed-there-help = Pointsman peut y livrer à nouveau le document.
 incident-kept-there = Gardé là-bas
 incident-kept-there-help = Pointsman compte toujours la copie comme livrée.
+incident-stays-there = Elle reste là…
+incident-stays-there-prompt = Pointsman n'attend alors plus que cette copie soit prise. Il la compte toujours comme livrée.
+incident-stays-there-confirm = La copie reste là
 incident-settled = L'incident est réglé.
 incident-already-closed = Rien n'a changé : cet incident était déjà clos.
 incident-busy = Rien n'a changé : le document est en cours d'envoi, ou une autre action le concernant est en cours. Réessayez dans un moment.

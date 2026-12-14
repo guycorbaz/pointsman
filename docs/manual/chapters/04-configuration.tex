@@ -83,6 +83,8 @@ Its settings say what the receiving application does with the files. Pointsman's
   \item \ui{Pointsman may remove its own unchanged copies here without asking} applies after a failed routing and in an undo. When it is off, Pointsman asks.
   \item A deleted file is gone. The recycle bin of a NAS usually catches only what is deleted over the network.
   \item When another file has the same name, Pointsman adds a number, or refuses to deliver if you chose so.
+  \item \ui{Expect each file to be taken within (minutes, optional)} reports a copy that nobody took in time (section~\ref{sec:incidents}). It works only where the application takes each file away, and it needs a marker file.
+  \item When you set this delay for the first time, older copies that are still in the folder are reported too.
 \end{itemize}
 
 \section{The marker file and the staging folder}

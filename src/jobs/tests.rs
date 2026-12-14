@@ -14,7 +14,7 @@ use super::*;
 use crate::auth::PersonActor;
 use crate::intake::tests::{Fake, Log};
 use crate::store::tests::{add_document, add_duplicate, leave_queue, raw};
-use crate::store::{Hold, Return, SnapshotHistory, Source};
+use crate::store::{Hold, IncidentKind, Return, SnapshotHistory, Source};
 
 /// In every path and file name of these tests: no log may hold it.
 const SECRET: &str = "SECRET";
@@ -595,6 +595,53 @@ fn low_space_skips_the_snapshot() {
     world.files.set_free_space(GIB);
     world.at("2026-12-15T01:30:00Z");
     assert_eq!(world.history().failure, None);
+}
+
+#[test]
+fn a_failed_snapshot_has_one_incident_until_one_succeeds_or_they_are_turned_off() {
+    let mut world = World::with_snapshot();
+    let kinds = |world: &World| -> Vec<IncidentKind> {
+        let incidents = world.store.open_incidents().unwrap().into_iter();
+        incidents
+            .map(|incident| {
+                assert!(incident.document.is_none() && incident.routing_id.is_none());
+                incident.kind
+            })
+            .collect()
+    };
+    let failed = [IncidentKind::SnapshotFailed];
+    world.files.set_free_space(GIB - 1);
+    for day in 14..16 {
+        world.at(&format!("2026-12-{day}T01:30:00Z"));
+        assert_eq!(kinds(&world), failed);
+    }
+    assert_eq!(world.events("snapshot.failed").len(), 2);
+    assert_eq!(world.events("incident.opened").len(), 1);
+    world.files.set_free_space(GIB);
+    world.at("2026-12-16T01:30:00Z");
+    assert!(kinds(&world).is_empty());
+    let resolved = &world.events("incident.resolved")[0];
+    assert_eq!(resolved["kind"], "snapshot_failed");
+    assert_eq!(resolved["answer"], Value::Null);
+
+    world.files.set_free_space(GIB - 1);
+    world.at("2026-12-17T01:30:00Z");
+    // A change that leaves them on changes nothing.
+    world.activate("snapshot.at = \"03:00\"");
+    assert_eq!(kinds(&world), failed);
+    world.activate("snapshot.enabled = false");
+    assert!(kinds(&world).is_empty());
+    let closed_by = world.query::<String>(
+        "SELECT actor_id FROM journal_events WHERE kind = 'incident.resolved' ORDER BY id",
+    );
+    assert_eq!(closed_by, ["jobs", "local"]);
+
+    // One that ends after they were turned off: nothing would ever close its incident.
+    let outcome = SnapshotOutcome::Failed(SnapshotFailure::Other);
+    let at = "2026-12-17T02:00:00Z".parse().unwrap();
+    world.store.record_snapshot(outcome, at).unwrap();
+    assert!(kinds(&world).is_empty());
+    assert_eq!(world.events("snapshot.failed").len(), 4);
 }
 
 #[test]

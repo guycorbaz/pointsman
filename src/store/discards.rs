@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
 use super::documents::{DUPLICATE, RESTORED};
+use super::incidents::{self, IncidentKind};
 use super::journal::{Event, record};
 use super::routings::{CopyState, delivered, one, revision_id};
 use super::undos::{CopyOutcome, UndoneCopy, settle_copies, told_outcomes};
@@ -112,6 +113,10 @@ impl Store {
             }
         }
         let copies = settle_copies(&transaction, ids, &at, actor, (document_id, None), &told)?;
+        // Also for a copy that was there before Pointsman, whose state does not change.
+        for kind in [IncidentKind::RouteNotCompleted, IncidentKind::CopyNotTaken] {
+            incidents::close_about_document(&transaction, ids, &at, actor, kind, document_id)?;
+        }
 
         let id = ids.next(&transaction)?;
         transaction.execute(

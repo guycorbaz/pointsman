@@ -4,9 +4,7 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::store::tests::routings;
-use crate::store::{
-    CopyOutcome, IncidentKind, SettledAs, Settling, UndoState, UndoStop, UndoneCopy,
-};
+use crate::store::{CopyOutcome, SettledAs, Settling, UndoState, UndoStop, UndoneCopy};
 
 pub(super) const ALLOWED: &str = "allow_delete = true";
 
@@ -27,7 +25,7 @@ impl World {
     }
 
     /// Undoes a routing with a choice for the copies at these destinations.
-    fn undo(&self, routing: &str, choices: &[(&str, CopyChoice)]) -> UndoAnswer {
+    pub(super) fn undo(&self, routing: &str, choices: &[(&str, CopyChoice)]) -> UndoAnswer {
         let document = self.store.routing(routing).unwrap().unwrap();
         let copies = self.store.copies(&document.routing.document_id).unwrap();
         let choice = |copy: &Delivered| {
@@ -324,6 +322,13 @@ fn a_destination_that_is_not_ready_refuses_the_undo() {
     let mut world = World::with(ALLOWED, &settings, "");
     fs::write(world.path("two/.mounted"), "").unwrap();
     let (_, routing) = world.routed("both");
+    // Long enough for a slow machine: only the folder that hangs may pass it.
+    let timing = Timing {
+        page: Duration::from_secs(1),
+        ..TIMING
+    };
+    let files = Arc::new(world.files.clone());
+    world.executor = Executor::with(world.store.clone(), files, timing).0;
     let refused = |world: &World, obstacle: Obstacle| {
         let before = world.everything();
         let expected = TakeBackRefusal::Destinations(vec![("two".to_owned(), obstacle)]);
@@ -343,11 +348,11 @@ fn a_destination_that_is_not_ready_refuses_the_undo() {
     fs::rename(world.path("away"), world.path("two")).unwrap();
     world.files.plan(|op, path| {
         let hangs = op == Op::IsFolder && path.ends_with("two");
-        hangs.then_some(Fault::Slow(Duration::from_millis(500)))
+        hangs.then_some(Fault::Slow(Duration::from_secs(8)))
     });
     let start = Instant::now();
     refused(&world, Obstacle::NoAnswer);
-    assert!(start.elapsed() < Duration::from_secs(1));
+    assert!(start.elapsed() < Duration::from_secs(6));
     world.files.clear();
     world.undone(&routing, &[]);
 }
@@ -799,14 +804,16 @@ fn a_copy_left_by_another_entry_has_one_incident() {
     let again = world.route(&document, "only-three").routing;
     assert_eq!(again.state, RoutingState::Done);
     assert_eq!(world.incidents(), [correction("one")]);
-    assert_eq!(world.events("incident.opened").len(), 1);
+    let kind = IncidentKind::CorrectionNeeded;
+    assert_eq!(world.incident_events("incident.opened", kind).len(), 1);
 
     // A removal closes it.
     world.undone(&again.id, &all);
     remove(&world, &document);
     assert!(world.names("one").is_empty());
     assert!(world.incidents().is_empty());
-    assert_eq!(world.events("incident.resolved")[0]["answer"], Value::Null);
+    let resolved = &world.incident_events("incident.resolved", kind)[0];
+    assert_eq!(resolved["answer"], Value::Null);
 
     // Settled as kept there: it never opens again.
     let mut world = World::new();

@@ -99,6 +99,7 @@ config-path-loop = This creates a loop: { $path } and the input { $input } are t
 config-path-input-overlap = The input folder { $path } lies at or inside input { $other }. Choose a folder outside it.
 config-staging-inside-watched-destination = The staging folder { $path } lies inside the destination, and the application there also watches subfolders: it would pick up unfinished copies. Use a folder next to the destination.
 config-marker-invalid = The marker { $marker } must be a relative path without . or .. . Correct it, for example to .mounted.
+config-expect-taken-within-needs-marker = This delay needs a marker file: without one, Pointsman may take the empty folder of an unmounted share for copies that were taken. Set a marker file, or remove the delay.
 config-glob-invalid = The ignore pattern { $pattern } is not valid: { $detail }. Correct it, or remove it.
 config-route-action = Each route step must be exactly one of copy or release. Give each step one action: copy with a destination, or release = true.
 config-route-no-copy = The route must copy to at least one destination. Add a copy step.
@@ -121,3 +122,4 @@ config-path-missing-now = This folder does not exist now. Create it, mount its s
 config-staging-other-mount = The staging folder is not under the same mount as the destination; routings to it will be refused. Mount one parent folder that holds both.
 config-staging-inside-destination = The staging folder lies inside the destination. An application that also watches subfolders may pick up unfinished copies. Choose a folder next to the destination: it is safer.
 config-allow-delete-not-takes = Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing, or when a routing is undone or a document discarded, without asking anyone. Turn this off if anybody relies on files here.
+config-expect-taken-within-not-takes = This delay has no effect, because files here are not known to be taken away. Remove it, or say that the receiving application takes each file away.

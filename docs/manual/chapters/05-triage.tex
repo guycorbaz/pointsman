@@ -161,28 +161,37 @@ If the application already imported the document, its owner corrects it there.
 
 \concept
 The page \ui{Incidents} lists what a person must look at. Its number shows at the top of every page.
+Most lines close by themselves when their cause is gone.
 
-\begin{description}
-  \item[\ui{Correction needed}] A copy stayed in a destination or was taken, although its routing was undone or changed.
-  \item[\ui{Undo not finished}] An undo stopped before its end.
-\end{description}
+\begin{tabularx}{\linewidth}{@{}XXX@{}}
+  \toprule
+  \tablehead{The line} & \tablehead{What happened} & \tablehead{It closes} \\
+  \midrule
+  \ui{Not routed} & A routing was refused, failed or was interrupted & when the document is routed or discarded \\
+  \ui{Routing takes too long} & A destination does not answer & when the routing ends \\
+  \ui{Copy not taken} & A copy is still in the folder after the delay of its destination & when the copy is gone, or with your answer \\
+  \ui{Snapshot failed} & Pointsman could not write its nightly snapshot & with the next good snapshot \\
+  \ui{Undo not finished} & An undo stopped before its end & when the undo ends \\
+  \ui{Correction needed} & A copy stayed in a destination or was taken, although its routing was undone or changed & with your answer, or when a new routing uses the copy \\
+  \bottomrule
+\end{tabularx}
 
 \howto
 \begin{steps}
-  \item Open the receiving application and correct its records.
-  \item Open \ui{Incidents} in Pointsman and click \ui{Settle…} beside the copy.
-  \item Click \ui{Removed there} if the document is no longer in the application.
-  \item Click \ui{Kept there} if it stays in the application.
-  \item For an unfinished undo, click \ui{Start the undo again} instead.
+  \item Open \ui{Incidents} and read the sentence in the column \ui{Action}. It says what to do.
+  \item For \ui{Correction needed}, first correct the records in the receiving application. Then click \ui{Settle…}.
+  \item Click \ui{Removed there} if the document is no longer in the application, or \ui{Kept there} if it stays.
+  \item For \ui{Copy not taken}, check the receiving application. If the copy must stay, click \ui{It stays there…}.
 \end{steps}
-\screenshot{incidents}{An incident and its two answers}
+\screenshot{incidents}{Incidents and their answers}
 
 \rules
 \begin{itemize}
   \item After \ui{Removed there}, the next routing delivers the document there again.
   \item After \ui{Kept there}, the copy goes on counting as delivered. Pointsman does not copy it again.
+  \item Pointsman never deletes a copy because nobody took it. It looks again about once a minute.
+  \item While a destination cannot be reached, its lines do not change.
   \item Pointsman cannot check your answer, and an answer cannot be changed.
-  \item Pointsman closes an incident by itself when it removes the copy, or when a new routing counts on it.
 \end{itemize}
 
 \section{Deliver a copy again}

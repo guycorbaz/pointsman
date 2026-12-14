@@ -113,6 +113,7 @@ impl Fields {
                 self.optional(&mut text, "file_mode", "file_mode");
                 self.number(&mut text, "file_group", "file_group");
                 self.number(&mut text, "copy_timeout", "copy_timeout");
+                self.number(&mut text, "expect_taken_within", "expect_taken_within");
             }
             Kind::Queue => text.string("label", self.get("label")),
             Kind::Input => {
@@ -207,6 +208,9 @@ impl From<&Destination> for Fields {
             fields.set("file_group", group);
         }
         fields.set("copy_timeout", destination.copy_timeout);
+        if let Some(delay) = destination.expect_taken_within {
+            fields.set("expect_taken_within", delay);
+        }
         fields
     }
 }

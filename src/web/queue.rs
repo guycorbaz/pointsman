@@ -363,8 +363,8 @@ fn entry_button(
     }
 }
 
-/// "Last routing refused at …", for the header of a document.
-fn last_outcome(page: &Page, last: &Routing) -> Option<String> {
+/// "Last routing refused at …", for the header of a document and the list of incidents.
+pub fn last_outcome(page: &Page, last: &Routing) -> Option<String> {
     let language = page.language;
     let time = ("time", words::time(language, &last.started_at));
     let code = Banner::key(last.reason.as_deref().unwrap_or("io_error"));

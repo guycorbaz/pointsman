@@ -179,12 +179,14 @@ fn a_discard_treats_each_copy_as_the_person_chose() {
     assert_eq!(outcomes, expected);
     assert!(world.names("one").is_empty());
     assert_eq!(world.names("two"), [NAME]);
-    assert!(world.incidents().contains(&correction("two")));
-    assert_eq!(world.events("incident.opened").len(), 1);
+    // Nobody has to route it any more.
+    assert_eq!(world.incidents(), [correction("two")]);
+    let opened = world.incident_events("incident.opened", IncidentKind::CorrectionNeeded);
+    assert_eq!(opened.len(), 1);
     assert_eq!(world.events("copy.left").len(), 1);
     let incident = &world.store.open_incidents().unwrap()[0];
     assert_eq!(incident.routing_id, Some(failed));
-    assert!(!incident.is_queued);
+    assert!(!incident.document.as_ref().unwrap().is_queued);
     // The copy that stayed is delivered, once the document is back.
     world.returned(&discard);
     assert_eq!(world.incidents(), [correction("two")]);
@@ -214,11 +216,12 @@ fn a_copy_that_cannot_be_removed_keeps_the_document_in_its_queue() {
     assert_eq!(destination, "one");
     assert_eq!(world.state(&document), "queued");
     assert_eq!(world.names("one"), [NAME]);
-    assert!(world.incidents().is_empty());
+    assert_eq!(world.incidents(), [(IncidentKind::RouteNotCompleted, None)]);
     assert!(world.events("document.discarded").is_empty());
     world.files.clear();
     let (_, outcomes) = world.discarded(&document, &REMOVE_ONE);
     assert_eq!(outcomes, owned(&[("one", CopyOutcome::Removed)]));
+    assert!(world.incidents().is_empty());
 
     // A configuration with errors only stops a document that has copies.
     let mut world = World::new();

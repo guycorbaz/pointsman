@@ -13,10 +13,11 @@ use crate::auth::ConfigActor;
 use crate::config::Code;
 use crate::intake::tests::Log;
 use crate::store::tests::{add_file, raw};
-use crate::store::{ActivationError, CopyChoice, Detail, RoutingState, Source};
+use crate::store::{ActivationError, CopyChoice, Detail, IncidentKind, RoutingState, Source};
 
 mod discard;
 mod undo;
+mod watch;
 
 const CONTENT: &[u8] = b"the content of a document";
 const NAME: &str = "secret scan.pdf";
@@ -30,6 +31,8 @@ const TIMING: Timing = Timing {
     beat: Duration::from_millis(20),
     silence: Duration::from_secs(60),
     margin: Duration::from_millis(100),
+    // At every tick.
+    look: Duration::ZERO,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +47,7 @@ enum Op {
     SyncFolder,
     SetAside,
     Remove,
+    Size,
 }
 
 enum Fault {
@@ -114,6 +118,9 @@ impl DestFs for Fake {
     }
     fn is_folder(&self, path: &Path) -> io::Result<bool> {
         self.run(Op::IsFolder, path, || System.is_folder(path))
+    }
+    fn size(&self, path: &Path) -> io::Result<Option<u64>> {
+        self.run(Op::Size, path, || System.size(path))
     }
     fn create(&self, part: &Path) -> io::Result<File> {
         self.run(Op::Create, part, || System.create(part))
@@ -203,6 +210,8 @@ impl World {
         for folder in ["data", "one", "two", "three", "staging"] {
             fs::create_dir(root.path().join(folder)).unwrap();
         }
+        // For the destinations whose marker is in the folder above.
+        fs::write(root.path().join(".watched"), b"").unwrap();
         let store = Arc::new(Store::open(&root.path().join("data")).unwrap());
         let files = Fake::default();
         let (executor, _) = Executor::with(store.clone(), Arc::new(files.clone()), TIMING);
@@ -311,6 +320,13 @@ impl World {
             .unwrap()
             .map(|data| serde_json::from_str(&data.unwrap()).unwrap())
             .collect()
+    }
+
+    /// The data of the events of this kind about the incidents of this one.
+    fn incident_events(&self, event: &str, kind: IncidentKind) -> Vec<Value> {
+        let mut events = self.events(event);
+        events.retain(|event| event["kind"] == kind.as_str());
+        events
     }
 
     /// The destination, state and origin of every copy.

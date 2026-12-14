@@ -34,7 +34,7 @@ pub struct Context {
     pub snapshot: Option<SnapshotNotice>,
     /// What the executor of the routings does.
     pub routing: Option<Health>,
-    /// How many incidents are open, in the queues the actor may see.
+    /// How many incidents are open, in the queues the actor may see and about Pointsman.
     pub incidents: u64,
 }
 
@@ -126,7 +126,10 @@ impl Context {
         let incidents = server.store.open_incident_counts()?;
         let incidents = incidents
             .iter()
-            .filter(|(queue, _)| auth::may(actor, Action::View, Scope::Queue(queue)))
+            .filter(|(queue, _)| {
+                let queue = queue.as_ref();
+                queue.is_none_or(|queue| auth::may(actor, Action::View, Scope::Queue(queue)))
+            })
             .map(|(_, count)| count)
             .sum();
         Ok(Self {

@@ -12,8 +12,9 @@ mod fs;
 mod recovery;
 mod tools;
 mod undo;
+mod watch;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -21,7 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use tokio::sync::watch;
+use tokio::sync::watch as signal;
 
 use crate::auth::PersonActor;
 use crate::config::{Config, Destination, Entry, OnNameTaken};
@@ -36,6 +37,7 @@ use fs::{DestFs, Look, Place, Published, Rights, System};
 pub use tools::Removal;
 use tools::Tools;
 pub use undo::{SettlingAnswer, UndoAnswer};
+pub use watch::Watch;
 
 /// How many names are tried for a copy: the document's own, then ` (2)` to ` (99)`.
 const NAMES: u32 = 99;
@@ -60,6 +62,8 @@ pub struct Timing {
     silence: Duration,
     /// What a routing may take beyond the deadlines of its copies.
     margin: Duration,
+    /// Between two looks at the copies that somebody should have taken.
+    look: Duration,
 }
 
 impl Default for Timing {
@@ -72,6 +76,7 @@ impl Default for Timing {
             beat: Duration::from_secs(10),
             silence: Duration::from_secs(60),
             margin: Duration::from_secs(60),
+            look: Duration::from_secs(60),
         }
     }
 }
@@ -99,7 +104,7 @@ pub struct Ticket {
     pub document_id: String,
     pub entry_id: String,
     pub entry_label: String,
-    outcome: watch::Receiver<Option<Outcome>>,
+    outcome: signal::Receiver<Option<Outcome>>,
 }
 
 impl Ticket {
@@ -125,7 +130,7 @@ struct Job {
     decisions: Decisions,
     person: PersonActor,
     chosen_at: Timestamp,
-    answer: watch::Sender<Option<Outcome>>,
+    answer: signal::Sender<Option<Outcome>>,
 }
 
 #[derive(Default)]
@@ -155,6 +160,9 @@ struct Running {
 
 struct Shared {
     tools: Tools,
+    /// For the looks at late copies, by destination. They are apart, so that one that hangs
+    /// is known by its destination.
+    watched: Mutex<BTreeMap<String, Arc<Tools>>>,
     state: Mutex<State>,
     heartbeat: Mutex<Instant>,
     bell: Sender<()>,
@@ -170,6 +178,10 @@ impl Shared {
             .heartbeat
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Instant::now();
+    }
+
+    fn watched(&self) -> MutexGuard<'_, BTreeMap<String, Arc<Tools>>> {
+        self.watched.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -250,7 +262,7 @@ impl Desk {
             return Ok(Submission::Overtaken(last.id));
         }
         let routing_id = store.reserve_routing(document_id, entry)?;
-        let (answer, outcome) = watch::channel(None);
+        let (answer, outcome) = signal::channel(None);
         let ticket = Ticket {
             routing_id,
             document_id: document_id.to_owned(),
@@ -320,10 +332,12 @@ impl Desk {
             }
             Some(_) => Activity::Running,
         };
+        let watched = self.shared.watched();
+        let watched: usize = watched.values().map(|tools| tools.abandoned()).sum();
         Health {
             activity,
             running: running.map(|(running, id)| (id, running.since.elapsed())),
-            abandoned: self.shared.tools.abandoned(),
+            abandoned: self.shared.tools.abandoned() + watched,
         }
     }
 
@@ -491,6 +505,7 @@ impl Executor {
         let (bell, rung): (Sender<()>, Receiver<()>) = mpsc::channel();
         let shared = Shared {
             tools: Tools::new(store, files, timing),
+            watched: Mutex::default(),
             state: Mutex::default(),
             heartbeat: Mutex::new(Instant::now()),
             bell: bell.clone(),
@@ -507,6 +522,11 @@ impl Executor {
         Desk {
             shared: self.shared.clone(),
         }
+    }
+
+    /// The task that looks for what lasts too long.
+    pub fn watch(&self) -> Watch {
+        Watch::new(self.shared.clone())
     }
 
     /// Ends the routings that the last stop cut short, and closes its undos. Must run

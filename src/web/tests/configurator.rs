@@ -614,6 +614,53 @@ async fn a_warning_is_saved_and_shows_under_its_field() {
 }
 
 #[tokio::test]
+async fn the_delay_for_taking_a_file_is_saved_and_withdrawn() {
+    let (app, root) = App::furnished();
+    let first = format!("{}/first", root.path().to_str().unwrap());
+    let mut typed = vec![
+        ("path", first.as_str()),
+        ("consumer", "takes"),
+        ("expect_taken_within", "1440"),
+    ];
+    let uri = "/config/destination/first";
+    let page = app.save(uri, &typed).await;
+    assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY);
+    contains_all(
+        field(&page.body, "field-expect-taken-within"),
+        &["This delay needs a marker file", "or remove the delay."],
+    );
+    typed.push(("marker", ".mounted"));
+    let page = app.save(uri, &typed).await;
+    assert!(!page.body.contains("note-warning"), "{}", page.body);
+    assert_eq!(app.config().destinations[0].expect_taken_within, Some(1440));
+    let export = app.get("/config/export").await.body;
+    contains_all(&export, &["\nexpect_taken_within = 1440\n"]);
+    let page = app.get(uri).await.body;
+    let shown = field(&page, "field-expect-taken-within");
+    contains_all(shown, &["value=\"1440\""]);
+
+    // It has no effect where files stay, and the form says so.
+    typed[1].1 = "keeps";
+    let page = app.save(uri, &typed).await.body;
+    contains_all(
+        field(&page, "field-expect-taken-within"),
+        &["note-warning", "This delay has no effect"],
+    );
+    for wrong in ["0", "43201", "1.5", "-1"] {
+        typed[2].1 = wrong;
+        let page = app.save(uri, &typed).await;
+        assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY, "{wrong}");
+        contains_all(
+            field(&page.body, "field-expect-taken-within"),
+            &["expect_taken_within must be"],
+        );
+    }
+    typed[2].1 = "";
+    app.save(uri, &typed).await;
+    assert_eq!(app.config().destinations[0].expect_taken_within, None);
+}
+
+#[tokio::test]
 async fn a_new_destination_opens_with_its_defaults() {
     let app = App::empty();
     let page = app.get("/config/destination/new").await.body;
@@ -628,6 +675,9 @@ async fn a_new_destination_opens_with_its_defaults() {
     let allow_delete = field(&page, "field-allow-delete");
     assert!(!allow_delete.contains("checked"), "{allow_delete}");
     contains_all(field(&page, "field-copy-timeout"), &["placeholder=\"300\""]);
+    let delay = field(&page, "field-expect-taken-within");
+    contains_all(delay, &[" value=\"\""]);
+    contains_all(&page, &["(minutes, optional)", "1440, which is one day."]);
     contains_all(&page, &["<details class=\"advanced\">", "data-proposed-id"]);
     assert!(!page.contains("formaction"), "nothing to remove");
 }

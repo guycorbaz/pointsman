@@ -6,6 +6,7 @@
 # 2026-12-13: the administrator decided that Pointsman never delivers twice by itself; code `uncertain` and kind `routing.settled` added with S3.
 # 2026-12-13: E03 (undo story) adds the kinds routing.undone, routing.undo_incomplete, incident.opened and incident.resolved, the undo and incident routes, and names the undo in allow_delete.not_takes.
 # 2026-12-13: E03 (discard story) adds the kinds document.discarded and document.returned, in place of the reserved name document.trashed, the discard routes, and names the discard in allow_delete.not_takes.
+# 2026-12-14: E03 (incident story) adds the key destination.expect_taken_within with its error and its warning, and the incident kinds route_not_completed, routing_overdue, copy_not_taken and snapshot_failed.
 # extend it in the change that adds a key, a kind or a route (spine AD-6). Ids, codes and kinds
 # listed here are stable once released. Every example value is a placeholder (INV-12).
 
@@ -22,7 +23,7 @@ configuration:
     - "Top-level order: schema, [store], [snapshot], then [[destination]], [[queue]], [[input]], [[entry]] (dependency order)."
     - "Within a table, keys in the order listed below; arrays keep their configured order."
     - "Every optional key with a default is written with its effective value, so [store] and [snapshot] are always written."
-    - "Optional keys without default (label on input and destination, marker, staging, file_mode, file_group) are omitted when unset."
+    - "Optional keys without default (label on input and destination, marker, staging, file_mode, file_group, expect_taken_within) are omitted when unset."
     - "Route actions are inline tables, one per line, inside a multi-line array."
     - "No comments. An export starts with no header; the file name carries the revision number."
   id_rule:
@@ -65,6 +66,7 @@ configuration:
         file_mode:          { type: string, required: false, status: "advanced setting, kept 2026-12-12 (E02-OQ-29, WF-C3, E02-REQ-132, E02-REQ-134)", rule: "3 or 4 octal digits, e.g. \"0664\"; must give the owner read and write", note: "applied to each copy before publish (WF-C3); unset: the process umask" }
         file_group:         { type: integer, required: false, status: "advanced setting, kept 2026-12-12 (E02-OQ-29, WF-C3, E02-REQ-132, E02-REQ-134)", range: "0..=4294967294", note: "numeric group applied to each copy before publish; the container must be a member (compose group_add, spine AD-17)" }
         copy_timeout:       { type: integer, required: false, default: 300, range: "10..=3600", unit: seconds, note: "E02-REQ-128; deadline of each file operation of a step (WF-I4, AD-27)" }
+        expect_taken_within: { type: integer, required: false, range: "1..=43200", unit: minutes, status: "added by E03, 2026-12-14", note: "E03-REQ-35; consumer = takes only, and then marker is required (expect_taken_within.needs_marker); a copy still present after it opens the incident copy_not_taken (spine AD-34); unset: none" }
     queue:
       kind: array of tables
       keys:
@@ -108,7 +110,6 @@ configuration:
     store.retention_days: E03 (default 90, floor 7; spine AD-13)
     store.fingerprint_days: E03 (default 365, floor 7)
     "[journal]": E03 (retention_days, default 365 per E02-REQ-131, at least store.retention_days)
-    destination.expect_taken_within: E03 (minutes; consumer = takes only; incident "copy not taken after delay")
     "[smtp]": E10 (alerts epic, split from E06 on 2026-12-12)
     "[alerts]": E10
 
@@ -152,6 +153,7 @@ validation:
     path.input_overlap:     "The input folder {path} lies at or inside input {other}. Choose a folder outside it."
     staging.inside_watched_destination: "The staging folder {path} lies inside the destination, and the application there also watches subfolders: it would pick up unfinished copies. Use a folder next to the destination."   # advanced setting (E02-OQ-29, E02-REQ-133)
     marker.invalid:         "The marker {marker} must be a relative path without . or .. . Correct it, for example to .mounted."
+    expect_taken_within.needs_marker: "This delay needs a marker file: without one, Pointsman may take the empty folder of an unmounted share for copies that were taken. Set a marker file, or remove the delay."   # E03-REQ-40
     glob.invalid:           "The ignore pattern {pattern} is not valid: {detail}. Correct it, or remove it."
     route.action:           "Each route step must be exactly one of copy or release. Give each step one action: copy with a destination, or release = true."
     route.no_copy:          "The route must copy to at least one destination. Add a copy step."
@@ -167,6 +169,7 @@ validation:
     staging.other_mount:        "The staging folder is not under the same mount as the destination; routings to it will be refused. Mount one parent folder that holds both."   # NAS trial J2: EXDEV between bind mounts
     staging.inside_destination: "The staging folder lies inside the destination. An application that also watches subfolders may pick up unfinished copies. Choose a folder next to the destination: it is safer."
     allow_delete.not_takes:     "Files here may be someone's record. Pointsman will remove its unchanged copies after a failed routing, or when a routing is undone or a document discarded, without asking anyone. Turn this off if anybody relies on files here."   # E02-REQ-124
+    expect_taken_within.not_takes: "This delay has no effect, because files here are not known to be taken away. Remove it, or say that the receiving application takes each file away."   # E03-REQ-35
   floors_reserved_for_e03:
     status: "decided 2026-12-12 (RM-M2, E02-OQ-29); built by E03 with the keys"
     note: "spine AD-5, AD-13 (RM-M2): every retention ≥ 7 days; journal retention ≥ store.retention_days; codes retention.floor and retention.journal_shorter arrive with the keys."
@@ -271,12 +274,12 @@ journal:
       data: { undo_id: str, code: "restarted|removal_failed|internal_error", destination_id: "str (removal_failed), or null" }
     incident.opened:
       when: something needs a person (E03)
-      refs: [document_id, routing_id]
-      data: { incident_id: str, kind: "correction_needed|undo_incomplete", copy_id: "str or null", destination_id: "str or null" }
+      refs: [document_id, routing_id]  # none for snapshot_failed
+      data: { incident_id: str, kind: "correction_needed|undo_incomplete|route_not_completed|routing_overdue|copy_not_taken|snapshot_failed", copy_id: "str or null", destination_id: "str or null" }
     incident.resolved:
       when: a person settles an incident about a copy, or Pointsman closes one that it can check (E03)
-      refs: [document_id, routing_id]
-      data: { incident_id: str, kind: str, copy_id: "str or null", destination_id: "str or null", answer: "removed_there|kept_there, or null when Pointsman closed it" }
+      refs: [document_id, routing_id]  # none for snapshot_failed
+      data: { incident_id: str, kind: str, copy_id: "str or null", destination_id: "str or null", answer: "removed_there (correction_needed only)|kept_there, or null when Pointsman closed it" }
     copy.removed:
       when: a person confirms the removal of a copy, or a failed publish, an undo or a discard removes one where allow_delete is true
       refs: [document_id, routing_id]

@@ -10,13 +10,14 @@ use axum::{Extension, Form};
 use serde::Deserialize;
 
 use super::page::{Context, Failure, Page, blocking, message, render};
+use super::queue::last_outcome;
 use super::routing::go_to;
 use super::{Server, words};
 use crate::auth::{self, Action, PersonActor, Scope};
 use crate::config::quote;
 use crate::i18n::Language;
 use crate::routing::SettlingAnswer;
-use crate::store::{Error, Incident, IncidentKind, SettledAs, Settling};
+use crate::store::{Error, Incident, IncidentKind, Routing, SettledAs, Settling};
 
 #[derive(Template)]
 #[template(path = "incidents.html")]
@@ -30,17 +31,30 @@ struct Row {
     id: String,
     opened: String,
     kind: String,
+    /// Why the document was not routed.
+    cause: Option<String>,
+    document: Option<DocumentCell>,
+    destination: Option<String>,
+    /// What Pointsman last saw of the copy.
+    copy: Option<String>,
+    /// What somebody has to do.
+    next: String,
+    settling: Option<Answers>,
+    /// Where an undo that did not end starts again.
+    start_again: Option<String>,
+}
+
+struct DocumentCell {
     name: String,
     short_name: String,
     /// The document in its queue, or the routing that the incident comes from.
     address: Option<String>,
-    destination: Option<String>,
-    /// What Pointsman last saw of the copy.
-    copy: Option<String>,
-    /// Whether the person may say how it was settled.
-    can_settle: bool,
-    /// Where an undo that did not end starts again.
-    start_again: Option<String>,
+}
+
+/// What the person may say of the copy.
+enum Answers {
+    Correction,
+    StaysThere,
 }
 
 #[derive(Deserialize)]
@@ -56,8 +70,25 @@ pub async fn list(
     Query(ListQuery { notice }): Query<ListQuery>,
 ) -> Result<Response, Failure> {
     let page = Page::new(language, context);
-    let mut incidents = blocking(language, move || server.store.open_incidents()).await?;
-    incidents.retain(|incident| page.may_see(&incident.queue_id));
+    let (page, rows) = blocking(language, move || {
+        let mut incidents = server.store.open_incidents()?;
+        incidents.retain(|incident| {
+            let document = incident.document.as_ref();
+            document.is_none_or(|document| page.may_see(&document.queue_id))
+        });
+        let rows = incidents.iter().map(|incident| {
+            let last = match &incident.document {
+                Some(document) if incident.kind == IncidentKind::RouteNotCompleted => {
+                    server.store.last_uncompleted_routing(&document.id)?
+                }
+                _ => None,
+            };
+            Ok(row(&page, incident, last.as_ref()))
+        });
+        let rows = rows.collect::<Result<Vec<_>, Error>>()?;
+        Ok::<_, Error>((page, rows))
+    })
+    .await?;
     let notice = match notice.as_deref() {
         Some("settled") => Some("incident-settled"),
         Some("already-closed") => Some("incident-already-closed"),
@@ -66,49 +97,72 @@ pub async fn list(
     };
     let view = IncidentsPage {
         notice: notice.map(|key| language.text(key)),
-        rows: incidents
-            .iter()
-            .map(|incident| row(&page, incident))
-            .collect(),
+        rows,
         page,
     };
     Ok(render(StatusCode::OK, &view))
 }
 
-fn row(page: &Page, incident: &Incident) -> Row {
+/// `last` is the routing that tells why the document was not routed.
+fn row(page: &Page, incident: &Incident, last: Option<&Routing>) -> Row {
     let language = page.language;
     let kind = match incident.kind {
         IncidentKind::CorrectionNeeded => "incident-correction-needed",
         IncidentKind::UndoIncomplete => "incident-undo-incomplete",
+        IncidentKind::RouteNotCompleted => "incident-route-not-completed",
+        IncidentKind::RoutingOverdue => "incident-routing-overdue",
+        IncidentKind::CopyNotTaken => "incident-copy-not-taken",
+        IncidentKind::SnapshotFailed => "incident-snapshot-failed",
     };
+    let is_not_taken = incident.kind == IncidentKind::CopyNotTaken;
     let destination = incident.destination_id.as_ref();
+    let destination = destination.or(last.and_then(|last| last.reason_destination_id.as_ref()));
     let copy = incident.copy.as_ref().map(|copy| {
         let args = [
             ("state", copy.state.as_str().to_owned()),
             ("consumer", copy.consumer.clone()),
             ("file", words::short_name(&copy.final_name)),
+            ("time", words::time(language, &copy.published_at)),
         ];
-        language.text_with("incident-copy", args)
+        let key = if is_not_taken {
+            "incident-copy-still-there"
+        } else {
+            "incident-copy"
+        };
+        language.text_with(key, args)
     });
     let of_routing = |end: &str| {
         let id = incident.routing_id.as_ref()?;
         Some(format!("/routings/{id}{end}"))
     };
     let is_undo = incident.kind == IncidentKind::UndoIncomplete;
+    let may_settle = incident
+        .document
+        .as_ref()
+        .is_some_and(|document| page.may(Action::SettleIncident, &document.queue_id));
+    let settling = (copy.is_some() && may_settle).then_some(if is_not_taken {
+        Answers::StaysThere
+    } else {
+        Answers::Correction
+    });
     Row {
         id: incident.id.clone(),
         opened: words::time(language, &incident.opened_at),
         kind: language.text(kind),
-        name: quote(&incident.document_name),
-        short_name: words::short_name(&incident.document_name),
-        address: if incident.is_queued {
-            Some(format!("/documents/{}", incident.document_id))
-        } else {
-            of_routing("")
-        },
+        cause: last.and_then(|last| last_outcome(page, last)),
+        document: incident.document.as_ref().map(|document| DocumentCell {
+            name: quote(&document.name),
+            short_name: words::short_name(&document.name),
+            address: if document.is_queued {
+                Some(format!("/documents/{}", document.id))
+            } else {
+                of_routing("")
+            },
+        }),
         destination: destination.map(|id| page.destination(id)),
-        can_settle: copy.is_some() && page.may(Action::SettleIncident, &incident.queue_id),
         copy,
+        next: language.text(&format!("{kind}-next")),
+        settling,
         start_again: is_undo.then(|| of_routing("/undo")).flatten(),
     }
 }

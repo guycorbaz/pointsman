@@ -254,6 +254,11 @@ impl Store {
         self.last_routing_where(document_id, "state = 'undone'")
     }
 
+    /// The last routing of a document that was refused, failed or was cut short.
+    pub fn last_uncompleted_routing(&self, document_id: &str) -> Result<Option<Routing>, Error> {
+        self.last_routing_where(document_id, "state IN ('refused', 'failed', 'incomplete')")
+    }
+
     fn last_routing_where(
         &self,
         document_id: &str,

@@ -1,5 +1,5 @@
-//! What a person must look at: the copies whose records somebody has to correct, and the
-//! undos that did not end.
+//! What a person must look at: the copies whose records somebody has to correct or that
+//! nobody took, the routings and the undos that did not end well, and the failed snapshots.
 //!
 //! Every opening and closing commits in the transaction of the change that causes it,
 //! with its journal event.
@@ -17,6 +17,13 @@ states!(IncidentKind {
     /// A copy stays downstream, and the records of its receiver are wrong.
     CorrectionNeeded "correction_needed",
     UndoIncomplete "undo_incomplete",
+    /// The document waits: its last routing was refused, failed or was cut short.
+    RouteNotCompleted "route_not_completed",
+    /// The routing runs longer than its deadlines allow.
+    RoutingOverdue "routing_overdue",
+    /// A copy is still there after the delay of its destination.
+    CopyNotTaken "copy_not_taken",
+    SnapshotFailed "snapshot_failed",
 });
 
 states!(
@@ -32,18 +39,25 @@ states!(
 pub struct Incident {
     pub id: String,
     pub kind: IncidentKind,
-    pub document_id: String,
-    pub document_name: String,
-    /// The queue of the document, or the one it left.
-    pub queue_id: String,
-    /// Whether the document waits in this queue.
-    pub is_queued: bool,
+    /// `None` when it is about Pointsman itself.
+    pub document: Option<IncidentDocument>,
     pub routing_id: Option<String>,
     /// The destination of the copy, or the one that stopped an undo.
     pub destination_id: Option<String>,
     pub copy: Option<IncidentCopy>,
     /// UTC, RFC 3339.
     pub opened_at: String,
+}
+
+/// The document that an incident is about.
+#[derive(Clone, Debug)]
+pub struct IncidentDocument {
+    pub id: String,
+    pub name: String,
+    /// Its queue, or the one it left.
+    pub queue_id: String,
+    /// Whether it waits in this queue.
+    pub is_queued: bool,
 }
 
 /// The copy that an incident is about.
@@ -53,6 +67,8 @@ pub struct IncidentCopy {
     pub state: CopyState,
     /// As the destination was described when it received the copy.
     pub consumer: String,
+    /// UTC, RFC 3339.
+    pub published_at: String,
 }
 
 /// What became of an answer to an incident.
@@ -61,14 +77,15 @@ pub enum Settling {
     Done,
     /// It was closed meanwhile.
     AlreadyClosed,
-    /// There is no such incident, or it is not about a copy.
+    /// There is no such incident, or it does not take this answer.
     NotFound,
 }
 
-/// What an incident is about.
+/// What an incident is about: Pointsman itself when there is nothing.
+#[derive(Default)]
 pub(super) struct Subject<'a> {
-    pub document_id: &'a str,
-    pub routing_id: &'a str,
+    pub document_id: Option<&'a str>,
+    pub routing_id: Option<&'a str>,
     pub copy: Option<&'a Delivered>,
 }
 
@@ -82,21 +99,27 @@ impl Store {
                  coalesce(incidents.destination_id, (SELECT reason_destination_id FROM undos
                      WHERE undos.routing_id = incidents.routing_id ORDER BY undos.id DESC LIMIT 1)),
                  opened_at, copies.final_name, copies.state,
-                 (SELECT consumer FROM steps WHERE steps.id = copies.step_id)
-             FROM incidents JOIN documents ON documents.id = incidents.document_id
+                 (SELECT consumer FROM steps WHERE steps.id = copies.step_id), published_at
+             FROM incidents LEFT JOIN documents ON documents.id = incidents.document_id
              LEFT JOIN copies ON copies.id = incidents.copy_id
              WHERE closed_at IS NULL ORDER BY opened_at, incidents.id",
         )?;
         let incidents = statement
             .query_map([], |row| {
+                let document: Option<String> = row.get(2)?;
                 let name: Option<String> = row.get(9)?;
                 Ok(Incident {
                     id: row.get(0)?,
                     kind: row.get(1)?,
-                    document_id: row.get(2)?,
-                    document_name: row.get(3)?,
-                    queue_id: row.get(4)?,
-                    is_queued: row.get(5)?,
+                    document: match document {
+                        Some(id) => Some(IncidentDocument {
+                            id,
+                            name: row.get(3)?,
+                            queue_id: row.get(4)?,
+                            is_queued: row.get(5)?,
+                        }),
+                        None => None,
+                    },
                     routing_id: row.get(6)?,
                     destination_id: row.get(7)?,
                     opened_at: row.get(8)?,
@@ -105,6 +128,7 @@ impl Store {
                             final_name,
                             state: row.get(10)?,
                             consumer: row.get::<_, Option<String>>(11)?.unwrap_or_default(),
+                            published_at: row.get(12)?,
                         }),
                         None => None,
                     },
@@ -114,14 +138,15 @@ impl Store {
         Ok(incidents)
     }
 
-    /// The queue of the document of each open incident, and how many there are.
-    pub fn open_incident_counts(&self) -> Result<Vec<(String, u64)>, Error> {
+    /// How many incidents are open about the documents of each queue, and, without a
+    /// queue, about Pointsman itself.
+    pub fn open_incident_counts(&self) -> Result<Vec<(Option<String>, u64)>, Error> {
         let database = self.database();
         let counts = database
             .connection
             .prepare_cached(
                 "SELECT queue_id, COUNT(*) FROM incidents
-                 JOIN documents ON documents.id = document_id
+                 LEFT JOIN documents ON documents.id = document_id
                  WHERE closed_at IS NULL GROUP BY queue_id",
             )?
             .query_map([], |row| {
@@ -147,7 +172,8 @@ impl Store {
     }
 
     /// Closes an incident about a copy with the answer of a person. A copy that was
-    /// removed there no longer counts as delivered.
+    /// removed there no longer counts as delivered. One that was not taken can only stay:
+    /// when it goes, Pointsman sees it.
     pub fn settle_incident(
         &self,
         id: &str,
@@ -157,16 +183,19 @@ impl Store {
         let mut database = self.database();
         let Database { connection, ids } = &mut *database;
         let transaction = write(connection)?;
-        let found: Option<(Option<String>, bool)> = transaction
+        let found: Option<(IncidentKind, Option<String>, bool)> = transaction
             .query_row(
-                "SELECT copy_id, closed_at IS NULL FROM incidents WHERE id = ?1",
+                "SELECT kind, copy_id, closed_at IS NULL FROM incidents WHERE id = ?1",
                 [id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
         let copy_id = match found {
-            Some((Some(copy_id), true)) => copy_id,
-            Some((Some(_), false)) => return Ok(Settling::AlreadyClosed),
+            Some((IncidentKind::CopyNotTaken, ..)) if answer != SettledAs::KeptThere => {
+                return Ok(Settling::NotFound);
+            }
+            Some((_, Some(copy_id), true)) => copy_id,
+            Some((_, Some(_), false)) => return Ok(Settling::AlreadyClosed),
             _ => return Ok(Settling::NotFound),
         };
         let at = now();
@@ -205,7 +234,7 @@ pub(super) fn open(
     let destination_id = subject.copy.map(|copy| &copy.destination_id);
     let is_known: bool = transaction.query_row(
         "SELECT EXISTS (SELECT 1 FROM incidents
-         WHERE kind = ?1 AND document_id = ?2 AND copy_id IS ?3
+         WHERE kind = ?1 AND document_id IS ?2 AND copy_id IS ?3
            AND (closed_at IS NULL OR answer IS NOT NULL))",
         params![kind.as_str(), subject.document_id, copy_id],
         |row| row.get(0),
@@ -229,8 +258,8 @@ pub(super) fn open(
     )?;
     let event = Event {
         kind: "incident.opened",
-        document_id: Some(subject.document_id),
-        routing_id: Some(subject.routing_id),
+        document_id: subject.document_id,
+        routing_id: subject.routing_id,
         revision_id: None,
         data: json!({
             "incident_id": id,
@@ -242,31 +271,65 @@ pub(super) fn open(
     record(transaction, ids, at, actor, &event)
 }
 
-/// Closes the incidents about a copy that nobody has to correct any more.
-pub(super) fn close_about_copy(
+/// Closes the incidents that a copy no longer has in its new state: every one once it is
+/// removed, and otherwise the one that says it was not taken.
+pub(super) fn follow_copy(
+    transaction: &Transaction,
+    ids: &mut IdGenerator,
+    at: &str,
+    actor: &Actor,
+    copy_id: &str,
+    state: CopyState,
+) -> rusqlite::Result<()> {
+    let of_copy = match state {
+        CopyState::Present => return Ok(()),
+        CopyState::Removed => "copy_id",
+        CopyState::Gone | CopyState::Changed | CopyState::Left => {
+            "kind = 'copy_not_taken' AND copy_id"
+        }
+    };
+    close(transaction, ids, at, actor, (of_copy, copy_id), None)
+}
+
+/// Closes the correction of a copy that is wanted where it is.
+pub(super) fn close_correction(
     transaction: &Transaction,
     ids: &mut IdGenerator,
     at: &str,
     actor: &Actor,
     copy_id: &str,
 ) -> rusqlite::Result<()> {
-    close(transaction, ids, at, actor, ("copy_id", copy_id), None)
+    let of_copy = ("kind = 'correction_needed' AND copy_id", copy_id);
+    close(transaction, ids, at, actor, of_copy, None)
 }
 
-/// Closes the incident of an undo that did not end, once one ends.
-pub(super) fn close_undo(
+/// Closes the incidents of this kind about a document.
+pub(super) fn close_about_document(
     transaction: &Transaction,
     ids: &mut IdGenerator,
     at: &str,
     actor: &Actor,
+    kind: IncidentKind,
     document_id: &str,
 ) -> rusqlite::Result<()> {
-    let of_document = ("kind = 'undo_incomplete' AND document_id", document_id);
+    let column = format!("kind = '{}' AND document_id", kind.as_str());
+    let of_document = (column.as_str(), document_id);
     close(transaction, ids, at, actor, of_document, None)
 }
 
+/// Closes the incident of a failed snapshot.
+pub(super) fn close_snapshot(
+    transaction: &Transaction,
+    ids: &mut IdGenerator,
+    at: &str,
+    actor: &Actor,
+) -> rusqlite::Result<()> {
+    let kind = IncidentKind::SnapshotFailed.as_str();
+    close(transaction, ids, at, actor, ("kind", kind), None)
+}
+
 /// Closes the open incidents where `column` has this value.
-fn close(
+pub(super) fn close(
     transaction: &Transaction,
     ids: &mut IdGenerator,
     at: &str,

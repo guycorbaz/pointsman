@@ -139,6 +139,7 @@ async fn serve(
     let tasks = [
         Task::start(intake)?,
         Task::start(jobs)?,
+        Task::start(executor.watch())?,
         Task::start_with(executor, bell)?,
     ];
     let (stop, stopped) = oneshot::channel::<()>();

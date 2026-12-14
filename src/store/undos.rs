@@ -208,7 +208,15 @@ impl Store {
         let told = told(&transaction, undo, outcomes)?;
         let subject = (document_id.as_str(), Some(undo.routing_id.as_str()));
         let copies = settle_copies(&transaction, ids, &at, actor, subject, &told)?;
-        incidents::close_undo(&transaction, ids, &at, actor, document_id)?;
+        let undo_incomplete = IncidentKind::UndoIncomplete;
+        incidents::close_about_document(
+            &transaction,
+            ids,
+            &at,
+            actor,
+            undo_incomplete,
+            document_id,
+        )?;
 
         one(transaction.execute(
             "UPDATE routings SET state = 'undone' WHERE id = ?1 AND state = 'done'",
@@ -269,8 +277,8 @@ impl Store {
         };
         record(&transaction, ids, &at, actor, &event)?;
         let subject = Subject {
-            document_id: &undo.document_id,
-            routing_id: &undo.routing_id,
+            document_id: Some(&undo.document_id),
+            routing_id: Some(&undo.routing_id),
             copy: None,
         };
         let kind = IncidentKind::UndoIncomplete;
@@ -323,8 +331,8 @@ pub(super) fn settle_copies(
         }
         if !matches!(outcome, CopyOutcome::Removed | CopyOutcome::AlreadyPresent) {
             let subject = Subject {
-                document_id,
-                routing_id: routing_id.unwrap_or(&copy.routing_id),
+                document_id: Some(document_id),
+                routing_id: Some(routing_id.unwrap_or(&copy.routing_id)),
                 copy: Some(copy),
             };
             let kind = IncidentKind::CorrectionNeeded;
