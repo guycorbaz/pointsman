@@ -80,6 +80,46 @@ docker compose start pointsman
   \item The file \filepath{docs/backup-and-restore.md} of the project covers special cases.
 \end{itemize}
 
+\section{How long things are kept}
+\label{sec:retention}
+
+\concept
+At the start Pointsman keeps everything. You can let it delete each night what is past its period.
+Three periods count, from the last routing or discard of a document.
+
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+  \toprule
+  \tablehead{What} & \tablehead{What you lose after the period} & \tablehead{At first} \\
+  \midrule
+  Originals & You can no longer open the document, undo its routing or return it to its queue & 90 days \\
+  Fingerprints & Pointsman no longer recognises the same content & 365 days \\
+  Journal & The document leaves the history & 365 days \\
+  \bottomrule
+\end{tabularx}
+
+\howto
+\begin{steps}
+  \item Check that your own backup works.
+  \item Open \ui{Configuration} and click \ui{Change the settings}.
+  \item Type the three periods.
+  \item Tick \ui{Delete each night what was kept long enough} and click \ui{Save}.
+  \item Read how many originals the next night would delete. Then click \ui{Save, and delete each night}.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item A document that waits, or that has an open undo, always keeps its original.
+  \item Pointsman never deletes a copy that it delivered because of these periods.
+  \item The journal must be kept at least as long as the originals, and the fingerprints longer. The shortest period is 7 days.
+  \item The page \ui{History} tells until when each original is kept.
+  \item Pointsman first checks its clock for 24 hours. The first deletions can come one night later.
+  \item A deleted original stays in the snapshots for up to two more nights. Your own backups may hold it longer.
+\end{itemize}
+
+\begin{warning}
+Nothing in Pointsman brings back what was deleted. Pointsman is not an archive: keep what you need elsewhere.
+\end{warning}
+
 \section{Watch Pointsman}
 \label{sec:health}
 
