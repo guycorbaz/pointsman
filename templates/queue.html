@@ -46,7 +46,7 @@
           <summary class="button">{{ document.all_documents }}</summary>
           <div class="document-panel">
             <button type="button" class="button" data-close>{{ page.language.text("queue-close") }}</button>
-            <nav aria-label="{{ document.all_documents }}" hx-get="/queues/{{ queue_id }}/documents?current={{ document.id }}" hx-trigger="toggle from:'closest details'">
+            <nav aria-label="{{ document.all_documents }}" hx-get="/queues/{{ queue_id }}/documents?current={{ document.id }}" hx-trigger="toggle from:'closest details'" hx-status:4xx="swap:none" hx-status:5xx="swap:none">
               <a href="/queues/{{ queue_id }}/documents">{{ document.all_documents }}</a>
             </nav>
           </div>
@@ -69,7 +69,7 @@
         {% endmatch %}
         {% endif %}
       </section>
-      <section class="entry-column" aria-labelledby="entries-title">
+      <section class="entry-column" id="entries-of-{{ document.id }}" aria-labelledby="entries-title">
         {% if !document.conditions.is_empty() %}
         <section class="condition-panel" aria-labelledby="condition-title">
           {% for condition in document.conditions %}
@@ -84,7 +84,7 @@
           {% endif %}
           {% endfor %}
           {% if let Some(confirmation) = document.confirmation %}
-          <form class="confirm" method="post" action="/documents/{{ document.id }}/route" hx-post="/documents/{{ document.id }}/route" hx-target="body" hx-swap="innerHTML" hx-sync="this:drop" hx-indicator="#routing-pending" hx-disable=".entry, .skip, .confirm button">
+          <form class="confirm" method="post" action="/documents/{{ document.id }}/route" hx-post="/documents/{{ document.id }}/route" hx-target="body" hx-swap="innerHTML" hx-sync="this:drop" hx-indicator="#routing-pending" hx-disable=".entry, .folder, .skip, .confirm button">
             {% for prompt in confirmation.prompts %}
             <p{% if loop.first %} tabindex="-1" autofocus{% endif %}>{{ prompt }}</p>
             {% endfor %}
@@ -101,13 +101,15 @@
             {% endif %}
             {% endfor %}
             {% if confirmation.confirms_hold %}<input type="hidden" name="confirm_hold" value="true">{% endif %}
+            {% for id in confirmation.unconfirmed %}<input type="hidden" name="unconfirmed" value="{{ id }}">
+            {% endfor %}
             <input type="hidden" name="confirmed" value="yes">
             <input type="hidden" name="last_routing" value="{{ document.last_routing }}">
-            {% for entry in entries %}
-            {% if entry.id == confirmation.entry_id %}
-            <button class="button button-primary" name="entry" value="{{ entry.id }}" data-running="{{ entry.running }}">{{ confirmation.button }}</button>
+            {% if let Some(folder) = confirmation.folder %}
+            <input type="hidden" name="folder" value="{{ folder.name }}">
+            <input type="hidden" name="into" value="{{ folder.into }}">
             {% endif %}
-            {% endfor %}
+            <button class="button button-primary" name="entry" value="{{ confirmation.entry_id }}" data-running="{{ confirmation.running }}">{{ confirmation.button }}</button>
             <a class="button" href="/documents/{{ document.id }}">{{ page.language.text("document-route-cancel") }}</a>
           </form>
           {% endif %}
@@ -120,8 +122,9 @@
         </form>
         {% endif %}
         <h2 id="entries-title">{{ page.language.text("queue-entries") }}</h2>
+        <p class="box box-pending" id="folders-pending" role="status"><span aria-hidden="true">…</span> {{ page.language.text("folder-waiting") }}</p>
         {% if !entries.is_empty() %}
-        <form class="entries" method="post" action="/documents/{{ document.id }}/route" hx-post="/documents/{{ document.id }}/route" hx-target="body" hx-swap="innerHTML" hx-sync="this:drop" hx-indicator="#routing-pending" hx-disable=".entry, .skip, .confirm button">
+        <form class="entries" method="post" action="/documents/{{ document.id }}/route" hx-post="/documents/{{ document.id }}/route" hx-target="body" hx-swap="innerHTML" hx-sync="this:drop" hx-indicator="#routing-pending" hx-disable=".entry, .folder, .skip, .confirm button">
           <input type="hidden" name="last_routing" value="{{ document.last_routing }}">
           {% for entry in entries %}
           {% if let Some(opens) = entry.opens %}
@@ -131,6 +134,8 @@
             <span class="entry-description">{{ entry.description }}</span>
             <span class="entry-opens"><span aria-hidden="true">→</span> {{ opens }}</span>
           </button>
+          {% else if entry.asks_folder %}
+          {% include "folder_entry.html" %}
           {% else %}
           <button class="entry" name="entry" value="{{ entry.id }}" title="{{ entry.description }}" data-running="{{ entry.running }}"{% if document.is_chosen %} disabled{% endif %}>
             <span class="entry-label">{{ entry.label }}</span>
@@ -140,6 +145,17 @@
           {% endif %}
           {% endfor %}
         </form>
+        {% for entry in entries %}
+        {% if let Some(folders) = entry.folders %}
+        {# The search and the choice are in the box above, which is in the form of the entries. #}
+        <form id="folder-search-form" method="get" action="/documents/{{ document.id }}#choose-{{ entry.id }}"><input type="hidden" name="choose" value="{{ entry.id }}"></form>
+        <form id="folder-form" method="post" action="/documents/{{ document.id }}/route" hx-post="/documents/{{ document.id }}/route" hx-target="body" hx-swap="innerHTML" hx-sync="this:drop" hx-indicator="#routing-pending" hx-disable=".entry, .folder, .skip, .confirm button">
+          <input type="hidden" name="entry" value="{{ entry.id }}">
+          <input type="hidden" name="into" value="{{ folders.into }}">
+          <input type="hidden" name="last_routing" value="{{ document.last_routing }}">
+        </form>
+        {% endif %}
+        {% endfor %}
         {% if opens_queues %}<form id="move-form" method="post" action="/documents/{{ document.id }}/move"></form>{% endif %}
         {% else if !page.context.is_invalid() %}
         <p>{{ page.language.text("queue-no-entries") }} <a href="/config">{{ page.language.text("nav-configuration") }}</a></p>

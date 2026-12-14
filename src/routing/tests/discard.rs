@@ -8,7 +8,11 @@ use crate::store::tests::add_document;
 use crate::store::{CopyOutcome, Discard, Document, Duplicate, Hold, IncidentKind, UndoneCopy};
 
 impl World {
-    fn discard_with(&self, document: &str, choices: &[(&str, CopyChoice)]) -> DiscardAnswer {
+    pub(super) fn discard_with(
+        &self,
+        document: &str,
+        choices: &[(&str, CopyChoice)],
+    ) -> DiscardAnswer {
         let copies = self.store.copies(document).unwrap();
         let choice = |copy: &Delivered| {
             let (_, choice) = choices
@@ -19,7 +23,13 @@ impl World {
         let choices = copies.iter().filter_map(choice).collect();
         let announced = copies.iter().map(|copy| copy.id.clone()).collect();
         let desk = self.executor.desk();
-        desk.discard_document(document, &choices, &announced, &PersonActor::local())
+        // As the page sends it: it names the steps that may have delivered.
+        let unconfirmed = match desk.survey_discard(document).unwrap() {
+            Ok((_, uncertain)) => uncertain.into_iter().map(|step| step.id).collect(),
+            Err(_) => BTreeSet::new(),
+        };
+        let person = PersonActor::local();
+        desk.discard_document(document, &choices, &announced, &unconfirmed, &person)
             .unwrap()
     }
 
@@ -35,7 +45,7 @@ impl World {
         };
         assert_eq!(self.state(document), "discarded");
         assert_eq!(self.original(document), CONTENT);
-        let outcome = |copy: UndoneCopy| (copy.destination_id, copy.outcome);
+        let outcome = |copy: UndoneCopy| (copy.spot.destination_id, copy.outcome);
         let outcomes = self.store.discard_outcomes(&id).unwrap().into_iter();
         (id, outcomes.map(outcome).collect())
     }
@@ -202,7 +212,7 @@ fn a_copy_that_cannot_be_removed_keeps_the_document_in_its_queue() {
     let DiscardAnswer::Refused(TakeBackRefusal::Destinations(destinations)) = answer else {
         panic!("{answer:?}");
     };
-    assert_eq!(destinations[0].0, "one");
+    assert_eq!(destinations[0].0, at("one"));
     assert_eq!(world.everything(), before);
     fs::rename(world.path("away"), world.path("one")).unwrap();
 
@@ -213,7 +223,7 @@ fn a_copy_that_cannot_be_removed_keeps_the_document_in_its_queue() {
     let DiscardAnswer::RemovalFailed(destination) = answer else {
         panic!("{answer:?}");
     };
-    assert_eq!(destination, "one");
+    assert_eq!(destination, at("one"));
     assert_eq!(world.state(&document), "queued");
     assert_eq!(world.names("one"), [NAME]);
     assert_eq!(world.incidents(), [(IncidentKind::RouteNotCompleted, None)]);
@@ -252,7 +262,7 @@ fn nothing_is_discarded_while_a_copy_may_still_arrive_or_go() {
     let answer = world.discard_with(&document, &[]);
     assert!(matches!(answer, DiscardAnswer::RemovalFailed(_)));
     let answer = world.discard_with(&document, &[]);
-    let why = TakeBackRefusal::Destinations(vec![("one".to_owned(), Obstacle::NoAnswer)]);
+    let why = TakeBackRefusal::Destinations(vec![(at("one"), Obstacle::NoAnswer)]);
     assert!(
         matches!(&answer, DiscardAnswer::Refused(refusal) if *refusal == why),
         "{answer:?}"
@@ -280,7 +290,8 @@ fn the_same_discard_from_two_pages_runs_once() {
         let announced: BTreeSet<_> = copies.into_iter().map(|copy| copy.id).collect();
         thread::spawn(move || {
             let person = PersonActor::local();
-            desk.discard_document(&document, &BTreeMap::new(), &announced, &person)
+            let none = BTreeSet::new();
+            desk.discard_document(&document, &BTreeMap::new(), &announced, &none, &person)
                 .unwrap()
         })
     };
@@ -401,7 +412,7 @@ fn a_discard_tells_of_the_copies_that_a_failed_attempt_removed() {
         .files
         .plan(|op, path| (op == Op::SetAside && is_in(path, "two")).then_some(Fault::Errno(13)));
     let answer = world.discard_with(&document, &[]);
-    assert!(matches!(&answer, DiscardAnswer::RemovalFailed(at) if at == "two"));
+    assert!(matches!(&answer, DiscardAnswer::RemovalFailed(spot) if *spot == at("two")));
     assert!(world.names("one").is_empty());
     world.files.clear();
     let removed = owned(&[("one", CopyOutcome::Removed), ("two", CopyOutcome::Removed)]);
@@ -464,7 +475,8 @@ fn a_copy_that_may_have_arrived_is_shown_before_a_discard() {
     let before = world.everything();
     let survey = world.executor.desk().survey_discard(&document).unwrap();
     let (copies, uncertain) = survey.unwrap();
-    assert_eq!((copies.len(), uncertain), (1, vec!["two".to_owned()]));
+    let uncertain: Vec<_> = uncertain.iter().map(Step::spot).collect();
+    assert_eq!((copies.len(), uncertain), (1, vec![at("two")]));
     assert_eq!(world.everything(), before);
 }
 
@@ -561,7 +573,8 @@ fn discard_all(world: &World, document: &str) -> bool {
     let announced = copies.into_iter().map(|copy| copy.id).collect();
     let desk = world.executor.desk();
     let person = PersonActor::local();
-    desk.discard_document(document, &BTreeMap::new(), &announced, &person)
+    let none = BTreeSet::new();
+    desk.discard_document(document, &BTreeMap::new(), &announced, &none, &person)
         .is_err()
 }
 

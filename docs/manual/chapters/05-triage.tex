@@ -7,7 +7,7 @@
 \concept
 A queue shows one document at a time, with its preview and the entries you can choose.
 One click on an entry sends the document to every destination of its route.
-An entry marked with an arrow opens another queue instead (section~\ref{sec:move}).
+Some entries first ask for a folder (section~\ref{sec:folder}), and others open another queue (section~\ref{sec:move}).
 
 \howto
 \begin{steps}
@@ -27,6 +27,29 @@ An entry marked with an arrow opens another queue instead (section~\ref{sec:move
   \item A document that is open on another screen cannot be routed from yours. It becomes free five minutes after that screen closed.
 \end{itemize}
 
+\section{Choose a folder}
+\label{sec:folder}
+
+\concept
+An entry marked \ui{choose a folder} sends the document to one of the folders on the disk, for example the folder of a project.
+
+\howto
+\begin{steps}
+  \item Click the entry. The folders show below it.
+  \item Type a part of the name in \ui{Search a folder}, or look under \ui{Recent folders}.
+  \item Click the folder. The document is routed at once.
+  \item Read the result at the top: it names the folder.
+\end{steps}
+\screenshot{folders}{An entry that asks for a folder}
+
+\rules
+\begin{itemize}
+  \item Accents, capitals and hyphens do not matter in a search. With several words, the name must hold all of them.
+  \item Click \ui{Refresh} after somebody created a folder.
+  \item If the folder is wrong, undo the routing (section~\ref{sec:undo}) and choose again.
+  \item If the folders cannot be read, the page says why. The entries for other places still work.
+\end{itemize}
+
 \section{Go on in another queue}
 \label{sec:move}
 
@@ -35,7 +58,7 @@ Some entries open another queue, where you make a second choice. The document mo
 
 \howto
 \begin{steps}
-  \item Click an entry marked with an arrow. The same document shows in its new queue.
+  \item Click an entry marked \ui{opens} with the name of a queue. The same document shows in its new queue.
   \item Click the entry that fits there.
   \item If the first choice was wrong, click the button \ui{Send back to} with the name of the first queue.
 \end{steps}
@@ -59,12 +82,12 @@ The page lists what was delivered and what is missing.
 \howto
 \begin{steps}
   \item Remove the cause that the page names, for example a full disk.
-  \item Choose the same entry again. Pointsman delivers only the missing copies.
+  \item Choose the same entry again, and the same folder if it asks for one. Pointsman delivers only the missing copies.
 \end{steps}
 
 \rules
 \begin{itemize}
-  \item Choosing another entry is possible. Pointsman first asks what to do with each copy that the new route leaves out.
+  \item Choosing another entry or another folder is possible. Pointsman first asks what to do with each copy that the new route leaves out.
   \item \ui{Leave it} keeps the copy and opens an incident. \ui{Remove it if unchanged} deletes it.
   \item A copy that was taken still counts as delivered.
 \end{itemize}
@@ -170,7 +193,8 @@ Then it returns the document to its queue, where you can choose another entry.
   is unchanged & Removes it, or asks, as the destination is set \\
   was taken, or has other content & Leaves it and opens an incident \\
   was there before the routing & Leaves it, without an incident \\
-  is also the copy of another document that was sent & Leaves it and opens an incident \\
+  is also another copy that counts, of this document or of another one & Leaves it and opens an incident \\
+  could not be checked, because another folder does not answer & Leaves it and opens an incident \\
   is at a destination that was removed or moved & Leaves it and opens an incident \\
   \bottomrule
 \end{tabularx}

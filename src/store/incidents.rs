@@ -8,9 +8,10 @@
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 
+use super::history::reason_spot;
 use super::ids::IdGenerator;
 use super::journal::{Event, record};
-use super::routings::{CopyState, Delivered, states};
+use super::routings::{CopyState, Delivered, Spot, states};
 use super::{Database, Error, Store, now, write};
 use crate::auth::{Actor, PersonActor};
 
@@ -45,7 +46,7 @@ pub struct Incident {
     pub document: Option<IncidentDocument>,
     pub routing_id: Option<String>,
     /// The destination of the copy, or the one that stopped an undo.
-    pub destination_id: Option<String>,
+    pub spot: Option<Spot>,
     pub copy: Option<IncidentCopy>,
     /// UTC, RFC 3339.
     pub opened_at: String,
@@ -101,7 +102,10 @@ impl Store {
                  coalesce(incidents.destination_id, (SELECT reason_destination_id FROM undos
                      WHERE undos.routing_id = incidents.routing_id ORDER BY undos.id DESC LIMIT 1)),
                  opened_at, copies.final_name, copies.state,
-                 (SELECT consumer FROM steps WHERE steps.id = copies.step_id), published_at
+                 (SELECT consumer FROM steps WHERE steps.id = copies.step_id), published_at,
+                 iif(copy_id IS NULL, (SELECT reason_chosen_folder FROM undos
+                     WHERE undos.routing_id = incidents.routing_id ORDER BY undos.id DESC LIMIT 1),
+                     copies.chosen_folder)
              FROM incidents LEFT JOIN documents ON documents.id = incidents.document_id
              LEFT JOIN copies ON copies.id = incidents.copy_id
              WHERE closed_at IS NULL ORDER BY opened_at, incidents.id",
@@ -123,7 +127,7 @@ impl Store {
                         None => None,
                     },
                     routing_id: row.get(6)?,
-                    destination_id: row.get(7)?,
+                    spot: reason_spot(row.get(7)?, row.get(13)?),
                     opened_at: row.get(8)?,
                     copy: match name {
                         Some(final_name) => Some(IncidentCopy {
@@ -233,7 +237,8 @@ pub(super) fn open(
     subject: &Subject,
 ) -> rusqlite::Result<()> {
     let copy_id = subject.copy.map(|copy| &copy.id);
-    let destination_id = subject.copy.map(|copy| &copy.destination_id);
+    let spot = subject.copy.map(Delivered::spot);
+    let destination_id = spot.as_ref().map(|spot| &spot.destination_id);
     let is_known: bool = transaction.query_row(
         "SELECT EXISTS (SELECT 1 FROM incidents
          WHERE kind = ?1 AND document_id IS ?2 AND copy_id IS ?3
@@ -258,17 +263,21 @@ pub(super) fn open(
             at
         ],
     )?;
+    let mut data = json!({
+        "incident_id": id,
+        "kind": kind.as_str(),
+        "copy_id": copy_id,
+        "destination_id": destination_id,
+    });
+    if let Some(folder) = spot.as_ref().and_then(|spot| spot.folder.as_ref()) {
+        data["chosen_folder"] = folder.as_str().into();
+    }
     let event = Event {
         kind: "incident.opened",
         document_id: subject.document_id,
         routing_id: subject.routing_id,
         revision_id: None,
-        data: json!({
-            "incident_id": id,
-            "kind": kind.as_str(),
-            "copy_id": copy_id,
-            "destination_id": destination_id,
-        }),
+        data,
     };
     record(transaction, ids, at, actor, &event)
 }
@@ -342,18 +351,23 @@ pub(super) fn close(
     let answer = answer.map(SettledAs::as_str);
     let open: Vec<(String, Option<String>, Option<String>, Value)> = transaction
         .prepare_cached(&format!(
-            "SELECT id, document_id, routing_id, kind, copy_id, destination_id FROM incidents
+            "SELECT id, document_id, routing_id, kind, copy_id, destination_id,
+                 (SELECT chosen_folder FROM copies WHERE copies.id = copy_id) FROM incidents
              WHERE {column} = ?1 AND closed_at IS NULL ORDER BY id"
         ))?
         .query_map([value], |row| {
             let id: String = row.get(0)?;
-            let data = json!({
+            let folder: Option<String> = row.get(6)?;
+            let mut data = json!({
                 "incident_id": id,
                 "kind": row.get::<_, String>(3)?,
                 "copy_id": row.get::<_, Option<String>>(4)?,
                 "destination_id": row.get::<_, Option<String>>(5)?,
                 "answer": answer,
             });
+            if let Some(folder) = folder {
+                data["chosen_folder"] = folder.into();
+            }
             Ok((id, row.get(1)?, row.get(2)?, data))
         })?
         .collect::<Result<_, _>>()?;

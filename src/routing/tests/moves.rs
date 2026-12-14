@@ -243,7 +243,7 @@ fn an_undo_and_a_return_lead_to_the_queue_that_the_document_left() {
     let person = PersonActor::local();
     let discard = world
         .store
-        .discard_document(&document, &Default::default(), &person)
+        .discard_document(&document, &Default::default(), &[], &person)
         .unwrap()
         .unwrap();
     // It waits no more: neither way moves it.

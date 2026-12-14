@@ -119,7 +119,7 @@ impl Watch {
         if tools.abandoned() > 0 {
             return None;
         }
-        let place = Place::new(&copy.folder, destination);
+        let place = Place::of_copy(copy, destination);
         let beat = || {
             // The next tick tries again, and tells of a failure.
             let _ = self.report_overdue();

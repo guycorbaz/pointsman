@@ -3,8 +3,9 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rustix::fs::{Advice, OFlags, fadvise};
 use sha2::{Digest, Sha256};
@@ -23,6 +24,25 @@ pub fn open_regular(path: &Path) -> io::Result<File> {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     Ok(file)
+}
+
+/// Opens a folder, so that what is done through it stays in this folder, whatever takes its
+/// name meanwhile. Unless `follows`, a link is refused.
+pub fn open_folder(path: &Path, follows: bool) -> io::Result<File> {
+    let mut flags = OFlags::DIRECTORY;
+    if !follows {
+        flags |= OFlags::NOFOLLOW;
+    }
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(flags.bits().cast_signed())
+        .open(path)
+}
+
+/// The address of a name in an open folder.
+pub fn within(folder: &File, name: impl AsRef<Path>) -> PathBuf {
+    let open = format!("/proc/self/fd/{}", folder.as_raw_fd());
+    PathBuf::from(open).join(name)
 }
 
 /// Passes a file on in pieces. The outer error comes from the file, the inner one

@@ -55,8 +55,8 @@ struct Object {
     name: String,
     /// The id of its queue, for an entry.
     queue: Option<String>,
-    /// The patterns of an input.
-    ignore: Vec<String>,
+    /// The patterns of an input or of a destination.
+    patterns: Vec<String>,
     text: String,
 }
 
@@ -66,28 +66,28 @@ impl Draft {
             id: destination.id.clone(),
             name: destination.name().to_owned(),
             queue: None,
-            ignore: Vec::new(),
+            patterns: destination.exclude.clone(),
             text: canonical::destination(destination),
         };
         let queue = |queue: &Queue| Object {
             id: queue.id.clone(),
             name: queue.label.clone(),
             queue: None,
-            ignore: Vec::new(),
+            patterns: Vec::new(),
             text: canonical::queue(queue),
         };
         let input = |input: &Input| Object {
             id: input.id.clone(),
             name: input.name().to_owned(),
             queue: None,
-            ignore: input.ignore.clone(),
+            patterns: input.ignore.clone(),
             text: canonical::input(input),
         };
         let entry = |entry: &Entry| Object {
             id: entry.id.clone(),
             name: entry.label.clone(),
             queue: Some(entry.queue.clone()),
-            ignore: Vec::new(),
+            patterns: Vec::new(),
             text: canonical::entry(entry),
         };
         Self {
@@ -128,7 +128,7 @@ impl Draft {
             text: fields.to_toml(kind, &id, &[]),
             name: id.clone(),
             queue: None,
-            ignore: Vec::new(),
+            patterns: Vec::new(),
             id,
         });
         self.objects(kind).len() - 1
@@ -137,7 +137,7 @@ impl Draft {
     /// Replaces an object, which keeps its id and its place.
     pub fn replace(&mut self, kind: Kind, index: usize, fields: &Fields) {
         if let Some(object) = self.objects_mut(kind).get_mut(index) {
-            object.text = fields.to_toml(kind, &object.id, &object.ignore);
+            object.text = fields.to_toml(kind, &object.id, &object.patterns);
         }
     }
 
@@ -188,16 +188,17 @@ impl Draft {
         &mut self.objects[kind as usize]
     }
 
-    /// Moves the finding of a duplicate to the edited object.
+    /// Moves the finding about two objects to the edited one.
     ///
-    /// The validator reports two equal values at the later object. The configuration
+    /// The validator reports two equal values at the later object, and two folders one inside
+    /// the other at the inner one. The configuration
     /// had none before the change, so the edited object is one of the two, and the one
     /// to correct.
     pub fn at_edited(&self, finding: &mut Finding, edited: Kind, index: usize) {
-        use super::Code::{LabelDuplicate, PathDuplicate};
+        use super::Code::{LabelDuplicate, PathChooseFolderOverlap, PathDuplicate};
         let key = match finding.code {
             LabelDuplicate => "label",
-            PathDuplicate => "path",
+            PathDuplicate | PathChooseFolderOverlap => "path",
             _ => return,
         };
         let Some((kind, other, _)) = locate(&finding.path) else {
@@ -206,8 +207,15 @@ impl Draft {
         if kind != edited || other == index {
             return;
         }
-        if let Some((id, _)) = self.object(kind, other)
-            && let Some((_, value)) = finding.args.iter_mut().find(|(name, _)| *name == "other")
+        let named = finding.args.iter_mut().find(|(name, _)| *name == "other");
+        if finding.code == PathChooseFolderOverlap {
+            // It names both already, and it may be about two other objects.
+            let edited = self.object(kind, index).map(|(id, _)| id);
+            if named.map(|(_, id)| id.as_str()) != edited {
+                return;
+            }
+        } else if let Some((id, _)) = self.object(kind, other)
+            && let Some((_, value)) = named
         {
             *value = id.to_owned();
         }

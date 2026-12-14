@@ -1,0 +1,39 @@
+{# An entry that asks for a folder. With scripts, only the column of the entries changes, so
+   that the preview stays where the person was reading. The id lets in no column of another
+   document; an answer that is no such part changes the whole page, see `queue.js`. #}
+<div class="folder-entry{% if entry.folders.is_some() %} folder-entry-open{% endif %}" data-page="/documents/{{ document.id }}?choose={{ entry.id }}">
+  {% if document.is_chosen %}
+  <button class="entry" type="button" title="{{ entry.description }}" disabled>
+    <span class="entry-label">{{ entry.label }}</span>
+    <span class="entry-description">{{ entry.description }}</span>
+  </button>
+  {% else if let Some(toggle) = entry.toggle %}
+  <a class="entry" id="choose-{{ entry.id }}" href="{{ toggle }}#choose-{{ entry.id }}" title="{{ entry.description }}" aria-expanded="{{ entry.folders.is_some() }}" hx-get="{{ toggle }}" hx-select="#entries-of-{{ document.id }}" hx-target="closest .entry-column" hx-swap="outerHTML" hx-status:4xx="swap:none" hx-status:5xx="swap:none" hx-indicator="#folders-pending">
+    <span class="entry-label">{{ entry.label }}</span>
+    <span class="entry-description">{{ entry.description }}</span>
+    <span class="entry-opens"><span aria-hidden="true">{% if entry.folders.is_some() %}▾{% else %}▸{% endif %}</span> {{ page.language.text("folder-entry") }}</span>
+    {% if let Some(remaining) = entry.remaining %}<span class="entry-remaining">{{ remaining }}</span>{% endif %}
+  </a>
+  {% else %}
+  <div id="choose-{{ entry.id }}">
+    <span class="entry-label">{{ entry.label }}</span>
+    <span class="entry-description">{{ entry.description }}</span>
+    {% if let Some(remaining) = entry.remaining %}<span class="entry-remaining">{{ remaining }}</span>{% endif %}
+  </div>
+  {% endif %}
+  {% if let Some(folders) = entry.folders %}
+  <div class="folders" role="group" aria-label="{{ entry.label }}">
+    {% if let Some(subfolder) = folders.subfolder %}<p class="muted">{{ subfolder }}</p>{% endif %}
+    <label for="folder-search">{{ page.language.text("folder-search") }}</label>
+    <div class="folder-search">
+      <input type="search" id="folder-search" name="q" value="{{ folders.search }}" form="folder-search-form" autocomplete="off" hx-get="/documents/{{ document.id }}/folders?entry={{ entry.id }}" hx-trigger="input changed delay:200ms, search" hx-target="#folder-list" hx-swap="innerHTML" hx-status:4xx="swap:none" hx-status:5xx="swap:none" hx-sync="this:replace">
+      <button class="button" form="folder-search-form">{{ page.language.text("folder-search-button") }}</button>
+      <a class="button" id="folder-refresh" href="/documents/{{ document.id }}?choose={{ entry.id }}&amp;q={{ folders.encoded_search }}#choose-{{ entry.id }}" hx-get="/documents/{{ document.id }}?choose={{ entry.id }}" hx-include="#folder-search" hx-select="#entries-of-{{ document.id }}" hx-target="closest .entry-column" hx-swap="outerHTML" hx-status:4xx="swap:none" hx-status:5xx="swap:none" hx-indicator="#folders-pending">{{ page.language.text("folder-refresh") }}</a>
+    </div>
+    <div id="folder-list">
+      {% let list = folders.list %}
+      {% include "folder_list.html" %}
+    </div>
+  </div>
+  {% endif %}
+</div>

@@ -1,0 +1,1 @@
+<button class="folder" form="folder-form" name="folder" value="{{ folder.value }}" data-running="{{ folder.running }}">{{ folder.name }}{% if let Some(delivered) = folder.delivered %} <span class="entry-remaining">{{ delivered }}</span>{% endif %}</button>

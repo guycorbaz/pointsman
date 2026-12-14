@@ -55,7 +55,7 @@ impl App {
         format!("copy.{}", self.copy_id(document, destination))
     }
 
-    fn copy_id(&self, document: &str, destination: &str) -> String {
+    pub(super) fn copy_id(&self, document: &str, destination: &str) -> String {
         let copies = self.store.copies(document).unwrap();
         let copy = copies
             .iter()
@@ -348,6 +348,40 @@ async fn an_undo_that_did_not_end_is_started_again() {
     assert_eq!(app.states(), ["queued"]);
 }
 
+/// Where files stay, nobody takes a copy; elsewhere it may have been taken.
+#[test]
+fn no_text_says_that_a_copy_was_taken_where_files_stay() {
+    for (key, state) in [
+        ("routing-copy-delivered", ""),
+        ("routing-copy-left-kept", ""),
+        ("routing-copy-remove-prompt", ""),
+        ("routing-failed-copy-left-missing", ""),
+        ("undo-copy-asks", ""),
+        ("undo-copy-gone", ""),
+        ("undo-outcome-gone", ""),
+        ("incident-copy", "gone"),
+        ("incident-copy", "left"),
+    ] {
+        for (language, taken) in [
+            (Language::English, ["taken", "used"]),
+            (Language::French, ["prise", "utilisée"]),
+        ] {
+            let text = |consumer: &str| {
+                let args = [
+                    ("consumer", consumer),
+                    ("state", state),
+                    ("destination", "Archive"),
+                    ("file", "a.pdf"),
+                ];
+                language.text_with(key, args)
+            };
+            let says = |text: String| taken.iter().any(|word| text.contains(word));
+            assert!(!says(text("keeps")), "{}", text("keeps"));
+            assert!(says(text("unknown")), "{}", text("unknown"));
+        }
+    }
+}
+
 /// Every text that depends on what a destination does, in both languages. `send` checks
 /// that none is missing.
 #[test]
@@ -424,13 +458,13 @@ async fn a_file_that_another_document_uses_is_said_to_stay() {
     assert_eq!(app.last(&other).state, RoutingState::Done);
     let undo = format!("/routings/{routing}/undo");
     let page = app.get(&undo).await.body;
-    let said = "another document that was sent uses the same file scan &#60;1&#62;.pdf. Pointsman will leave it.";
+    let said = "the file scan &#60;1&#62;.pdf is also another copy, of this document or of another one. Pointsman will leave it.";
     assert_eq!(page.matches(said).count(), 3, "{page}");
     assert!(!page.contains("<fieldset>") && !page.contains("announced"));
     let french = app.get_in(&undo, "fr").await.body;
     contains_all(
         &french,
-        &["un autre document envoyé utilise le même fichier"],
+        &["est aussi une autre copie, de ce document ou d&#39;un autre"],
     );
 
     app.leads(&undo, &[("confirm", "yes")]).await;
@@ -439,7 +473,7 @@ async fn a_file_that_another_document_uses_is_said_to_stay() {
     let address = app.leads(&remove, &[("confirm", "yes")]).await;
     contains_all(
         &app.get(&address).await.body,
-        &["Nothing was removed: another document that was sent uses the same file."],
+        &["Nothing was removed: the same file is also another copy"],
     );
     assert!(app.path("two").join(NAME).exists());
 }

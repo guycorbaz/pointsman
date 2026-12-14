@@ -8,6 +8,7 @@ use tower::ServiceExt;
 
 mod configurator;
 mod discard;
+mod folders;
 mod incidents;
 mod moves;
 mod retention;
@@ -362,13 +363,13 @@ async fn an_import_is_stored_only_once_confirmed() {
     for text in [
         "The file is valid.",
         "1 input<",
-        "2 destinations<",
+        "3 destinations<",
         "2 queues<",
-        "3 entries<",
+        "4 entries<",
         "Importing replaces the whole active configuration.",
         "Replace the active configuration",
         // The folders of the example do not exist here.
-        "4 warnings.",
+        "5 warnings.",
         "Line 19, destination[0].path: This folder does not exist now.",
     ] {
         assert!(page.body.contains(text), "{text}: {}", page.body);

@@ -386,6 +386,33 @@ async fn a_held_document_routes_after_one_confirmation() {
 }
 
 #[tokio::test]
+async fn the_question_about_a_copy_knows_that_files_stay() {
+    let app = App::with_routes();
+    let root = app.shares.path().to_str().unwrap();
+    let one = "path = \"$/one\"\n";
+    let keeps = ROUTES.replace(one, &format!("{one}consumer = \"keeps\"\n"));
+    assert_ne!(keeps, ROUTES);
+    let refuse = "/two\"\non_name_taken = \"refuse\"";
+    app.activate(&keeps.replace('$', root).replace("/two\"", refuse));
+    app.start();
+    let id = app.file(NAME);
+    fs::write(app.path("two").join(NAME), "other").unwrap();
+    app.choose(&id, &[("entry", "both")]).await;
+    let last = app.last(&id).id;
+    let files_stay = "Files stay there, so somebody may already rely on it";
+    for uri in [
+        format!("/documents/{id}"),
+        format!("/documents/{id}?routing={last}"),
+    ] {
+        let page = app.get(&uri).await.body;
+        let question =
+            format!("Remove scan &#60;1&#62;.pdf from Archive &#60;1&#62;? {files_stay}");
+        contains_all(&page, &[&question]);
+        assert!(!page.contains("been taken"), "{page}");
+    }
+}
+
+#[tokio::test]
 async fn a_person_has_a_copy_removed_after_a_question() {
     let app = App::with_routes();
     app.start();

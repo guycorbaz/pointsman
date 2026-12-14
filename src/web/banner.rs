@@ -12,7 +12,7 @@ use crate::i18n::{FluentValue, Language};
 use crate::routing::{Outcome, Ticket};
 use crate::store::{
     CopyOutcome, CopyState, Detail, Error, Line, LineCopy, NotStarted, Place, Routing,
-    RoutingState, StepState, UndoneCopy,
+    RoutingState, Spot, StepState, UndoneCopy,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -54,12 +54,12 @@ pub struct Removable {
 }
 
 impl Removable {
+    /// `copy` has the id, the file name and the consumer of the copy.
     pub fn new(
         page: &Page,
         document_id: &str,
-        copy_id: &str,
-        name: &str,
-        destination: &str,
+        (copy_id, name, consumer): (&str, &str, &str),
+        spot: &Spot,
     ) -> Self {
         Self {
             document_id: document_id.to_owned(),
@@ -68,7 +68,8 @@ impl Removable {
                 "routing-copy-remove-prompt",
                 [
                     ("file", words::short_name(name)),
-                    ("destination", page.destination(destination)),
+                    ("destination", page.spot(spot)),
+                    ("consumer", consumer.to_owned()),
                 ],
             ),
         }
@@ -102,7 +103,7 @@ impl Banner {
                 CopyOutcome::AlreadyPresent => ('–', "undo-outcome-already-present"),
             };
             let args = [
-                ("destination", page.destination(&copy.destination_id)),
+                ("destination", page.spot(&copy.spot)),
                 ("consumer", copy.consumer.clone()),
                 ("file", words::short_name(&copy.final_name)),
             ];
@@ -229,9 +230,10 @@ fn pending(server: &Server, page: &Page, ticket: &Ticket) -> Result<Option<Banne
     } else {
         "routing-running"
     };
+    let folder = ticket.folder.as_ref().map(|folder| folder.name.as_str());
     let args = [
         ("file", words::short_name(&document.original_name)),
-        ("entry", ticket.entry_label.clone()),
+        ("entry", words::entry(&ticket.entry_label, folder)),
     ];
     let text = page.language.text_with(key, args);
     Ok(Some(running(page.language, text, &ticket.routing_id)))
@@ -261,10 +263,23 @@ fn not_started(page: &Page, why: &NotStarted, entry_id: &str) -> Banner {
         NotStarted::ConfigInvalid => "config-invalid",
         NotStarted::HoldUnconfirmed => "hold-unconfirmed",
         NotStarted::CopyUndecided => "copy-undecided",
-        NotStarted::Uncertain(ids) => {
-            let ids: Vec<_> = ids.iter().map(|id| page.destination(id)).collect();
-            let args = [("destination", ids.join(", "))];
-            return Banner::danger(language.text_with("routing-refused-uncertain", args));
+        NotStarted::FolderUndecided => "folder-undecided",
+        NotStarted::CopyGoing(spot) => {
+            let args = [("destination", page.spot(spot))];
+            return Banner::danger(language.text_with("routing-refused-copy-going", args));
+        }
+        NotStarted::Uncertain(spots) | NotStarted::CopyUnconfirmed(spots) => {
+            let names: Vec<_> = spots.iter().map(|spot| page.spot(spot)).collect();
+            let args = [("destination", names.join(", "))];
+            let is_lost = matches!(why, NotStarted::CopyUnconfirmed(_));
+            let key = if is_lost {
+                "routing-refused-copy-unconfirmed"
+            } else if spots.iter().any(|spot| spot.folder.is_some()) {
+                "routing-refused-uncertain-folder"
+            } else {
+                "routing-refused-uncertain"
+            };
+            return Banner::danger(language.text_with(key, args));
         }
     };
     Banner::danger(language.text(&format!("routing-refused-{code}")))
@@ -275,7 +290,7 @@ fn ended(page: &Page, detail: &Detail, removable: bool) -> Banner {
     let language = page.language;
     let Detail { routing, end, .. } = detail;
     let file = ("file", words::short_name(&routing.document_name));
-    let entry = ("entry", routing.entry_label.clone());
+    let entry = ("entry", words::choice(routing));
     let mut banner = match routing.state {
         RoutingState::Running => {
             let text = language.text_with("routing-running", [file, entry]);
@@ -312,7 +327,7 @@ fn ended(page: &Page, detail: &Detail, removable: bool) -> Banner {
         RoutingState::Incomplete => {
             let copies = detail.lines.iter().filter_map(|line| {
                 let is_there = line.copy.as_ref()?.state == CopyState::Present;
-                is_there.then(|| page.destination(&line.destination_id))
+                is_there.then(|| page.spot(&line.spot))
             });
             let copies: Vec<_> = copies.collect();
             Banner::danger(if copies.is_empty() {
@@ -330,7 +345,7 @@ fn ended(page: &Page, detail: &Detail, removable: bool) -> Banner {
             .extend(lines.map(|line| of_destination(page, detail, line, removable)));
     }
     for decided in &detail.decided {
-        let destination = ("destination", page.destination(&decided.destination_id));
+        let destination = ("destination", page.spot(&decided.spot));
         let text = if decided.is_removed {
             language.text_with(
                 "routing-copy-removed-by-person",
@@ -354,7 +369,7 @@ fn undone(page: &Page, Detail { routing, undo, .. }: &Detail) -> Banner {
     let args = |time: String, actor: String| {
         [
             ("file", words::short_name(&routing.document_name)),
-            ("entry", routing.entry_label.clone()),
+            ("entry", words::choice(routing)),
             ("time", time),
             ("actor", actor),
         ]
@@ -377,8 +392,13 @@ fn refused(page: &Page, end: &Value) -> Banner {
         .into_iter()
         .flatten()
         .filter_map(|reason| {
+            let folder = reason["chosen_folder"].as_str();
+            let spot = Spot {
+                destination_id: reason["destination_id"].as_str()?.to_owned(),
+                folder: folder.map(str::to_owned),
+            };
             Some((
-                page.destination(reason["destination_id"].as_str()?),
+                page.spot(&spot),
                 format!("routing-refused-{}", Banner::key(reason["code"].as_str()?)),
             ))
         })
@@ -415,13 +435,10 @@ fn failure(
     }: &Detail,
 ) -> String {
     let language = page.language;
-    let destination_id = routing.reason_destination_id.as_deref().unwrap_or_default();
+    let spot = routing.reason_spot.as_ref();
     let code = routing.reason.as_deref().unwrap_or("io_error");
-    // The one thing that fails at a destination outside the route.
-    let is_removal = !destination_id.is_empty()
-        && lines
-            .iter()
-            .all(|line| line.destination_id != destination_id);
+    // The one thing that fails at a place outside the route.
+    let is_removal = spot.is_some_and(|spot| lines.iter().all(|line| line.spot != *spot));
     let key = if is_removal {
         "routing-failed-removal".to_owned()
     } else {
@@ -429,7 +446,10 @@ fn failure(
     };
     let file = end["final_name"].as_str().unwrap_or(&routing.document_name);
     let args = [
-        ("destination", page.destination(destination_id)),
+        (
+            "destination",
+            spot.map_or_else(String::new, |spot| page.spot(spot)),
+        ),
         ("file", words::short_name(file)),
     ];
     language.text_with(&key, args)
@@ -443,16 +463,16 @@ fn of_destination(
     removable: Option<&Routing>,
 ) -> BannerLine {
     let language = page.language;
-    let destination = page.destination(&line.destination_id);
-    let is_removed = list_has(&end["removed"], |id| {
-        id.as_str() == Some(&line.destination_id)
-    });
+    let destination = page.spot(&line.spot);
+    // A route has each destination once.
+    let destination_id = &line.spot.destination_id;
+    let is_removed = list_has(&end["removed"], |id| id.as_str() == Some(destination_id));
     let why = end["kept"]
         .as_array()
         .into_iter()
         .flatten()
         .find_map(|kept| {
-            (kept["destination_id"] == line.destination_id.as_str())
+            (kept["destination_id"] == destination_id.as_str())
                 .then(|| kept["why"].as_str())
                 .flatten()
         });
@@ -479,6 +499,7 @@ fn of_destination(
         (Some(copy), _) if has_failed && copy.state == CopyState::Changed => {
             ('–', "routing-failed-copy-left-changed")
         }
+        (Some(_), _) if why == Some("unchecked") => ('–', "routing-failed-copy-left-unchecked"),
         (Some(_), _) if why == Some("io_error") => ('✗', "routing-failed-copy-left-io-error"),
         (Some(_), _) if has_failed => ('–', "routing-copy-left-kept"),
         (Some(_), _) => ('✓', "routing-copy-delivered"),
@@ -509,9 +530,8 @@ fn of_destination(
             Removable::new(
                 page,
                 &routing.document_id,
-                &copy.id,
-                &copy.final_name,
-                &line.destination_id,
+                (&copy.id, &copy.final_name, &line.consumer),
+                &line.spot,
             )
         });
     BannerLine {

@@ -137,7 +137,9 @@ at the time that `at` gives, and when the snapshot was skipped or failed.
 
 ### `[[destination]]`
 
-A folder that receives copies. Pointsman never creates it.
+A folder that receives copies. Pointsman never creates it. It may also hold folders from
+which a person chooses one for each document, see
+[A folder chosen for each document](#a-folder-chosen-for-each-document).
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -155,6 +157,9 @@ Advanced settings:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
+| `choose_folder` | `false` | A person chooses one of the folders directly inside `path` for each document, and the copy goes there. A route can have only one such destination (`route.choose_folder_repeated`) |
+| `subfolder` | none | Only with `choose_folder`: the copy goes into this folder of the chosen one. One plain name, without `/` and without a dot at the start. Pointsman creates it when it is missing |
+| `exclude` | `[]` | Only with `choose_folder`: patterns of folder names that nobody can choose, such as `"@eaDir"` or `"archive*"`, each of 1 to 200 characters |
 | `watches_subfolders` | `false` | The receiving application also looks into subfolders; a `staging` folder inside `path` is then refused. It changes nothing else |
 | `file_mode` | unset | Mode of each copy, 3 or 4 octal digits such as `"0664"`, with read and write for the owner. Unset, a copy gets the usual permissions of new files. Whether the application can remove a copy depends on the rights of the folder |
 | `file_group` | unset | Numeric group of each copy, 0 to 4294967294; the container must be a member |
@@ -166,6 +171,58 @@ it its name. A copy that takes longer is abandoned, and the routing fails.
 
 A file that Pointsman deletes is gone: the recycle bin of a NAS usually catches only the
 deletions made over the network.
+
+#### A folder chosen for each document
+
+With `choose_folder`, one destination and one entry serve every project, client or year that has
+a folder of its own:
+
+```toml
+[[destination]]
+id = "projects"
+label = "Projects"
+path = "/nas/projects"
+marker = ".mounted"
+choose_folder = true
+subfolder = "incoming"
+exclude = ["@eaDir", "archive*"]
+```
+
+- **The list is read from the disk each time that a person opens it.** A folder that somebody
+  creates there can be chosen at once, without a change of the configuration. The list has the
+  folders directly inside `path`. It never shows links, names that start with a dot, and names
+  that are not valid UTF-8. `exclude` hides others, such as the folder `@eaDir` that some file
+  servers create, or a recycle bin. A `staging` folder inside `path` is never shown, nor the
+  folder that holds it.
+- **Nothing else may lie there.** The folder of another destination, and the `staging` folder of
+  another destination, can be neither inside `path` nor around it
+  (`path.choose_folder_overlap`): one file would count as two copies.
+- **Pointsman never creates, renames or deletes a folder of that list.** It looks at the disk again
+  before it writes: when the chosen folder was removed or renamed meanwhile, the routing is
+  refused and nothing is copied.
+- **It creates the `subfolder`, and nothing else**, when it is missing in the chosen folder and the
+  copy is about to be written. The new folder gets the `file_group`, and the `file_mode` with the
+  right to enter wherever there is the right to read: `"0664"` gives a folder of mode `0775`.
+  Without these settings, it gets the usual rights of a new folder. One that exists stays as it is.
+  Pointsman never deletes it, also when the copy fails or is undone.
+- `marker` is looked for in `path`, not in the chosen folder. Use one: without it, a chosen folder
+  that was deleted cannot be told from a share that is not mounted. An undo is then refused
+  (`folder_missing`) until the folder is back, and an empty list says that the share may not be
+  mounted. When somebody renamed or deleted the folder for good, create an empty one with the same
+  name, do the undo, then delete it: Pointsman finds no copy there and records it as gone.
+- `staging`, `file_mode`, `file_group` and the other settings apply to every chosen folder.
+
+**When Pointsman stopped just as it placed a copy**, and the chosen folder was then renamed or
+deleted, nothing tells whether the copy arrived. Pointsman does not count it as delivered, and does
+not deliver it again by itself. The page says "Copy not confirmed", and the next choice of an entry
+asks first. If the share is not mounted, mount it: Pointsman then checks by itself. Otherwise look
+for the copy, also in the renamed folder, and go on: Pointsman then makes the copy. A discard asks
+in the same way. The answer counts for that one action: when a routing is refused, fails or is
+undone, or a discarded document comes back, Pointsman checks and asks again.
+
+A change of `path` or `subfolder` applies to the next choice. A page that was open before asks for
+the folder again. The copies that were delivered before stay where they are, and an undo finds
+them there.
 
 [Destination contract](destination-contract.md) says what the receiving application can rely
 on, and what to check before you add its folder here.
@@ -243,13 +300,20 @@ Pointsman then:
 3. gives each copy its final name, without ever replacing a file;
 4. marks the document as routed. The original stays in Pointsman's data folder.
 
+**An entry whose destination has `choose_folder`** shows the folders there instead of starting at
+once. Type some words of the name to search: capitals, accents, hyphens and underscores do not
+matter. The five folders chosen most recently come first. "Refresh" reads the disk again. A press
+on a folder starts the routing. When the destination does not answer, or its marker is missing,
+the page says so in place of the list, and the entries for other places still work.
+
 Documents are routed one after the other. "History" lists them with their outcome, and opens
 or downloads the originals that are still kept.
 
 When a copy fails after another one has its name, that copy stays, unless `allow_delete` is
 on. The document waits in its queue as **partly delivered**. Choose the same entry again, and
 Pointsman delivers only the missing copies. Choose an entry that leaves out a delivered copy,
-and the page first asks whether to leave that copy or to remove it.
+and the page first asks whether to leave that copy or to remove it. Another chosen folder of the
+same destination is another place: the page asks in the same way, and names both.
 
 **An entry that opens another queue** moves the document there and copies nothing. The document
 keeps its age, its hold and its delivered copies, and the page shows it at once with the
@@ -317,7 +381,7 @@ lines it has:
   the deletions are turned off.
 
 Pointsman looks at the late copies about once a minute, and never deletes or moves one
-because it is late. When a folder, its marker or its share does not answer, nothing changes.
+because it is late. It looks in every folder that was chosen. When a folder, its marker or its share does not answer, nothing changes.
 A destination without `expect_taken_within` is not looked at.
 
 The delay needs a marker file. An unmounted share shows an empty folder, and without a
@@ -465,6 +529,7 @@ each warning at its field. Every error and warning says what is wrong, then what
 | --- | --- |
 | `path.missing_now` | An input, destination or staging folder does not exist now. Until it exists, Pointsman takes no file from it and refuses routes that use it |
 | `staging.other_mount` | The staging folder is under another mount than its destination, where a finished copy cannot be moved: mount one parent folder that holds both |
+| `path.choose_folder_overlap_now` | Through a link or a mount, this folder and a destination with `choose_folder` are now the same, or one lies inside the other. One file could count as two copies: use separate folders |
 | `staging.inside_destination` | The staging folder lies inside its destination, where the receiving application might see unfinished copies |
 | `allow_delete.not_takes` | `allow_delete` is on where files are not known to be taken away. Turn it off if anybody relies on the files there |
 | `expect_taken_within.not_takes` | `expect_taken_within` is set where files are not known to be taken away, and has no effect. Remove it, or set `consumer = "takes"` |

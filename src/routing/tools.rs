@@ -2,16 +2,20 @@
 //! each under a deadline.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
-use super::fs::{self, DestFs, Look, Place};
+use super::fs::{self, DestFs, Look, Other, Place, Same};
+use super::place_of_copy;
 use super::{Right, Timing};
 use crate::auth::Actor;
-use crate::store::{CopyState, Delivered, Error, Settled, Step, StepState, Store, withdrawn};
+use crate::store::{
+    CopyState, Delivered, Error, FileAt, Settled, Step, StepState, Store, Twin, withdrawn,
+};
 
 /// What became of a copy that was to be removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,8 +25,10 @@ pub enum Removal {
     NotAllowed,
     /// The same file was there before Pointsman.
     NotOurs,
-    /// Another document that was sent counts on the same file.
+    /// The same file is another copy that counts.
     Shared,
+    /// Whether the same file is another copy that counts could not be checked.
+    Unchecked,
     Gone,
     Changed,
     /// It may still be there.
@@ -38,6 +44,27 @@ pub struct Tools {
     withdrawing: Arc<Mutex<HashSet<String>>>,
     /// The threads that were abandoned and may not have ended.
     abandoned: Mutex<Vec<JoinHandle<()>>>,
+    /// The folders of each comparison that hangs, while its thread has the other end.
+    comparing: Mutex<Vec<(Weak<()>, Vec<PathBuf>)>>,
+}
+
+/// What the other copies with the same content mean for the removal of a file.
+pub enum Share {
+    /// None of those that count is this file.
+    Alone {
+        /// The copies that were looked at, for the check when the removal begins.
+        known: Vec<Twin>,
+        /// The ids of the copies that go with the file.
+        went: Vec<String>,
+    },
+    /// The file is also a copy that counts.
+    Shared { went: Vec<String> },
+    /// A folder does not tell.
+    Unchecked {
+        went: Vec<String>,
+        /// Whether each folder that does not tell is simply not there.
+        is_absent: bool,
+    },
 }
 
 impl Tools {
@@ -48,6 +75,7 @@ impl Tools {
             timing,
             withdrawing: Arc::default(),
             abandoned: Mutex::default(),
+            comparing: Mutex::default(),
         }
     }
 
@@ -112,7 +140,7 @@ impl Tools {
     }
 
     /// Finds out what became of a step of an ended routing, and records it. Nothing is
-    /// recorded while the destination does not tell.
+    /// recorded while the destination does not tell, or has no trace of the step.
     pub fn settle_open(
         &self,
         step: &Step,
@@ -122,9 +150,9 @@ impl Tools {
         beat: &dyn Fn(),
         actor: &Actor,
     ) -> Result<Settled, Error> {
-        let settled = self.settle(step, place.clone(), fingerprint, until, beat);
-        if settled != Settled::Unknown {
-            self.store.settle_step(step, settled, actor)?;
+        let (settled, went) = self.settle(step, place.clone(), fingerprint, until, beat)?;
+        if settled.is_settled() {
+            self.store.settle_step(step, settled, &went, actor)?;
         }
         if matches!(settled, Settled::NotPublished | Settled::Removed) {
             let until = Instant::now() + self.timing.short;
@@ -133,7 +161,8 @@ impl Tools {
         Ok(settled)
     }
 
-    /// Tells what became of a publish or a removal that did not answer or was cut short.
+    /// Tells what became of a publish or a removal that did not answer or was cut short, with
+    /// the ids of the copies that went with the one that was removed.
     pub fn settle(
         &self,
         step: &Step,
@@ -141,12 +170,14 @@ impl Tools {
         fingerprint: &str,
         until: Instant,
         beat: &dyn Fn(),
-    ) -> Settled {
+    ) -> Result<(Settled, Vec<String>), Error> {
+        let nothing = |settled| Ok((settled, Vec::new()));
         if self.is_withdrawing(&step.id) {
-            return Settled::Unknown;
+            return nothing(Settled::Unknown);
         }
-        let (step, fingerprint) = (step.clone(), fingerprint.to_owned());
-        self.run(until, beat, move |files, _| {
+        let (at, looked, fingerprint) = (place.clone(), step.clone(), fingerprint.to_owned());
+        let settled = self.run(until, beat, move |files, _| {
+            let (place, step) = (at, looked);
             if step.state != StepState::Removing {
                 return fs::settle_publish(files, &place, &step, &fingerprint);
             }
@@ -157,8 +188,28 @@ impl Tools {
                 }
                 None => Settled::Unknown,
             }
-        })
-        .unwrap_or(Settled::Unknown)
+        });
+        match settled.unwrap_or(Settled::Unknown) {
+            // Nobody began to count on the file since the removal was on record.
+            Settled::Removed => Ok(match self.share(&step.into(), &place, until, beat)? {
+                Share::Unchecked {
+                    is_absent: false, ..
+                } => (Settled::Unknown, Vec::new()),
+                // A folder that is gone for good must not keep the document waiting.
+                Share::Unchecked { went, .. }
+                | Share::Shared { went }
+                | Share::Alone { went, .. } => (Settled::Removed, went),
+            }),
+            // A later copy of the document is at this place: the file tells of that one.
+            Settled::Published(_)
+                if step.chosen.is_some()
+                    && step.state != StepState::Removing
+                    && self.store.has_copy_at(step)? =>
+            {
+                nothing(Settled::Lost)
+            }
+            settled => nothing(settled),
+        }
     }
 
     /// Looks at a delivered copy, and records when it is gone or changed.
@@ -185,6 +236,110 @@ impl Tools {
         Ok(look)
     }
 
+    /// Whether the file is also another copy that counts, of its document or of another one.
+    pub fn share(
+        &self,
+        file: &FileAt,
+        place: &Place,
+        until: Instant,
+        beat: &dyn Fn(),
+    ) -> Result<Share, Error> {
+        let known = self.store.removal_twins(file)?;
+        let found = self.compare(file, place, &known, until, beat)?;
+        let mut went = Vec::new();
+        let (mut is_shared, mut is_absent, mut is_silent) = (false, false, false);
+        for (twin, same) in known.iter().zip(found) {
+            match same {
+                Same::Yes if twin.is_counted_on => is_shared = true,
+                Same::Yes => went.push(twin.copy.id.clone()),
+                Same::No => {}
+                Same::Absent => is_absent = true,
+                Same::Unknown => is_silent = true,
+            }
+        }
+        Ok(if is_shared {
+            Share::Shared { went }
+        } else if is_absent || is_silent {
+            let is_absent = !is_silent;
+            Share::Unchecked { went, is_absent }
+        } else {
+            Share::Alone { known, went }
+        })
+    }
+
+    /// Tells for each of these copies whether it is this file. The disk is asked only where the
+    /// paths differ, within one short deadline. While an earlier comparison still hangs, a
+    /// folder of it is not asked again.
+    pub fn compare(
+        &self,
+        file: &FileAt,
+        place: &Place,
+        twins: &[Twin],
+        until: Instant,
+        beat: &dyn Fn(),
+    ) -> Result<Vec<Same>, Error> {
+        let is_path = |copy: &Delivered| copy.folder == file.folder && copy.final_name == file.name;
+        let others: Vec<_> = twins.iter().filter(|twin| !is_path(&twin.copy)).collect();
+        let mut found = if others.is_empty() {
+            Vec::new()
+        } else {
+            let active = self.store.active()?;
+            let config = active
+                .as_ref()
+                .and_then(|active| active.config.as_ref().ok());
+            let others = others.into_iter().map(|Twin { copy, .. }| Other {
+                folder: PathBuf::from(&copy.folder),
+                name: copy.final_name.clone(),
+                place: config.and_then(|config| place_of_copy(config, copy)),
+            });
+            self.compare_folders(&file.name, place, others.collect(), until, beat)
+        }
+        .into_iter();
+        let same = |twin: &Twin| {
+            if is_path(&twin.copy) {
+                Same::Yes
+            } else {
+                found.next().unwrap_or(Same::Unknown)
+            }
+        };
+        Ok(twins.iter().map(same).collect())
+    }
+
+    fn compare_folders(
+        &self,
+        name: &str,
+        place: &Place,
+        others: Vec<Other>,
+        until: Instant,
+        beat: &dyn Fn(),
+    ) -> Vec<Same> {
+        let comparing = || {
+            let comparing = self.comparing.lock();
+            comparing.unwrap_or_else(PoisonError::into_inner)
+        };
+        let folders: Vec<_> = others.iter().map(|other| other.folder.clone()).collect();
+        let mut hanging = comparing();
+        hanging.retain(|(thread, _)| thread.strong_count() > 0);
+        if hanging
+            .iter()
+            .any(|(_, hang)| hang.iter().any(|folder| folders.contains(folder)))
+        {
+            return Vec::new();
+        }
+        drop(hanging);
+        let token = Arc::new(());
+        let (place, name, held) = (place.clone(), name.to_owned(), token.clone());
+        let until = until.min(Instant::now() + self.timing.short);
+        let found = self.run(until, beat, move |files, _| {
+            let _held = held;
+            fs::compare(files, &place, &name, &others)
+        });
+        found.unwrap_or_else(|| {
+            comparing().push((Arc::downgrade(&token), folders));
+            Vec::new()
+        })
+    }
+
     /// Deletes the file of a copy, only when Pointsman made it, it is unchanged, and
     /// `right` allows it. What is found otherwise is recorded.
     pub fn remove_copy(
@@ -209,12 +364,14 @@ impl Tools {
         if let Some(step) = self.store.step(&copy.step_id)?
             && step.state == StepState::Removing
         {
-            match self.settle_open(&step, place.clone(), fingerprint, until, beat, actor)? {
+            let settled =
+                self.settle_open(&step, place.clone(), fingerprint, until, beat, actor)?;
+            match settled {
                 Settled::Kept => {}
                 Settled::Removed => return Ok(Removal::Removed),
                 Settled::Published(CopyState::Gone) => return Ok(Removal::Gone),
                 Settled::Published(_) => return Ok(Removal::Changed),
-                Settled::NotPublished | Settled::Unknown => return Ok(Removal::Failed),
+                _ => return Ok(Removal::Failed),
             }
         }
         match self.look_at(copy, fingerprint, place.clone(), until, beat, actor)? {
@@ -223,12 +380,22 @@ impl Tools {
             Look::Same if copy.already_present => return Ok(Removal::NotOurs),
             _ if right == Right::None => return Ok(Removal::NotAllowed),
             Look::Unknown => return Ok(Removal::Failed),
-            Look::Same if self.store.is_shared(copy)? => return Ok(Removal::Shared),
             Look::Same => {}
         }
 
         let staging = place.staging_folder();
-        self.store.begin_removal(copy, &staging.to_string_lossy())?;
+        let went = loop {
+            match self.share(&copy.into(), &place, until, beat)? {
+                Share::Shared { .. } => return Ok(Removal::Shared),
+                Share::Unchecked { .. } => return Ok(Removal::Unchecked),
+                Share::Alone { known, went } => {
+                    let staging = staging.to_string_lossy();
+                    if self.store.begin_removal(copy, &staging, &known)? {
+                        break went;
+                    }
+                }
+            }
+        };
         let guard = Withdrawing::new(&self.withdrawing, &copy.step_id);
         let (target, aside) = (copy.path(), withdrawn(staging, &copy.step_id));
         let (at, expected) = (place.clone(), fingerprint.to_owned());
@@ -242,7 +409,7 @@ impl Tools {
         Ok(match settled {
             Some(Settled::Removed) => {
                 let confirmed = right == Right::Confirmed;
-                self.store.remove_copy(copy, actor, confirmed)?;
+                self.store.remove_copy(copy, actor, confirmed, &went)?;
                 if let Some(step) = self.store.step(&copy.step_id)? {
                     let until = Instant::now() + self.timing.short;
                     self.discard(&step, place, until, beat)?;
@@ -262,7 +429,7 @@ impl Tools {
                 Removal::Failed
             }
             // The next routing of the document, or the next demand, finds out.
-            Some(Settled::NotPublished | Settled::Unknown) | None => Removal::Failed,
+            Some(_) | None => Removal::Failed,
         })
     }
 

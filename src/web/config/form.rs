@@ -447,6 +447,9 @@ fn has_default_advanced_settings(values: &Fields) -> bool {
         && matches!(values.get("on_name_taken"), "" | "suffix")
         && values.get("file_mode").is_empty()
         && values.get("file_group").is_empty()
+        && !values.is_on("choose_folder")
+        && values.get("subfolder").is_empty()
+        && values.get("exclude").is_empty()
         && (timeout.is_empty() || timeout == Destination::COPY_TIMEOUT.to_string())
 }
 
@@ -535,7 +538,11 @@ impl Builder<'_> {
             (OnNameTaken::Suffix.as_str(), "destination-collision-suffix"),
             (OnNameTaken::Refuse.as_str(), "destination-collision-refuse"),
         ];
+        let exclude = Control::Lines(self.values.get("exclude").to_owned());
         vec![
+            self.checkbox("choose_folder", "destination-choose-folder"),
+            self.mono("subfolder", "destination-subfolder"),
+            self.field("exclude", "destination-exclude", exclude),
             self.checkbox("watches_subfolders", "destination-watches-subfolders"),
             self.radios(
                 "on_name_taken",

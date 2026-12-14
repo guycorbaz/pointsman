@@ -17,7 +17,7 @@ what you must check before you name its folder as a destination.
   `on_name_taken = "refuse"`. When the same file is there already, it counts as delivered,
   and Pointsman never deletes it.
 - **Temporary files are all named `.pointsman-*.part`.** They are only in the `staging`
-  folder, or in the destination when it has none. A copy that Pointsman deletes
+  folder, or in the folder that receives the copy when there is none. A copy that Pointsman deletes
   goes through the same place under such a name; only when the destination has another
   folder since it received the copy, it stays in the folder where it is.
 - **Pointsman deletes only its own copies, and only unchanged ones**: after a failed
@@ -33,7 +33,12 @@ what you must check before you name its folder as a destination.
 - **A late copy is only reported.** With `expect_taken_within`, a copy that is still there
   after this delay opens an incident. Pointsman looks at it about once a minute; it never
   deletes, moves or replaces it for that.
-- **Pointsman writes no test file and creates no folder** in a destination.
+- **Pointsman writes no test file** in a destination, **and creates no folder**, with one
+  exception: where a person chooses a folder for each document (`choose_folder`), it creates the
+  configured `subfolder` in the chosen folder when it is missing. It never deletes it, and never
+  creates, renames or deletes a chosen folder.
+- **No link leads a copy elsewhere.** Where a person chooses a folder, Pointsman follows no link
+  below the destination, neither to write a copy nor to delete one.
 
 ## What it does not tell
 
@@ -42,8 +47,8 @@ what you must check before you name its folder as a destination.
 - The check before a routing is made on Pointsman's side only: the folder exists, its marker
   is there, Pointsman may write in it. It says nothing about the application.
 - A file that is gone from a folder may have been taken by the application, or by somebody
-  else. Pointsman says "taken" only for `consumer = "takes"`, and "may already have been
-  taken" otherwise.
+  else. Pointsman says "taken" only for `consumer = "takes"`, "may already have been taken"
+  for `"unknown"`, and for `"keeps"` that a missing copy was perhaps moved, renamed or deleted.
 
 ## What an undo does to your folder
 
@@ -54,8 +59,11 @@ If one is not ready, nothing is undone. Then, for each copy:
   chooses;
 - taken, moved or changed: left as it is;
 - there before the routing: left, and nothing is asked of anybody;
-- the same file as the copy of another document that was sent: left, since that document
-  counts on it;
+- the same file as another copy, of this document, of one that was sent, or one that Pointsman
+  delivered for a document that waits or was discarded: left, since that
+  copy counts on it. Where a person chooses a folder for one of the two copies, Pointsman
+  compares the folders on the disk. When one of them is not there or does not answer, it leaves
+  the file and says that it could not check;
 - at a destination that is no longer in the configuration: left.
 
 **Pointsman never changes what your application recorded.** The owner of the application
@@ -67,6 +75,9 @@ for each copy that was left, taken or changed.
 A file that Pointsman deletes, at a destination or in an input folder, does not go to the
 recycle bin of a Synology NAS: that bin catches only what is deleted over the network or in
 File Station.
+
+While Pointsman deletes a file, no other document counts on it: a document that had found this
+same file waits for its own copy.
 
 ## What to check for each destination
 
@@ -80,11 +91,12 @@ File Station.
    belong to the user that Pointsman runs as. When the application cannot read or change them,
    set `file_mode` and `file_group`; the container must be a member of that group (`group_add`
    in Docker Compose). Whether it can remove them depends on the rights of the folder, which
-   Pointsman does not change.
+   Pointsman does not change. A `subfolder` that Pointsman creates gets the same group and a
+   mode that follows `file_mode`.
 4. **A marker shows that the share is mounted.** Without one, Pointsman takes the empty
    folder below an unmounted share for the real one. Put the marker where the application
    does not touch it: for a folder that it empties, in the parent folder, with
-   `marker_in_parent = true`. That folder must be on the same share: when the share is mounted
+   `marker_in_parent = true`. Where a person chooses a folder, put it beside these folders. That folder must be on the same share: when the share is mounted
    exactly at the destination, mount the folder above it instead, or use a subfolder of the
    share as the destination. With a marker, a copy that is absent from an unmounted share
    is not taken for a copy that is gone.

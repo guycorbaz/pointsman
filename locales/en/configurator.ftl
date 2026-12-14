@@ -43,6 +43,7 @@ configurator-destination-tag-takes = takes files
 configurator-destination-tag-keeps = keeps files
 configurator-destination-tag-unknown = not known
 configurator-destination-tag-removes = removes without asking
+configurator-destination-tag-choose-folder = folder chosen each time
 configurator-entry-tag-opens = opens a queue
 
 # ---- Saving a form ----
@@ -117,6 +118,12 @@ configurator-destination-marker-resolved = Pointsman looks for { $path }
 configurator-destination-staging = Staging folder (optional)
 configurator-destination-staging-help = Pointsman writes each copy here first and moves it into the destination only when it is complete and verified. Use a folder next to the destination, not inside it, if the receiving application also looks into subfolders.
 configurator-destination-advanced = Advanced
+configurator-destination-choose-folder = A person chooses a folder here for each document
+configurator-destination-choose-folder-help = The queue view then shows the folders inside the destination, as they are at that moment. Pointsman never creates, renames or deletes them.
+configurator-destination-subfolder = Subfolder of the chosen folder (optional)
+configurator-destination-subfolder-help = The copy goes into this subfolder. Pointsman creates it when it is missing. Leave empty to deliver into the chosen folder itself.
+configurator-destination-exclude = Folders that nobody can choose (optional)
+configurator-destination-exclude-help = One pattern per line, such as archive*. Names that start with a dot are never shown.
 configurator-destination-watches-subfolders = The application also looks into subfolders
 configurator-destination-watches-subfolders-help = Tick this if the receiving application also picks up files in subfolders. Pointsman then refuses a staging folder inside the destination.
 configurator-destination-collision = When a file with the same name is already there

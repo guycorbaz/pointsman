@@ -60,6 +60,12 @@ pub fn destination(destination: &Destination) -> String {
     if let Some(delay) = destination.expect_taken_within {
         text.value("expect_taken_within", delay);
     }
+    text.value("choose_folder", destination.choose_folder);
+    // Alone, these two are errors.
+    if destination.choose_folder {
+        text.optional_string("subfolder", destination.subfolder.as_deref());
+        text.strings("exclude", destination.exclude.iter().map(String::as_str));
+    }
     text.0
 }
 

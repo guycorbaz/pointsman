@@ -16,6 +16,7 @@ use crate::store::tests::{add_file, raw};
 use crate::store::{ActivationError, CopyChoice, Detail, IncidentKind, RoutingState, Source};
 
 mod discard;
+mod folders;
 mod moves;
 mod undo;
 mod watch;
@@ -34,6 +35,7 @@ const TIMING: Timing = Timing {
     margin: Duration::from_millis(100),
     // At every tick.
     look: Duration::ZERO,
+    list: Duration::from_secs(2),
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +51,11 @@ enum Op {
     SetAside,
     Remove,
     Size,
+    Exists,
+    MayWrite,
+    Folders,
+    OpenFolder,
+    MakeFolder,
 }
 
 enum Fault {
@@ -90,6 +97,7 @@ impl Fake {
     }
 
     fn run<T>(&self, op: Op, path: &Path, work: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        let path = &named(path);
         self.calls.lock().unwrap().push((op, path.to_owned()));
         let fault = match &mut *self.plan.lock().unwrap() {
             Some(plan) => plan(op, path),
@@ -138,12 +146,17 @@ impl DestFs for Fake {
         self.run(Op::SetMode, Path::new(""), || System.set_mode(part, mode))
     }
     fn read_back(&self, path: &Path) -> io::Result<String> {
+        let real = named(path);
+        self.calls
+            .lock()
+            .unwrap()
+            .push((Op::ReadBack, real.clone()));
         let corrupt = matches!(
             self.plan
                 .lock()
                 .unwrap()
                 .as_mut()
-                .map(|plan| plan(Op::ReadBack, path)),
+                .map(|plan| plan(Op::ReadBack, &real)),
             Some(Some(Fault::Corrupt))
         );
         let found = System.read_back(path)?;
@@ -160,6 +173,38 @@ impl DestFs for Fake {
     }
     fn remove(&self, path: &Path) -> io::Result<()> {
         self.run(Op::Remove, path, || System.remove(path))
+    }
+    fn exists(&self, path: &Path) -> io::Result<bool> {
+        self.run(Op::Exists, path, || System.exists(path))
+    }
+    fn may_write(&self, folder: &Path) -> bool {
+        let may = self.run(Op::MayWrite, folder, || Ok(System.may_write(folder)));
+        may.unwrap_or(false)
+    }
+    fn folders(&self, path: &Path) -> io::Result<Vec<String>> {
+        self.run(Op::Folders, path, || System.folders(path))
+    }
+    fn open_folder(&self, path: &Path, follows: bool) -> io::Result<File> {
+        self.run(Op::OpenFolder, path, || System.open_folder(path, follows))
+    }
+    fn make_folder(&self, path: &Path) -> io::Result<()> {
+        self.run(Op::MakeFolder, path, || System.make_folder(path))
+    }
+}
+
+/// The path behind an address in an open folder, as the plans and the calls tell it.
+fn named(path: &Path) -> PathBuf {
+    let Ok(rest) = path.strip_prefix("/proc/self/fd") else {
+        return path.to_owned();
+    };
+    let mut parts = rest.iter();
+    let open = Path::new("/proc/self/fd").join(parts.next().unwrap());
+    let folder = fs::read_link(open).unwrap();
+    let rest = parts.as_path();
+    if rest.as_os_str().is_empty() {
+        folder
+    } else {
+        folder.join(rest)
     }
 }
 
@@ -396,6 +441,15 @@ fn decisions(copies: &[(&str, CopyChoice)]) -> Decisions {
             .iter()
             .map(|(id, choice)| ((*id).to_owned(), *choice))
             .collect::<BTreeMap<_, _>>(),
+        ..Decisions::default()
+    }
+}
+
+/// The place of a copy that goes into the folder of the destination itself.
+fn at(destination: &str) -> Spot {
+    Spot {
+        destination_id: destination.to_owned(),
+        folder: None,
     }
 }
 
@@ -695,7 +749,7 @@ fn a_copy_that_cannot_be_removed_stops_the_routing_before_any_copy() {
     let remove = decisions(&[(&id, CopyChoice::Remove)]);
     let failed = world.route_with(&document, "only-three", remove.clone());
     assert_eq!(failed.routing.state, RoutingState::Failed);
-    assert_eq!(failed.routing.reason_destination_id.as_deref(), Some("one"));
+    assert_eq!(failed.routing.reason_spot, Some(at("one")));
     assert_eq!(world.names("one"), [NAME]);
     assert!(world.names("three").is_empty());
     assert_eq!(world.copies(&document), [present("one")]);
@@ -774,7 +828,7 @@ fn a_removal_on_a_share_that_is_gone_or_hangs_tells_nothing() {
     world.files.clear();
     assert!(failed(&world));
     let uncertain = world.choose(&document, "both", Decisions::default()).0;
-    let expected = NotStarted::Uncertain(vec!["one".to_owned()]);
+    let expected = NotStarted::Uncertain(vec![at("one")]);
     assert_eq!(uncertain, Outcome::NotStarted(expected));
     wait_until(|| {
         world
@@ -902,7 +956,7 @@ fn a_missing_staging_folder_never_says_that_a_copy_is_gone() {
     assert_eq!(world.copies(&document), [present("one")]);
     world.restart();
     let uncertain = world.choose(&document, "both", Decisions::default()).0;
-    let expected = NotStarted::Uncertain(vec!["one".to_owned()]);
+    let expected = NotStarted::Uncertain(vec![at("one")]);
     assert_eq!(uncertain, Outcome::NotStarted(expected));
 
     fs::rename(world.path("away"), world.path("staging")).unwrap();
@@ -946,7 +1000,7 @@ fn a_document_without_its_stored_file_is_not_copied() {
         }
         let failed = world.route(&document, "both");
         assert_eq!(failed.routing.reason.as_deref(), Some("source_unreadable"));
-        assert_eq!(failed.routing.reason_destination_id, None);
+        assert_eq!(failed.routing.reason_spot, None);
         assert_eq!(failed.end["destination_id"], Value::Null);
         assert_eq!(failed.end["failed_step"], 0);
         assert!(world.names("one").is_empty());
@@ -1107,7 +1161,7 @@ fn a_destination_check_that_hangs_fails_the_routing() {
     let failed = world.route(&document, "both");
     assert_eq!(failed.routing.state, RoutingState::Failed);
     assert_eq!(failed.routing.reason.as_deref(), Some("timeout"));
-    assert_eq!(failed.routing.reason_destination_id.as_deref(), Some("two"));
+    assert_eq!(failed.routing.reason_spot, Some(at("two")));
     assert_eq!(failed.end["destination_id"], "two");
     assert_eq!(failed.end["failed_step"], Value::Null);
     assert_eq!(failed.lines[1].step, StepState::Planned);
@@ -1401,7 +1455,7 @@ fn a_share_that_is_gone_at_the_start_leaves_its_step_open() {
 
         let before = world.events("routing.started").len();
         let refused = world.choose(&document, "both", Decisions::default()).0;
-        let uncertain = NotStarted::Uncertain(vec!["one".to_owned()]);
+        let uncertain = NotStarted::Uncertain(vec![at("one")]);
         assert_eq!(refused, Outcome::NotStarted(uncertain));
         assert_eq!(world.events("routing.started").len(), before);
         assert!(world.events("routing.settled").is_empty());

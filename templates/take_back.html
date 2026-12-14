@@ -30,6 +30,8 @@
       {% endif %}
       {% endfor %}
       {% if words.tells_of_copies %}<p class="muted">{{ page.language.text("undo-explanation") }}</p>{% endif %}
+      {% for id in words.unconfirmed %}<input type="hidden" name="unconfirmed" value="{{ id }}">
+      {% endfor %}
       <input type="hidden" name="confirm" value="yes">
       <button class="button {% if words.tells_of_copies %}button-danger{% else %}button-primary{% endif %}">{{ words.confirm }}</button>
       <a class="button" href="{{ back }}">{{ page.language.text("undo-cancel") }}</a>

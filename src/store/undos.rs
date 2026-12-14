@@ -6,10 +6,13 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde_json::{Value, json};
 
+use super::history::reason_spot;
 use super::ids::IdGenerator;
 use super::incidents::{self, IncidentKind, Subject};
 use super::journal::{Event, record};
-use super::routings::{CopyState, Delivered, delivered, leave_copy, one, revision_id, states};
+use super::routings::{
+    CopyState, Delivered, Spot, delivered, leave_copy, one, revision_id, states, told_at,
+};
 use super::{Database, Error, Store, now, write};
 use crate::auth::{Actor, PersonActor};
 
@@ -83,7 +86,7 @@ pub struct Undo {
 pub struct LastUndo {
     pub state: UndoState,
     pub reason: Option<UndoStop>,
-    pub reason_destination_id: Option<String>,
+    pub reason_spot: Option<Spot>,
     pub actor_id: String,
     /// UTC, RFC 3339.
     pub started_at: String,
@@ -93,7 +96,7 @@ pub struct LastUndo {
 
 #[derive(Clone, Debug)]
 pub struct UndoneCopy {
-    pub destination_id: String,
+    pub spot: Spot,
     pub final_name: String,
     pub consumer: String,
     pub outcome: CopyOutcome,
@@ -251,29 +254,40 @@ impl Store {
         &self,
         undo: &Undo,
         reason: UndoStop,
-        destination_id: Option<&str>,
+        spot: Option<&Spot>,
         actor: &Actor,
     ) -> Result<(), Error> {
         let mut database = self.database();
         let Database { connection, ids } = &mut *database;
         let transaction = write(connection)?;
+        let folder = spot.and_then(|spot| spot.folder.as_ref());
         let at = now();
         one(transaction.execute(
             "UPDATE undos SET state = 'incomplete', reason = ?2, reason_destination_id = ?3,
-                 ended_at = ?4
+                 reason_chosen_folder = ?4, ended_at = ?5
              WHERE id = ?1 AND state = 'running'",
-            params![undo.id, reason.as_str(), destination_id, at],
+            params![
+                undo.id,
+                reason.as_str(),
+                spot.map(|spot| &spot.destination_id),
+                folder,
+                at
+            ],
         )?)?;
+        let mut data = json!({
+            "undo_id": undo.id,
+            "code": reason.as_str(),
+            "destination_id": spot.map(|spot| &spot.destination_id),
+        });
+        if let Some(folder) = folder {
+            data["chosen_folder"] = folder.as_str().into();
+        }
         let event = Event {
             kind: "routing.undo_incomplete",
             document_id: Some(&undo.document_id),
             routing_id: Some(&undo.routing_id),
             revision_id: None,
-            data: json!({
-                "undo_id": undo.id,
-                "code": reason.as_str(),
-                "destination_id": destination_id,
-            }),
+            data,
         };
         record(&transaction, ids, &at, actor, &event)?;
         let subject = Subject {
@@ -338,12 +352,16 @@ pub(super) fn settle_copies(
             let kind = IncidentKind::CorrectionNeeded;
             incidents::open(transaction, ids, at, actor, kind, &subject)?;
         }
-        copies.push(json!({
+        let data = json!({
             "copy_id": copy.id,
-            "destination_id": copy.destination_id,
             "final_name": copy.final_name,
             "outcome": outcome.as_str(),
-        }));
+        });
+        let Spot {
+            destination_id,
+            folder,
+        } = copy.spot();
+        copies.push(told_at(data, &destination_id, folder.as_deref()));
     }
     Ok(copies)
 }
@@ -385,14 +403,15 @@ pub(super) fn last_undo(
 ) -> rusqlite::Result<Option<LastUndo>> {
     let undo = connection
         .query_row(
-            "SELECT state, reason, reason_destination_id, actor_id, started_at FROM undos
+            "SELECT state, reason, reason_destination_id, actor_id, started_at,
+                 reason_chosen_folder FROM undos
              WHERE routing_id = ?1 ORDER BY id DESC LIMIT 1",
             [routing_id],
             |row| {
                 Ok(LastUndo {
                     state: row.get(0)?,
                     reason: row.get(1)?,
-                    reason_destination_id: row.get(2)?,
+                    reason_spot: reason_spot(row.get(2)?, row.get(5)?),
                     actor_id: row.get(3)?,
                     started_at: row.get(4)?,
                     copies: Vec::new(),
@@ -419,13 +438,17 @@ pub(super) fn told_outcomes(
             "SELECT json_extract(value, '$.destination_id'), json_extract(value, '$.final_name'),
                  json_extract(value, '$.outcome'),
                  (SELECT consumer FROM steps JOIN copies ON copies.step_id = steps.id
-                  WHERE copies.id = json_extract(value, '$.copy_id'))
+                  WHERE copies.id = json_extract(value, '$.copy_id')),
+                 json_extract(value, '$.chosen_folder')
              FROM journal_events, json_each(data, '$.copies')
              WHERE {condition} ORDER BY json_each.key"
         ))?
         .query_map([value], |row| {
             Ok(UndoneCopy {
-                destination_id: row.get(0)?,
+                spot: Spot {
+                    destination_id: row.get(0)?,
+                    folder: row.get(4)?,
+                },
                 final_name: row.get(1)?,
                 outcome: row.get(2)?,
                 consumer: row.get::<_, Option<String>>(3)?.unwrap_or_default(),

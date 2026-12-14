@@ -4,13 +4,14 @@
 //! happen at a destination is written first, so that a stop at any point leaves
 //! enough to tell what happened.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use jiff::Timestamp;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde_json::{Value, json};
+use unicode_normalization::UnicodeNormalization;
 
 use super::documents::is_sent;
 use super::ids::IdGenerator;
@@ -19,7 +20,7 @@ use super::journal::{Event, record};
 use super::retention;
 use super::{Database, Error, Store, now, write};
 use crate::auth::{Actor, PersonActor};
-use crate::config::{Action, Config, Consumer, Entry};
+use crate::config::{Action, Config, Consumer, Destination, Entry};
 
 /// Longest triage time that is counted, in seconds.
 const LONGEST_TRIAGE: i64 = 3600;
@@ -31,7 +32,13 @@ pub enum Refusal {
     MarkerMissing,
     NotADirectory,
     NotWritable,
+    /// Pointsman may not list the folders there.
+    NotReadable,
     StagingUnusable,
+    /// No folder of the name that the person chose can be chosen there now.
+    FolderMissing,
+    /// What has the name of the subfolder in the chosen folder is no folder.
+    SubfolderUnusable,
 }
 
 impl Refusal {
@@ -41,7 +48,10 @@ impl Refusal {
             Self::MarkerMissing => "marker_missing",
             Self::NotADirectory => "not_a_directory",
             Self::NotWritable => "not_writable",
+            Self::NotReadable => "not_readable",
             Self::StagingUnusable => "staging_unusable",
+            Self::FolderMissing => "folder_missing",
+            Self::SubfolderUnusable => "subfolder_unusable",
         }
     }
 }
@@ -86,8 +96,55 @@ pub enum NotStarted {
     /// The route leaves out destinations that have a copy, and the person did not say
     /// what becomes of each.
     CopyUndecided,
-    /// Whether these destinations received their copy earlier cannot be told yet.
-    Uncertain(Vec<String>),
+    /// The entry asks for a folder that the person did not choose, or delivers by now to
+    /// another place than the page said.
+    FolderUndecided,
+    /// Whether these received their copy earlier cannot be told yet.
+    Uncertain(Vec<Spot>),
+    /// Nothing at these places tells whether they received their copy earlier, and the person
+    /// did not say to go on all the same.
+    CopyUnconfirmed(Vec<Spot>),
+    /// Pointsman is taking away the file that the document has here, for another document.
+    CopyGoing(Spot),
+}
+
+/// The place of a copy: its destination, and the folder that a person chose there. Another
+/// folder is another place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spot {
+    pub destination_id: String,
+    pub folder: Option<String>,
+}
+
+impl Spot {
+    /// What the journal says of it, with this beside.
+    fn told(&self, data: Value) -> Value {
+        told_at(data, &self.destination_id, self.folder.as_deref())
+    }
+}
+
+/// Adds a destination to the data of an event, and the folder that was chosen there.
+pub(super) fn told_at(mut data: Value, destination_id: &str, folder: Option<&str>) -> Value {
+    data["destination_id"] = destination_id.into();
+    if let Some(folder) = folder {
+        data["chosen_folder"] = folder.into();
+    }
+    data
+}
+
+/// A folder that a person chose at a destination.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chosen {
+    pub name: String,
+    /// The folder that the destination had then: the one that holds the chosen one.
+    pub base: String,
+}
+
+impl Chosen {
+    fn read(name: Option<String>, base: Option<String>) -> Option<Self> {
+        let (name, base) = name.zip(base)?;
+        Some(Self { name, base })
+    }
 }
 
 /// What becomes of a delivered copy that the chosen route leaves out.
@@ -103,6 +160,19 @@ pub struct Decisions {
     pub confirm_hold: bool,
     /// By the id of the copy.
     pub copies: BTreeMap<String, CopyChoice>,
+    /// For an entry that asks for it.
+    pub folder: Option<FolderChoice>,
+    /// The ids of the steps whose copy may have arrived, and that the person goes on without.
+    pub unconfirmed: BTreeSet<String>,
+}
+
+/// The folder that a person chose on a page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderChoice {
+    /// As the form sent it: nothing but a look at the destination makes it a folder.
+    pub name: String,
+    /// What the page said of the place, see [`Destination::place`].
+    pub into: String,
 }
 
 /// The choice of an entry for a document.
@@ -115,6 +185,10 @@ pub struct Choice<'a> {
     pub person: &'a PersonActor,
     /// When the person chose, which may be before the routing gets its turn.
     pub chosen_at: Timestamp,
+    /// The steps that nothing told of, and that the person goes on without.
+    pub unconfirmed: &'a [Step],
+    /// The ids of copies that are being removed, and that are other files.
+    pub apart: &'a HashSet<String>,
 }
 
 #[derive(Debug)]
@@ -123,6 +197,8 @@ pub enum Beginning {
     NotStarted(NotStarted),
     /// Another revision became active meanwhile.
     RevisionChanged,
+    /// The route counts on this copy, and the removals of these ones may take its file away.
+    Going(Delivered, Going),
 }
 
 /// A routing that is recorded as running.
@@ -207,16 +283,20 @@ pub struct Step {
     /// Place in the order of publishing; a skipped step has none.
     pub rank: Option<i64>,
     pub destination_id: String,
+    /// Where its file goes. With a chosen folder, the one of the destination until a look
+    /// there found the chosen one.
     pub folder: String,
     /// Folder of the temporary files, while one may be left.
     pub staging: Option<String>,
     /// The name being given, or given, at the destination.
     pub final_name: Option<String>,
     pub state: StepState,
+    pub chosen: Option<Chosen>,
 }
 
 const STEP: &str = "steps.id, steps.routing_id, position, publish_rank, steps.destination_id,
-    steps.destination_path, staging_path, steps.final_name, steps.state";
+    steps.destination_path, staging_path, steps.final_name, steps.state,
+    steps.chosen_folder, steps.base_path";
 
 impl Step {
     fn read(row: &Row) -> rusqlite::Result<Self> {
@@ -230,7 +310,15 @@ impl Step {
             staging: row.get(6)?,
             final_name: row.get(7)?,
             state: row.get(8)?,
+            chosen: Chosen::read(row.get(9)?, row.get(10)?),
         })
+    }
+
+    pub fn spot(&self) -> Spot {
+        Spot {
+            destination_id: self.destination_id.clone(),
+            folder: self.chosen.as_ref().map(|chosen| chosen.name.clone()),
+        }
     }
 
     /// The unfinished file.
@@ -284,13 +372,17 @@ pub struct Delivered {
     /// Whether somebody was told to correct its records, settled or not: nobody is asked
     /// about it again.
     pub is_reported: bool,
+    pub chosen: Option<Chosen>,
 }
 
 pub(super) const COPY: &str = "copies.id, step_id, copies.destination_id, copies.destination_path,
     copies.final_name, already_present, copies.state,
     (SELECT consumer FROM steps WHERE steps.id = step_id),
     EXISTS (SELECT 1 FROM incidents WHERE incidents.copy_id = copies.id
-        AND incidents.kind = 'correction_needed'), copies.routing_id";
+        AND incidents.kind = 'correction_needed'), copies.routing_id,
+    copies.chosen_folder, copies.base_path";
+/// How many columns `COPY` has.
+pub(super) const COPY_COLUMNS: usize = 12;
 
 impl Delivered {
     pub(super) fn read(row: &Row) -> rusqlite::Result<Self> {
@@ -305,7 +397,21 @@ impl Delivered {
             consumer: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
             is_reported: row.get(8)?,
             routing_id: row.get(9)?,
+            chosen: Chosen::read(row.get(10)?, row.get(11)?),
         })
+    }
+
+    pub fn spot(&self) -> Spot {
+        Spot {
+            destination_id: self.destination_id.clone(),
+            folder: self.chosen.as_ref().map(|chosen| chosen.name.clone()),
+        }
+    }
+
+    /// Whether it is the copy of this place.
+    pub fn is_at(&self, spot: &Spot) -> bool {
+        self.destination_id == spot.destination_id
+            && self.chosen.as_ref().map(|chosen| &chosen.name) == spot.folder.as_ref()
     }
 
     pub fn path(&self) -> PathBuf {
@@ -325,7 +431,65 @@ pub enum Settled {
     Removed,
     /// The destination did not tell.
     Unknown,
+    /// The destination is there, and has neither the copy nor its unfinished file: its chosen
+    /// folder is gone, or another one has its name. Only a person can tell.
+    Lost,
 }
+
+impl Settled {
+    /// Whether there is something to write.
+    pub fn is_settled(self) -> bool {
+        !matches!(self, Self::Unknown | Self::Lost)
+    }
+}
+
+/// A file at a destination, for the search of the other copies that may be this same file.
+#[derive(Clone, Debug)]
+pub struct FileAt {
+    pub folder: String,
+    pub name: String,
+    step_id: String,
+    routing_id: String,
+    is_chosen: bool,
+}
+
+impl From<&Delivered> for FileAt {
+    fn from(copy: &Delivered) -> Self {
+        Self {
+            folder: copy.folder.clone(),
+            name: copy.final_name.clone(),
+            step_id: copy.step_id.clone(),
+            routing_id: copy.routing_id.clone(),
+            is_chosen: copy.chosen.is_some(),
+        }
+    }
+}
+
+impl From<&Step> for FileAt {
+    fn from(step: &Step) -> Self {
+        Self {
+            folder: step.folder.clone(),
+            name: step.final_name.clone().unwrap_or_default(),
+            step_id: step.id.clone(),
+            routing_id: step.routing_id.clone(),
+            is_chosen: step.chosen.is_some(),
+        }
+    }
+}
+
+/// Another copy with the same content that may be the same file.
+#[derive(Clone, Debug)]
+pub struct Twin {
+    pub copy: Delivered,
+    pub document_id: String,
+    /// Whether its document counts on the file: Pointsman delivered it, or it is of the same
+    /// document, or of one that was sent or is being sent.
+    pub is_counted_on: bool,
+    is_removing: bool,
+}
+
+/// What a transaction that counts on a file answers when Pointsman may be deleting it.
+pub type Going = Vec<Twin>;
 
 /// Why a copy of a failed routing stays at its destination.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -334,6 +498,8 @@ pub enum Kept {
     Missing,
     Changed,
     IoError,
+    /// Whether it is also another copy could not be checked.
+    Unchecked,
 }
 
 impl Kept {
@@ -343,6 +509,7 @@ impl Kept {
             Self::Missing => "missing",
             Self::Changed => "changed",
             Self::IoError => "io_error",
+            Self::Unchecked => "unchecked",
         }
     }
 }
@@ -353,7 +520,7 @@ pub struct Failed {
     /// The step that failed; none when a destination did not answer the check, or when a
     /// copy of another route could not be removed.
     pub step: Option<Step>,
-    pub destination_id: String,
+    pub spot: Spot,
     /// The name that was taken, or that the copy to remove has.
     pub name: Option<String>,
     pub code: Failure,
@@ -368,7 +535,7 @@ pub enum End<'a> {
         /// Ids of the copies that the route leaves out and that Pointsman did not remove.
         left: &'a [String],
     },
-    Refused(&'a [(String, Refusal)]),
+    Refused(&'a [(Spot, Refusal)]),
     Failed(&'a Failed),
 }
 
@@ -376,7 +543,8 @@ pub enum End<'a> {
 pub struct Recovered {
     pub routing_id: String,
     pub document_id: String,
-    pub settled: Vec<(Step, Settled)>,
+    /// With the ids of the copies that went with the one that was removed.
+    pub settled: Vec<(Step, Settled, Vec<String>)>,
     pub parts_removed: u64,
 }
 
@@ -397,6 +565,25 @@ pub fn destinations(entry: &Entry) -> impl Iterator<Item = &str> {
     })
 }
 
+/// The destination of an entry where a person chooses a folder. The validator allows one.
+pub fn choosing<'c>(config: &'c Config, entry: &Entry) -> Option<&'c Destination> {
+    destinations(entry).find_map(|id| {
+        let mut all = config.destinations.iter();
+        all.find(|one| one.id == id && one.choose_folder)
+    })
+}
+
+/// The places that an entry copies to, in the order of its route, with this folder where a
+/// person chooses one.
+pub fn spots(config: &Config, entry: &Entry, folder: Option<&str>) -> Vec<Spot> {
+    let asks = choosing(config, entry).map(|destination| destination.id.as_str());
+    let spot = |id: &str| Spot {
+        destination_id: id.to_owned(),
+        folder: folder.filter(|_| asks == Some(id)).map(str::to_owned),
+    };
+    destinations(entry).map(spot).collect()
+}
+
 /// The entry of this id, when it belongs to this queue.
 pub fn entry_of<'c>(config: &'c Config, queue_id: &str, entry_id: &str) -> Option<&'c Entry> {
     config
@@ -413,6 +600,7 @@ struct Plan<'c> {
     fingerprint: String,
     held_reason: Option<String>,
     delivered: Vec<Delivered>,
+    spots: Vec<Spot>,
 }
 
 impl Store {
@@ -482,6 +670,18 @@ impl Store {
             Ok(plan) => plan,
             Err(reason) => return Ok(Beginning::NotStarted(reason)),
         };
+        // A file that the document found at a place of the route may be one that a removal takes
+        // away just now.
+        // From here on, the document is being routed, and a removal leaves the file.
+        for copy in &plan.delivered {
+            let is_there = matches!(copy.state, CopyState::Present | CopyState::Left);
+            if copy.already_present && is_there && plan.spots.iter().any(|spot| copy.is_at(spot)) {
+                let going = going(&transaction, &copy.into(), choice.apart)?;
+                if !going.is_empty() {
+                    return Ok(Beginning::Going(copy.clone(), going));
+                }
+            }
+        }
         let at = now();
         if let Some(reason) = &plan.held_reason {
             confirm_hold(
@@ -517,25 +717,27 @@ impl Store {
             .iter()
             .map(|copy| copy.destination_id.as_str())
             .collect();
+        let mut data = json!({
+            "queue_id": plan.queue_id,
+            "entry_id": plan.entry.id,
+            "entry_label": plan.entry.label,
+            "skipped": skipped_ids,
+        });
+        tell_chosen(&mut data, &steps);
+        tell_unconfirmed(&mut data, choice.unconfirmed);
         let event = Event {
             kind: "routing.started",
             document_id: Some(choice.document_id),
             routing_id: Some(choice.routing_id),
             revision_id: Some(&revision_id),
-            data: json!({
-                "queue_id": plan.queue_id,
-                "entry_id": plan.entry.id,
-                "entry_label": plan.entry.label,
-                "skipped": skipped_ids,
-            }),
+            data,
         };
         record(&transaction, ids, &at, actor, &event)?;
         transaction.commit()?;
 
-        let covered: BTreeSet<&str> = destinations(plan.entry).collect();
         let (mut to_remove, mut to_leave) = (Vec::new(), Vec::new());
         for copy in plan.delivered {
-            if covered.contains(copy.destination_id.as_str()) {
+            if plan.spots.iter().any(|spot| copy.is_at(spot)) {
                 continue;
             }
             let is_there = matches!(copy.state, CopyState::Present | CopyState::Left);
@@ -554,6 +756,33 @@ impl Store {
             to_remove,
             to_leave,
         }))
+    }
+
+    /// Writes where the file of a step goes, once a look at the destination found the chosen
+    /// folder, before anything is written there.
+    pub fn place_step(&self, step: &Step) -> Result<(), Error> {
+        let database = self.database();
+        one(database.connection.execute(
+            "UPDATE steps SET destination_path = ?2, staging_path = ?3
+             WHERE id = ?1 AND state IN ('planned', 'skipped') AND chosen_folder IS NOT NULL",
+            params![step.id, step.folder, step.staging],
+        )?)?;
+        Ok(())
+    }
+
+    /// The folders that people chose most recently at a destination, the last one first.
+    pub fn recent_folders(&self, destination_id: &str) -> Result<Vec<String>, Error> {
+        let database = self.database();
+        let folders = database
+            .connection
+            .prepare_cached(
+                "SELECT chosen_folder FROM copies
+                 WHERE destination_id = ?1 AND chosen_folder IS NOT NULL
+                 GROUP BY chosen_folder ORDER BY max(published_at) DESC, max(id) DESC",
+            )?
+            .query_map([destination_id], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(folders)
     }
 
     /// The file of a step is written and verified, under its temporary name.
@@ -588,20 +817,31 @@ impl Store {
         Ok(())
     }
 
-    /// Records the copy of a step that has its name, or found the same file under it.
-    pub fn finish_publish(&self, step: &Step, already_present: bool) -> Result<Delivered, Error> {
+    /// Records the copy of a step that has its name.
+    pub fn finish_publish(&self, step: &Step) -> Result<Delivered, Error> {
         let mut database = self.database();
         let Database { connection, ids } = &mut *database;
         let transaction = write(connection)?;
-        let state = if already_present {
-            StepState::AlreadyPresent
-        } else {
-            StepState::Published
-        };
-        let at = now();
+        let (state, at) = (StepState::Published, now());
         let copy = publish(&transaction, ids, step, state, CopyState::Present, &at)?;
         transaction.commit()?;
         Ok(copy)
+    }
+
+    /// Records that a step found the same file under its name. Writes nothing when a removal
+    /// may be taking this file away: returns the copies of these removals, but for those with
+    /// an id in `apart`, which are other files.
+    pub fn find_present(&self, step: &Step, apart: &HashSet<String>) -> Result<Going, Error> {
+        let mut database = self.database();
+        let Database { connection, ids } = &mut *database;
+        let transaction = write(connection)?;
+        let going = going(&transaction, &step.into(), apart)?;
+        if going.is_empty() {
+            let state = StepState::AlreadyPresent;
+            publish(&transaction, ids, step, state, CopyState::Present, &now())?;
+            transaction.commit()?;
+        }
+        Ok(going)
     }
 
     /// Ends a routing: the document is routed, or goes back to its queue.
@@ -610,7 +850,7 @@ impl Store {
         let Database { connection, ids } = &mut *database;
         let transaction = write(connection)?;
         let at = now();
-        let (state, reason, destination) = match end {
+        let (state, reason, spot) = match end {
             End::Done { .. } => (RoutingState::Done, None, None),
             End::Refused(reasons) => {
                 // No temporary file was made.
@@ -622,17 +862,16 @@ impl Store {
                 (
                     RoutingState::Refused,
                     first.map(|(_, reason)| reason.as_str()),
-                    first.map(|(destination, _)| destination.as_str()),
+                    first.map(|(spot, _)| spot),
                 )
             }
             End::Failed(failed) => (
                 RoutingState::Failed,
                 Some(failed.code.as_str()),
-                (failed.code != Failure::SourceUnreadable)
-                    .then_some(failed.destination_id.as_str()),
+                (failed.code != Failure::SourceUnreadable).then_some(&failed.spot),
             ),
         };
-        close(&transaction, &routing.id, state, reason, destination, &at)?;
+        close(&transaction, &routing.id, state, reason, spot, &at)?;
         let (kind, data) = match end {
             End::Done { left } => {
                 for id in *left {
@@ -663,13 +902,15 @@ impl Store {
             End::Refused(reasons) => {
                 let reasons: Vec<Value> = reasons
                     .iter()
-                    .map(|(id, reason)| json!({"destination_id": id, "code": reason.as_str()}))
+                    .map(|(spot, reason)| spot.told(json!({"code": reason.as_str()})))
                     .collect();
                 ("routing.refused", json!({"reasons": reasons}))
             }
             End::Failed(failed) => {
                 fail_steps(&transaction, &routing.id, failed, &at)?;
-                ("routing.failed", failed_data(failed))
+                let mut data = failed_data(failed);
+                tell_chosen(&mut data, &routing.steps);
+                ("routing.failed", data)
             }
         };
         let next = if state == RoutingState::Done {
@@ -696,15 +937,31 @@ impl Store {
     }
 
     /// Writes that the file of a copy is about to be deleted, and the folder where it
-    /// goes first, before it is.
-    pub fn begin_removal(&self, copy: &Delivered, staging: &str) -> Result<(), Error> {
-        let database = self.database();
-        one(database.connection.execute(
+    /// goes first, before it is. Writes nothing, and returns false, when the copies that the
+    /// removal has to know of are not these ones any more.
+    pub fn begin_removal(
+        &self,
+        copy: &Delivered,
+        staging: &str,
+        known: &[Twin],
+    ) -> Result<bool, Error> {
+        let mut database = self.database();
+        let transaction = write(&mut database.connection)?;
+        let ids = |twins: &[Twin]| -> Vec<(String, bool)> {
+            let twins = twins.iter();
+            let twins = twins.map(|twin| (twin.copy.id.clone(), twin.is_counted_on));
+            twins.collect()
+        };
+        if ids(&twins(&transaction, &copy.into())?) != ids(known) {
+            return Ok(false);
+        }
+        one(transaction.execute(
             "UPDATE steps SET state = 'removing', staging_path = ?2
              WHERE id = ?1 AND state = 'published'",
             [&copy.step_id, staging],
         )?)?;
-        Ok(())
+        transaction.commit()?;
+        Ok(true)
     }
 
     /// The file of a copy was not deleted after all.
@@ -718,14 +975,30 @@ impl Store {
         Ok(())
     }
 
-    /// Records that Pointsman deleted the file of a copy.
+    /// Records that Pointsman deleted the file of a copy, and which copies went with it.
     pub fn remove_copy(
         &self,
         copy: &Delivered,
         actor: &Actor,
         confirmed_by_person: bool,
+        went: &[String],
     ) -> Result<(), Error> {
-        self.change_copy(copy, CopyState::Removed, actor, confirmed_by_person)
+        let mut database = self.database();
+        let Database { connection, ids } = &mut *database;
+        let transaction = write(connection)?;
+        let (at, state) = (now(), CopyState::Removed);
+        change(
+            &transaction,
+            ids,
+            &at,
+            copy,
+            state,
+            actor,
+            confirmed_by_person,
+        )?;
+        forget(&transaction, ids, &at, actor, went)?;
+        transaction.commit()?;
+        Ok(())
     }
 
     /// Records that a delivered copy is no longer at its place, or changed there.
@@ -735,20 +1008,10 @@ impl Store {
         state: CopyState,
         actor: &Actor,
     ) -> Result<(), Error> {
-        self.change_copy(copy, state, actor, false)
-    }
-
-    fn change_copy(
-        &self,
-        copy: &Delivered,
-        state: CopyState,
-        actor: &Actor,
-        confirmed: bool,
-    ) -> Result<(), Error> {
         let mut database = self.database();
         let Database { connection, ids } = &mut *database;
         let transaction = write(connection)?;
-        change(&transaction, ids, &now(), copy, state, actor, confirmed)?;
+        change(&transaction, ids, &now(), copy, state, actor, false)?;
         transaction.commit()?;
         Ok(())
     }
@@ -763,13 +1026,56 @@ impl Store {
         )
     }
 
-    /// Writes what became of a step of a routing that ended earlier.
-    pub fn settle_step(&self, step: &Step, settled: Settled, actor: &Actor) -> Result<(), Error> {
+    /// The steps into a chosen folder that people went on without, and that nothing told of:
+    /// their documents left their queue.
+    pub fn lost_steps(&self) -> Result<Vec<(String, Step)>, Error> {
+        let steps = self.steps_where(
+            "steps.state = ?1 AND chosen_folder IS NOT NULL AND (SELECT documents.state
+                 FROM routings JOIN documents ON documents.id = document_id
+                 WHERE routings.id = routing_id) NOT IN ('queued', 'held', 'routing')",
+            "uncertain",
+        )?;
+        let database = self.database();
+        steps
+            .into_iter()
+            .map(|step| {
+                let fingerprint = database.connection.query_row(
+                    "SELECT fingerprint FROM documents JOIN routings ON documents.id = document_id
+                     WHERE routings.id = ?1",
+                    [&step.routing_id],
+                    |row| row.get(0),
+                )?;
+                Ok((fingerprint, step))
+            })
+            .collect()
+    }
+
+    /// Whether the document of a step has a copy at the place of the step.
+    pub fn has_copy_at(&self, step: &Step) -> Result<bool, Error> {
+        let spot = step.spot();
+        Ok(self.database().connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM copies WHERE destination_id = ?2
+                 AND chosen_folder IS ?3 AND state <> 'removed'
+                 AND document_id = (SELECT document_id FROM routings WHERE id = ?1))",
+            params![step.routing_id, spot.destination_id, spot.folder],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Writes what became of a step of a routing that ended earlier, and which copies went
+    /// with the one that was removed.
+    pub fn settle_step(
+        &self,
+        step: &Step,
+        settled: Settled,
+        went: &[String],
+        actor: &Actor,
+    ) -> Result<(), Error> {
         let mut database = self.database();
         let Database { connection, ids } = &mut *database;
         let transaction = write(connection)?;
         let at = now();
-        settle(&transaction, ids, &at, step, settled, actor)?;
+        settle(&transaction, ids, &at, step, settled, went, actor)?;
         if let Some(state) = settled_state(settled) {
             let document_id: String = transaction.query_row(
                 "SELECT document_id FROM routings WHERE id = ?1",
@@ -781,11 +1087,10 @@ impl Store {
                 document_id: Some(&document_id),
                 routing_id: Some(&step.routing_id),
                 revision_id: None,
-                data: json!({
-                    "destination_id": step.destination_id,
+                data: step.spot().told(json!({
                     "final_name": step.final_name,
                     "state": state,
-                }),
+                })),
             };
             record(&transaction, ids, &at, actor, &event)?;
         }
@@ -846,17 +1151,25 @@ impl Store {
         let id = &recovered.routing_id;
         let mut probed = 0;
         let mut uncertain = Vec::new();
-        for (step, settled) in &recovered.settled {
+        for (step, settled, went) in &recovered.settled {
             if matches!(
                 step.state,
                 StepState::Publishing | StepState::Uncertain | StepState::Removing
             ) {
                 probed += 1;
             }
-            if step.state != StepState::Removing && *settled == Settled::Unknown {
+            if step.state != StepState::Removing && !settled.is_settled() {
                 uncertain.push(step.destination_id.as_str());
             }
-            settle(&transaction, ids, &at, step, *settled, &Actor::startup())?;
+            settle(
+                &transaction,
+                ids,
+                &at,
+                step,
+                *settled,
+                went,
+                &Actor::startup(),
+            )?;
         }
         let incomplete = RoutingState::Incomplete;
         close(&transaction, id, incomplete, Some("restarted"), None, &at)?;
@@ -868,26 +1181,40 @@ impl Store {
             &at,
         )?;
         let copies: Vec<Value> = transaction
-            .prepare("SELECT destination_id, final_name, state FROM copies WHERE routing_id = ?1")?
+            .prepare(
+                "SELECT destination_id, final_name, state, chosen_folder FROM copies
+                 WHERE routing_id = ?1",
+            )?
             .query_map([id], |row| {
-                Ok(json!({
-                    "destination_id": row.get::<_, String>(0)?,
+                let spot = Spot {
+                    destination_id: row.get(0)?,
+                    folder: row.get(3)?,
+                };
+                Ok(spot.told(json!({
                     "final_name": row.get::<_, String>(1)?,
                     "state": row.get::<_, String>(2)?,
-                }))
+                })))
             })?
             .collect::<Result<_, _>>()?;
+        let steps = transaction
+            .prepare(&format!(
+                "SELECT {STEP} FROM steps WHERE routing_id = ?1 AND action = 'copy'"
+            ))?
+            .query_map([id], Step::read)?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut data = json!({
+            "copies": copies,
+            "parts_removed": recovered.parts_removed,
+            "probed": probed,
+            "uncertain": uncertain,
+        });
+        tell_chosen(&mut data, &steps);
         let event = Event {
             kind: "routing.incomplete",
             document_id: Some(&recovered.document_id),
             routing_id: Some(id),
             revision_id: None,
-            data: json!({
-                "copies": copies,
-                "parts_removed": recovered.parts_removed,
-                "probed": probed,
-                "uncertain": uncertain,
-            }),
+            data,
         };
         record(&transaction, ids, &at, &Actor::startup(), &event)?;
         let ended = (recovered.document_id.as_str(), id.as_str(), incomplete);
@@ -901,27 +1228,9 @@ impl Store {
         Ok(delivered(&self.database().connection, document_id)?)
     }
 
-    /// Whether another document that was sent, or is being sent, counts on the same file
-    /// as this copy: same folder, same name and same content.
-    pub fn is_shared(&self, copy: &Delivered) -> Result<bool, Error> {
-        let database = self.database();
-        Ok(database.connection.query_row(
-            concat!(
-                "SELECT EXISTS (SELECT 1 FROM copies AS own
-                 JOIN documents AS mine ON mine.id = own.document_id
-                 JOIN documents AS theirs ON theirs.fingerprint = mine.fingerprint
-                     AND theirs.id <> mine.id AND (theirs.state = 'routing' OR ",
-                is_sent!("theirs"),
-                ")
-                 JOIN copies AS other ON other.document_id = theirs.id
-                     AND other.state IN ('present', 'left')
-                     AND other.destination_path = own.destination_path
-                     AND other.final_name = own.final_name
-                 WHERE own.id = ?1)"
-            ),
-            [&copy.id],
-            |row| row.get(0),
-        )?)
+    /// The copies that a removal of this file has to know of.
+    pub fn removal_twins(&self, file: &FileAt) -> Result<Vec<Twin>, Error> {
+        Ok(twins(&self.database().connection, file)?)
     }
 
     pub fn fingerprint(&self, document_id: &str) -> Result<String, Error> {
@@ -1012,6 +1321,19 @@ fn plan<'c>(
     let Some(entry) = entry else {
         return Ok(Err(NotStarted::EntryGone));
     };
+    // The page named the place: the configuration may have changed since.
+    let is_folder_known = match (choosing(config, entry), &decisions.folder) {
+        (None, None) => true,
+        // No folder has a longer name. Whatever else the form sent, a look at the
+        // destination refuses, and the refusal names it.
+        (Some(destination), Some(folder)) => {
+            destination.place() == folder.into && (1..=255).contains(&folder.name.len())
+        }
+        _ => false,
+    };
+    if !is_folder_known {
+        return Ok(Err(NotStarted::FolderUndecided));
+    }
     if held_reason.is_some() && !decisions.confirm_hold {
         return Ok(Err(NotStarted::HoldUnconfirmed));
     }
@@ -1019,8 +1341,10 @@ fn plan<'c>(
         .into_iter()
         .filter(|copy| copy.state != CopyState::Removed)
         .collect::<Vec<_>>();
+    let folder = decisions.folder.as_ref().map(|folder| folder.name.as_str());
+    let spots = spots(config, entry, folder);
     let undecided =
-        left_out(&delivered, entry).any(|copy| !decisions.copies.contains_key(&copy.id));
+        left_out(&delivered, &spots).any(|copy| !decisions.copies.contains_key(&copy.id));
     if undecided {
         return Ok(Err(NotStarted::CopyUndecided));
     }
@@ -1031,20 +1355,21 @@ fn plan<'c>(
         fingerprint,
         held_reason,
         delivered,
+        spots,
     }))
 }
 
-/// The delivered copies that need a decision when this entry is chosen: its route has
-/// no copy for their destination. One that a person left earlier is decided, and so is
+/// The delivered copies that need a decision when a route copies to these places, and not to
+/// theirs. One that a person left earlier is decided, and so is
 /// one that an incident tells of.
 pub fn left_out<'d>(
     delivered: &'d [Delivered],
-    entry: &'d Entry,
+    spots: &'d [Spot],
 ) -> impl Iterator<Item = &'d Delivered> {
     delivered.iter().filter(|copy| {
         !copy.is_reported
             && !matches!(copy.state, CopyState::Removed | CopyState::Left)
-            && destinations(entry).all(|id| id != copy.destination_id)
+            && !spots.iter().any(|spot| copy.is_at(spot))
     })
 }
 
@@ -1059,6 +1384,89 @@ pub(super) fn delivered(
         ))?
         .query_map([document_id], Delivered::read)?
         .collect()
+}
+
+/// The other copies, present or left, with the content of this file, that may be this very
+/// file. Between two destinations where nobody chooses a folder, the paths tell. Otherwise
+/// only the disk does, and capitals in the name do not count, since they do not for every file
+/// system.
+fn twins(connection: &Connection, file: &FileAt) -> rusqlite::Result<Vec<Twin>> {
+    let mut twins: Vec<Twin> = connection
+        .prepare_cached(&format!(
+            "SELECT {COPY}, theirs.id, NOT already_present OR theirs.id = mine.id
+                 OR theirs.state = 'routing' OR {},
+                 (SELECT state = 'removing' FROM steps WHERE steps.id = step_id)
+             FROM documents AS mine
+             JOIN documents AS theirs ON theirs.fingerprint = mine.fingerprint
+             JOIN copies ON copies.document_id = theirs.id AND copies.step_id <> ?2
+                 AND copies.state IN ('present', 'left')
+             WHERE mine.id = (SELECT document_id FROM routings WHERE id = ?1)
+             ORDER BY copies.id",
+            is_sent!("theirs"),
+        ))?
+        .query_map([&file.routing_id, &file.step_id], |row| {
+            Ok(Twin {
+                copy: Delivered::read(row)?,
+                document_id: row.get(COPY_COLUMNS)?,
+                is_counted_on: row.get(COPY_COLUMNS + 1)?,
+                is_removing: row.get(COPY_COLUMNS + 2)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    let name = folded(&file.name);
+    twins.retain(|Twin { copy, .. }| {
+        if file.is_chosen || copy.chosen.is_some() {
+            folded(&copy.final_name) == name
+        } else {
+            copy.folder == file.folder && copy.final_name == file.name
+        }
+    });
+    Ok(twins)
+}
+
+/// The copies that are being removed and may be this file, but for those known to be others.
+fn going(
+    connection: &Connection,
+    file: &FileAt,
+    apart: &HashSet<String>,
+) -> rusqlite::Result<Going> {
+    let mut twins = twins(connection, file)?;
+    twins.retain(|twin| twin.is_removing && !apart.contains(&twin.copy.id));
+    Ok(twins)
+}
+
+/// A file name without what a file system may ignore when it compares names.
+fn folded(name: &str) -> String {
+    let small = name.nfkd().flat_map(char::to_lowercase);
+    small.nfkd().collect()
+}
+
+/// Pointsman deleted a file that these copies had found at their destination: their documents,
+/// which wait or are discarded, get it again.
+fn forget(
+    transaction: &Transaction,
+    ids: &mut IdGenerator,
+    at: &str,
+    actor: &Actor,
+    went: &[String],
+) -> rusqlite::Result<()> {
+    for id in went {
+        let copy = transaction
+            .query_row(
+                &format!(
+                    "SELECT {COPY} FROM copies
+                     WHERE id = ?1 AND state IN ('present', 'left')"
+                ),
+                [id],
+                Delivered::read,
+            )
+            .optional()?;
+        if let Some(copy) = copy {
+            let state = CopyState::Removed;
+            change(transaction, ids, at, &copy, state, actor, false)?;
+        }
+    }
+    Ok(())
 }
 
 /// Releases a hold, which only a person may do.
@@ -1111,11 +1519,15 @@ fn add_steps(
             .iter()
             .find(|destination| destination.id == *id)
             .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-        let earlier = plan
-            .delivered
-            .iter()
-            .find(|copy| copy.destination_id == *id);
+        let mut spots = plan.spots.iter();
+        let spot = spots.find(|spot| spot.destination_id == *id);
+        let spot = spot.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+        let earlier = plan.delivered.iter().find(|copy| copy.is_at(spot));
         skipped.extend(earlier.cloned());
+        let chosen = spot.folder.clone().map(|name| Chosen {
+            name,
+            base: destination.path.clone(),
+        });
         let step = Step {
             id: ids.next(transaction)?,
             routing_id: routing_id.to_owned(),
@@ -1123,7 +1535,8 @@ fn add_steps(
             rank: None,
             destination_id: id.clone(),
             folder: destination.path.clone(),
-            staging: earlier.is_none().then(|| {
+            // With a chosen folder, a look at the destination tells first.
+            staging: (earlier.is_none() && chosen.is_none()).then(|| {
                 destination
                     .staging
                     .as_ref()
@@ -1136,6 +1549,7 @@ fn add_steps(
             } else {
                 StepState::Planned
             },
+            chosen,
         };
         steps.push((step, destination.consumer));
     }
@@ -1151,8 +1565,8 @@ fn add_steps(
     for (step, consumer) in &steps {
         transaction.execute(
             "INSERT INTO steps (id, routing_id, position, publish_rank, action, destination_id,
-                 destination_path, staging_path, consumer, state)
-             VALUES (?1, ?2, ?3, ?4, 'copy', ?5, ?6, ?7, ?8, ?9)",
+                 destination_path, staging_path, consumer, state, chosen_folder, base_path)
+             VALUES (?1, ?2, ?3, ?4, 'copy', ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 step.id,
                 step.routing_id,
@@ -1163,6 +1577,8 @@ fn add_steps(
                 step.staging,
                 consumer.as_str(),
                 step.state.as_str(),
+                step.chosen.as_ref().map(|chosen| &chosen.name),
+                step.chosen.as_ref().map(|chosen| &chosen.base),
             ],
         )?;
     }
@@ -1212,13 +1628,21 @@ fn close(
     id: &str,
     state: RoutingState,
     reason: Option<&str>,
-    destination: Option<&str>,
+    spot: Option<&Spot>,
     at: &str,
 ) -> rusqlite::Result<()> {
     one(transaction.execute(
-        "UPDATE routings SET state = ?2, reason = ?3, reason_destination_id = ?4, ended_at = ?5
+        "UPDATE routings SET state = ?2, reason = ?3, reason_destination_id = ?4,
+             reason_chosen_folder = ?5, ended_at = ?6
          WHERE id = ?1 AND state = 'running'",
-        params![id, state.as_str(), reason, destination, at],
+        params![
+            id,
+            state.as_str(),
+            reason,
+            spot.map(|spot| &spot.destination_id),
+            spot.and_then(|spot| spot.folder.as_ref()),
+            at
+        ],
     )?)
 }
 
@@ -1233,16 +1657,17 @@ fn publish(
 ) -> rusqlite::Result<Delivered> {
     one(transaction.execute(
         "UPDATE steps SET state = ?2, ended_at = ?3,
-             staging_path = iif(?2 = 'published', NULL, staging_path)
+             staging_path = iif(?2 = 'published' OR state = 'uncertain', NULL, staging_path)
          WHERE id = ?1 AND state IN ('publishing', 'uncertain')",
         [&step.id, state.as_str(), at],
     )?)?;
     let id = ids.next(transaction)?;
     one(transaction.execute(
         "INSERT INTO copies (id, document_id, routing_id, step_id, destination_id,
-             destination_path, final_name, already_present, state, published_at, state_changed_at)
+             destination_path, final_name, already_present, state, published_at, state_changed_at,
+             chosen_folder, base_path)
          SELECT ?1, document_id, routings.id, steps.id, destination_id, destination_path,
-             final_name, ?3, ?4, ?5, ?5
+             final_name, ?3, ?4, ?5, ?5, chosen_folder, base_path
          FROM steps JOIN routings ON routings.id = routing_id WHERE steps.id = ?2",
         params![
             id,
@@ -1285,7 +1710,7 @@ pub(super) fn change(
         [&copy.id],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    let mut data = json!({"copy_id": copy.id, "destination_id": copy.destination_id});
+    let mut data = copy.spot().told(json!({"copy_id": copy.id}));
     let kind = match state {
         CopyState::Removed => {
             data["final_name"] = copy.final_name.as_str().into();
@@ -1387,18 +1812,34 @@ fn done_data(transaction: &Transaction, routing: &Begun) -> rusqlite::Result<Val
         .steps
         .iter()
         .filter_map(|step| {
-            let copy = copies.iter().rfind(|copy| {
-                copy.destination_id == step.destination_id && copy.state != CopyState::Removed
-            })?;
-            Some(json!({
-                "destination_id": copy.destination_id,
+            let copy = copies
+                .iter()
+                .rfind(|copy| copy.is_at(&step.spot()) && copy.state != CopyState::Removed)?;
+            Some(copy.spot().told(json!({
                 "final_name": copy.final_name,
                 "already_present": copy.already_present,
                 "delivered_earlier": step.state == StepState::Skipped,
-            }))
+            })))
         })
         .collect();
     Ok(json!({"copies": lines}))
+}
+
+/// Adds the one folder that a person chose for these steps, for the lists of an event that
+/// hold nothing but the ids of destinations.
+fn tell_chosen(data: &mut Value, steps: &[Step]) {
+    let mut spots = steps.iter().map(Step::spot);
+    if let Some(spot) = spots.find(|spot| spot.folder.is_some()) {
+        data["chosen"] = json!({"destination_id": spot.destination_id, "folder": spot.folder});
+    }
+}
+
+/// Adds the places of the copies that nothing told of, and that a person went on without.
+pub(super) fn tell_unconfirmed(data: &mut Value, steps: &[Step]) {
+    if !steps.is_empty() {
+        let spots = steps.iter().map(|step| step.spot().told(json!({})));
+        data["unconfirmed"] = spots.collect();
+    }
 }
 
 fn failed_data(failed: &Failed) -> Value {
@@ -1406,23 +1847,25 @@ fn failed_data(failed: &Failed) -> Value {
         .kept
         .iter()
         .map(|(copy, why)| {
-            json!({
-                "destination_id": copy.destination_id,
+            copy.spot().told(json!({
                 "final_name": copy.final_name,
                 "why": why.as_str(),
-            })
+            }))
         })
         .collect();
     let has_destination = failed.code != Failure::SourceUnreadable;
     let mut data = json!({
         "failed_step": failed.step.as_ref().map(|step| step.position),
-        "destination_id": has_destination.then_some(&failed.destination_id),
+        "destination_id": has_destination.then_some(&failed.spot.destination_id),
         "code": failed.code.as_str(),
         "phase": if failed.publishing { "publish" } else { "stage" },
         "removed": failed.removed,
         "kept": kept,
         "uncertain": failed.uncertain,
     });
+    if let Some(folder) = failed.spot.folder.as_ref().filter(|_| has_destination) {
+        data["chosen_folder"] = folder.as_str().into();
+    }
     if let Some(name) = &failed.name {
         data["final_name"] = name.as_str().into();
     }
@@ -1463,6 +1906,7 @@ fn settle(
     at: &str,
     step: &Step,
     settled: Settled,
+    went: &[String],
     actor: &Actor,
 ) -> rusqlite::Result<()> {
     let set = |state: StepState| {
@@ -1497,7 +1941,9 @@ fn settle(
                 Settled::Published(state) if state != CopyState::Present => copy(state)?,
                 _ => {}
             }
-            if settled != Settled::Removed {
+            if settled == Settled::Removed {
+                forget(transaction, ids, at, actor, went)?;
+            } else {
                 transaction.execute(
                     "UPDATE steps SET staging_path = NULL WHERE id = ?1",
                     [&step.id],
@@ -1507,7 +1953,15 @@ fn settle(
         }
         (_, Settled::NotPublished) => set(StepState::NotPublished),
         (_, Settled::Published(state)) => {
-            publish(transaction, ids, step, StepState::Published, state, at)?;
+            // In a chosen folder, an earlier look may have found nothing: a person may have put
+            // the file there since.
+            let is_own = step.chosen.is_none() || step.state == StepState::Publishing;
+            let found = if is_own || state != CopyState::Present {
+                StepState::Published
+            } else {
+                StepState::AlreadyPresent
+            };
+            publish(transaction, ids, step, found, state, at)?;
             Ok(())
         }
         (StepState::Publishing, _) => set(StepState::Uncertain),
@@ -1522,7 +1976,7 @@ fn settled_state(settled: Settled) -> Option<&'static str> {
         Settled::Published(state) => Some(state.as_str()),
         Settled::Kept => Some(CopyState::Present.as_str()),
         Settled::Removed => Some(CopyState::Removed.as_str()),
-        Settled::Unknown => None,
+        Settled::Unknown | Settled::Lost => None,
     }
 }
 

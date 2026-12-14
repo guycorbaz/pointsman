@@ -13,7 +13,8 @@ Pointsman and this manual use one name for each thing.
   \glossaryterm{Route}{The steps of an entry that copies: one or more destinations, then the release of the document.}{workflow}
   \glossaryterm{Move}{Putting a waiting document in another queue, without a copy. An entry can do it.}{transfer}
   \glossaryterm{Routing}{One document going through one route.}{dispatch}
-  \glossaryterm{Destination}{A folder that receives copies.}{target folder; output folder}
+  \glossaryterm{Destination}{A folder that receives copies, or that holds the folders to choose from.}{target folder; output folder}
+  \glossaryterm{Chosen folder}{The folder inside a destination that a person picks for one document.}{option; subdirectory}
   \glossaryterm{Receiving application}{The program that uses the files of a destination.}{downstream application}
   \glossaryterm{Original}{Pointsman's own stored file of a document, in its data folder.}{}
   \glossaryterm{Fingerprint}{A number computed from the content of a file. It shows that the same content came before.}{checksum; hash}
@@ -31,7 +32,7 @@ Pointsman and this manual use one name for each thing.
 \begin{enumerate}
   \item A file arrives in an input. Pointsman waits until the file no longer changes.
   \item Pointsman copies the file into its data folder, checks this copy, and deletes the file of the input.
-  \item The document waits in a queue until a person chooses an entry.
+  \item The document waits in a queue until a person chooses an entry, and a folder if the entry asks for one.
   \item If the entry opens another queue, the document moves there and waits for the next choice. Nothing is copied.
   \item If the entry has a route, Pointsman copies the document to every destination and checks each copy.
   \item The document is routed. Its original stays in the data folder, so the routing can be undone.

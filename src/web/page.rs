@@ -14,11 +14,11 @@ use jiff::Timestamp;
 
 use super::{Server, words};
 use crate::auth::{self, Action, Actor, PersonActor, Scope};
-use crate::config::Config;
+use crate::config::{Config, quote};
 use crate::i18n::{FluentValue, Language};
 use crate::intake::{InputStatus, Reason, Space};
 use crate::routing::{Activity, Health};
-use crate::store::{Error, Revision, SnapshotFailure, Waiting};
+use crate::store::{Error, Revision, SnapshotFailure, Spot, Waiting};
 
 /// The state of Pointsman that a request runs with.
 pub struct Context {
@@ -213,6 +213,16 @@ impl Page {
             .find(|destination| destination.id == id)
             .map_or(id, |destination| destination.name())
             .to_owned()
+    }
+
+    /// The name of the place of a copy: the destination, and the folder chosen there.
+    pub fn spot(&self, spot: &Spot) -> String {
+        let destination = self.destination(&spot.destination_id);
+        let Some(folder) = &spot.folder else {
+            return destination;
+        };
+        let args = [("destination", destination), ("folder", quote(folder))];
+        self.language.text_with("folder-place", args)
     }
 
     /// The warning that a routing takes too long, with the address of its details.

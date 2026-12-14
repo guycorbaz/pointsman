@@ -28,7 +28,8 @@ const CLOCK: &str = "clock_confirmed";
 const BATCH: i64 = 500;
 
 /// Whether a routing, an undo or a step of a document may still need its original, as an SQL
-/// condition.
+/// condition. A document leaves its queue with an uncertain step only when a person went on
+/// without a copy in a chosen folder.
 const IS_OPEN: &str = "
     EXISTS (SELECT 1 FROM routings WHERE document_id = documents.id AND state = 'running')
     OR EXISTS (SELECT 1 FROM undos JOIN routings ON routings.id = undos.routing_id
@@ -36,7 +37,8 @@ const IS_OPEN: &str = "
             OR undos.state = 'incomplete' AND routings.state = 'done'))
     OR EXISTS (SELECT 1 FROM steps JOIN routings ON routings.id = steps.routing_id
         WHERE routings.document_id = documents.id
-          AND steps.state IN ('publishing', 'uncertain', 'removing'))";
+          AND (steps.state IN ('publishing', 'removing')
+              OR steps.state = 'uncertain' AND steps.chosen_folder IS NULL))";
 
 /// Whether the column `at` holds a time, as an SQL condition.
 const IS_TIME: &str = "at GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:*Z'";

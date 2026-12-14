@@ -11,7 +11,7 @@ use super::Desk;
 use super::copies::{Obstacle, Said, Survey, Surveyed, TakeBackRefusal, queue_of, usable};
 use super::tools::Tools;
 use crate::auth::PersonActor;
-use crate::store::{CopyChoice, CopyState, Error, Place, Return, StepState};
+use crate::store::{CopyChoice, CopyState, Error, Place, Return, Spot, Step, StepState};
 
 /// What became of the demand for a discard. But for the first answer, the document is where
 /// it was.
@@ -20,8 +20,8 @@ pub enum DiscardAnswer {
     /// The id of the discard.
     Discarded(String),
     Refused(TakeBackRefusal),
-    /// The copy at this destination could not be removed. Those before it may be.
-    RemovalFailed(String),
+    /// The copy at this place could not be removed. Those before it may be.
+    RemovalFailed(Spot),
     /// A copy needs a choice that the person did not make, or would be removed although
     /// the person was not told: it changed, or its destination did.
     Undecided(Survey),
@@ -47,29 +47,30 @@ pub enum ReturnAnswer {
 
 impl Desk {
     /// Looks at what a discard would do with the copies of a waiting document, and changes
-    /// nothing. Returns them with the destinations where a copy may have arrived. Blocks,
+    /// nothing. Returns them with the steps whose copy may have arrived. Blocks,
     /// but not longer than a page may take.
     pub fn survey_discard(
         &self,
         document_id: &str,
-    ) -> Result<Result<(Survey, Vec<String>), TakeBackRefusal>, Error> {
+    ) -> Result<Result<(Survey, Vec<Step>), TakeBackRefusal>, Error> {
         let tools = &self.shared.tools;
         let until = Instant::now() + tools.timing.page;
         let surveyed = tools.survey_waiting(document_id, until)?;
         // A removal that is open has its copy in the survey.
         let steps = tools.store.unsettled_steps(document_id)?.into_iter();
         let uncertain = steps.filter(|step| step.state == StepState::Uncertain);
-        let uncertain = uncertain.map(|step| step.destination_id).collect();
-        Ok(surveyed.map(|surveyed| (surveyed.into_survey(), uncertain)))
+        Ok(surveyed.map(|surveyed| (surveyed.into_survey(), uncertain.collect())))
     }
 
     /// Discards a document for a person who confirmed it. The choices and `announced` are
-    /// those of `undo`. Blocks, but not longer than a page may take.
+    /// those of `undo`, and `unconfirmed` is that of a routing. Blocks, but not longer than a
+    /// page may take.
     pub fn discard_document(
         &self,
         document_id: &str,
         choices: &BTreeMap<String, CopyChoice>,
         announced: &BTreeSet<String>,
+        unconfirmed: &BTreeSet<String>,
         person: &PersonActor,
     ) -> Result<DiscardAnswer, Error> {
         let tools = &self.shared.tools;
@@ -82,17 +83,20 @@ impl Desk {
             Some(Place::InQueue(document)) if !document.routing => {}
             _ => return Ok(DiscardAnswer::OutOfDate),
         }
-        tools.settle_removals(document_id, &mut |_| until, person.actor())?;
+        let mut lost = tools.settle_removals(document_id, &mut |_| until, person.actor())?;
+        lost.retain(|step| unconfirmed.contains(&step.id));
 
         let surveyed = match tools.survey_waiting(document_id, until)? {
             Ok(surveyed) => surveyed,
             Err(refusal) => return Ok(DiscardAnswer::Refused(refusal)),
         };
-        // A removal that did not end, or a copy that may have arrived.
-        let unsettled = store.unsettled_steps(document_id)?;
+        // A removal that did not end, or a copy that may have arrived, unless the person goes on
+        // without it.
+        let mut unsettled = store.unsettled_steps(document_id)?;
+        unsettled.retain(|step| lost.iter().all(|lost| lost.id != step.id));
         if !unsettled.is_empty() {
             let open = unsettled.into_iter();
-            let open = open.map(|step| (step.destination_id, Obstacle::NoAnswer));
+            let open = open.map(|step| (step.spot(), Obstacle::NoAnswer));
             let refusal = TakeBackRefusal::Destinations(open.collect());
             return Ok(DiscardAnswer::Refused(refusal));
         }
@@ -103,12 +107,14 @@ impl Desk {
         let fingerprint = store.fingerprint(document_id)?;
         let outcomes = match tools.take_back(&surveyed, &fingerprint, &said, until, person)? {
             Ok(outcomes) => outcomes,
-            Err(destination_id) => {
+            Err(spot) => {
+                let destination_id = &spot.destination_id;
                 tracing::warn!(document_id, destination_id, "nothing discarded");
-                return Ok(DiscardAnswer::RemovalFailed(destination_id));
+                return Ok(DiscardAnswer::RemovalFailed(spot));
             }
         };
-        let Some(discard_id) = store.discard_document(document_id, &outcomes, person)? else {
+        let Some(discard_id) = store.discard_document(document_id, &outcomes, &lost, person)?
+        else {
             return Ok(DiscardAnswer::OutOfDate);
         };
         tracing::info!(discard_id, document_id, "document discarded");

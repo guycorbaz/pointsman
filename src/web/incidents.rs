@@ -116,8 +116,8 @@ fn row(page: &Page, incident: &Incident, last: Option<&Routing>) -> Row {
         IncidentKind::PurgeFailed => "incident-purge-failed",
     };
     let is_not_taken = incident.kind == IncidentKind::CopyNotTaken;
-    let destination = incident.destination_id.as_ref();
-    let destination = destination.or(last.and_then(|last| last.reason_destination_id.as_ref()));
+    let spot = incident.spot.as_ref();
+    let spot = spot.or(last.and_then(|last| last.reason_spot.as_ref()));
     let copy = incident.copy.as_ref().map(|copy| {
         let args = [
             ("state", copy.state.as_str().to_owned()),
@@ -160,7 +160,7 @@ fn row(page: &Page, incident: &Incident, last: Option<&Routing>) -> Row {
                 of_routing("")
             },
         }),
-        destination: destination.map(|id| page.destination(id)),
+        destination: spot.map(|spot| page.spot(spot)),
         copy,
         next: language.text(&format!("{kind}-next")),
         settling,

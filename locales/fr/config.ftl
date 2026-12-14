@@ -124,19 +124,24 @@ config-path-duplicate =
     } { $other }. Choisissez un autre dossier.
 config-path-loop = Ceci crée une boucle : { $path } et le dossier d'entrée { $input } sont identiques, ou l'un est dans l'autre. Les copies reviendraient comme nouveaux documents. Choisissez deux dossiers séparés.
 config-path-input-overlap = Le dossier d'entrée { $path } est le même que celui de l'entrée { $other }, ou se trouve à l'intérieur. Choisissez un dossier en dehors.
+config-path-choose-folder-overlap = { $path } et la destination { $other } sont le même dossier, ou l'un est dans l'autre. Une personne choisit un dossier dans l'un d'eux : un seul fichier pourrait donc compter comme deux copies. Choisissez deux dossiers séparés.
 config-staging-inside-watched-destination = Le dossier de préparation { $path } se trouve dans la destination, et l'application qui reçoit surveille aussi les sous-dossiers : elle prendrait des copies inachevées. Utilisez un dossier à côté de la destination.
+config-subfolder-invalid = Le sous-dossier { $name } doit être le nom d'un seul dossier : sans barre oblique, sans saut de ligne et sans point au début. Corrigez-le, par exemple en arrivees.
+config-subfolder-needs-choose-folder = Un sous-dossier va avec une destination où une personne choisit un dossier. Activez ce choix, ou supprimez le sous-dossier.
+config-exclude-needs-choose-folder = Ces motifs vont avec une destination où une personne choisit un dossier. Activez ce choix, ou supprimez les motifs.
 config-marker-invalid = Le fichier témoin { $marker } doit être un chemin relatif sans . ni .. . Corrigez-le, par exemple en .mounted.
 config-expect-taken-within-needs-marker = Ce délai demande un fichier témoin : sans lui, Pointsman peut prendre le dossier vide d'un partage non monté pour des copies déjà prises. Indiquez un fichier témoin, ou supprimez le délai.
 config-retention-floor = Cette durée doit être d'au moins { $min } jours. Choisissez une durée plus longue.
 config-retention-fingerprints-shorter = Les empreintes doivent être conservées plus longtemps que les originaux, et { $days } jours ne dépassent pas { $originals } jours. Conservez les empreintes plus longtemps, ou les originaux moins longtemps.
 config-retention-journal-shorter = Le journal doit être conservé au moins aussi longtemps que les originaux, et { $days } jours est plus court que { $originals } jours. Conservez le journal plus longtemps, ou les originaux moins longtemps.
-config-glob-invalid = Le motif à ignorer { $pattern } n'est pas valide : { $detail }. Corrigez-le, ou supprimez-le.
+config-glob-invalid = Le motif { $pattern } n'est pas valide : { $detail }. Corrigez-le, ou supprimez-le.
 config-entry-both = Une entrée suit un envoi ou ouvre une file, jamais les deux. Supprimez son envoi, ou la file qu'elle ouvre.
 config-entry-neither = Une entrée doit suivre un envoi ou ouvrir une file. Ajoutez un envoi, ou la file qu'elle ouvre.
 config-entry-opens-own-queue = Une entrée ne peut pas ouvrir la file qui la propose. Choisissez une autre file.
 config-route-action = Chaque étape de l'envoi doit être soit copy, soit release. Donnez à chaque étape une seule action : copy avec une destination, ou release = true.
 config-route-no-copy = L'envoi doit copier vers au moins une destination. Ajoutez une étape de copie.
 config-route-copy-repeated = L'envoi copie plus d'une fois vers { $id }. Gardez une seule de ces étapes, ou choisissez une autre destination.
+config-route-choose-folder-repeated = Une personne choisit un dossier dans { $other } et dans { $id }, et un envoi ne peut en demander qu'un. Gardez une seule de ces destinations, ou désactivez le choix pour l'autre.
 config-route-release-missing = L'envoi doit se terminer par release. Ajoutez release comme dernière étape.
 config-route-release-position = release doit être la dernière étape et n'apparaître qu'une fois. Placez cette étape à la fin et supprimez les autres.
 config-release-value = release doit valoir true. Écrivez release = true.
@@ -152,6 +157,7 @@ config-state-in-use =
     } (en file, retenus, en cours d'envoi, ou partiellement livrés là). Gardez cet élément jusqu'à ce que ces documents soient envoyés et que leurs annulations soient terminées.
 config-revision-stale = La configuration a changé depuis l'ouverture de ce formulaire (révision { $base } → { $active }). Chargez la révision actuelle, puis refaites votre modification.
 config-path-missing-now = Ce dossier n'existe pas actuellement. Créez-le, montez son partage, ou corrigez le chemin. Tant qu'il n'existe pas, Pointsman n'y prend aucun fichier et refuse les envois qui l'utilisent.
+config-path-choose-folder-overlap-now = Sur le disque, ce dossier et la destination { $other } sont le même dossier, ou l'un est dans l'autre, par un lien ou un montage. Une personne choisit un dossier dans l'un d'eux : un seul fichier pourrait donc compter comme deux copies. Choisissez deux dossiers séparés.
 config-staging-other-mount = Le dossier de préparation n'est pas sur le même montage que la destination ; les envois vers elle seront refusés. Montez un seul dossier parent qui contient les deux.
 config-staging-inside-destination = Le dossier de préparation se trouve dans la destination. Une application qui surveille aussi les sous-dossiers pourrait prendre des copies inachevées. Choisissez un dossier à côté de la destination : c'est plus sûr.
 config-allow-delete-not-takes = Les fichiers d'ici peuvent servir de pièces à quelqu'un. Pointsman supprimera ses copies inchangées après un envoi échoué, ou quand un envoi est annulé ou un document écarté, sans demander à personne. Désactivez ce réglage si quelqu'un s'appuie sur les fichiers d'ici.

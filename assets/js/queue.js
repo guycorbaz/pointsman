@@ -37,7 +37,27 @@ document.addEventListener("submit", (event) => {
 }, true);
 
 document.addEventListener("htmx:error", (event) => {
-  if (event.target.matches?.("form")) {
+  if (event.target.matches?.("form, a, input")) {
     document.querySelector("#server-unreachable").hidden = false;
+  }
+});
+
+// An error has no part for this page: the whole page tells what happened, or shows the folders
+// again. What was typed stays.
+document.addEventListener("htmx:response:error", (event) => {
+  if (event.target.matches?.(".folder-entry a, .folder-entry input")) {
+    const search = document.querySelector("#folder-search")?.value ?? "";
+    const page = event.target.closest(".folder-entry").dataset.page;
+    location.assign(`${page}&q=${encodeURIComponent(search)}`);
+  }
+});
+
+// On a tablet, the folders open below the preview: an entry that opens them comes into view.
+document.addEventListener("htmx:after:swap", (event) => {
+  // Only when the entries alone changed, not the whole page after a routing.
+  const opened = event.target.matches?.(".entry-column")
+    && event.target.querySelector(".folder-entry-open");
+  if (opened && opened.getBoundingClientRect().top > innerHeight / 2) {
+    opened.scrollIntoView();
   }
 });

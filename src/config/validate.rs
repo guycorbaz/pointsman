@@ -9,7 +9,8 @@ use toml::{Spanned, de};
 
 use super::{
     Action, Checked, Code, Config, Consumer, Destination, Entry, Finding, Input, JournalSettings,
-    Lines, OnNameTaken, Queue, SCHEMA, Severity, SnapshotSettings, StoreSettings, is_inside,
+    Lines, OnNameTaken, Queue, SCHEMA, Severity, SnapshotSettings, StoreSettings, is_folder_name,
+    is_inside,
 };
 
 const LONGEST_ID: usize = 48;
@@ -307,6 +308,9 @@ impl Check<'_> {
                 "file_group",
                 "copy_timeout",
                 "expect_taken_within",
+                "choose_folder",
+                "subfolder",
+                "exclude",
             ],
         );
         let destination = Destination {
@@ -335,7 +339,28 @@ impl Check<'_> {
                 .value(table, "expect_taken_within")
                 .is_some()
                 .then(|| self.integer(table, "expect_taken_within", 1440, 1, 43_200)),
+            choose_folder: self.boolean(table, "choose_folder", false),
+            subfolder: self.subfolder(table),
+            exclude: self.patterns(table, "exclude"),
         };
+        if !destination.choose_folder {
+            for (is_set, key, code) in [
+                (
+                    destination.subfolder.is_some(),
+                    "subfolder",
+                    Code::SubfolderNeedsChooseFolder,
+                ),
+                (
+                    !destination.exclude.is_empty(),
+                    "exclude",
+                    Code::ExcludeNeedsChooseFolder,
+                ),
+            ] {
+                if is_set {
+                    self.report_key(code, &table.key_path(key), &[]);
+                }
+            }
+        }
         if destination.allow_delete && destination.consumer != Consumer::Takes {
             let path = table.key_path("allow_delete");
             self.report_key(Code::AllowDeleteNotTakes, &path, &[]);
@@ -385,7 +410,7 @@ impl Check<'_> {
             quiet_period: self.integer(table, "quiet_period", Input::QUIET_PERIOD, 5, 86_400),
             check_complete: self.boolean(table, "check_complete", true),
             reappear_days: self.integer(table, "reappear_days", Input::REAPPEAR_DAYS, 0, 90),
-            ignore: self.ignore(table),
+            ignore: self.patterns(table, "ignore"),
         }
     }
 
@@ -671,13 +696,24 @@ impl Check<'_> {
         Some(mode)
     }
 
-    fn ignore(&mut self, table: &Table) -> Vec<String> {
-        let path = table.key_path("ignore");
-        let items = match self.value(table, "ignore").map(Spanned::get_ref) {
+    /// The name of one folder inside a chosen one.
+    fn subfolder(&mut self, table: &Table) -> Option<String> {
+        let name = self.string(table, "subfolder")?;
+        if !is_folder_name(&name) || name.chars().any(breaks_line) {
+            let args = [("name", name.as_str())];
+            self.report_key(Code::SubfolderInvalid, &table.key_path("subfolder"), &args);
+        }
+        Some(name)
+    }
+
+    /// Patterns of names.
+    fn patterns(&mut self, table: &Table, key: &'static str) -> Vec<String> {
+        let path = table.key_path(key);
+        let items = match self.value(table, key).map(Spanned::get_ref) {
             None => return Vec::new(),
             Some(DeValue::Array(items)) => items,
             Some(_) => {
-                self.wrong_type(&path, "ignore", "strings");
+                self.wrong_type(&path, key, "strings");
                 return Vec::new();
             }
         };
@@ -686,14 +722,14 @@ impl Check<'_> {
             let path = format!("{path}[{index}]");
             let line = self.index.line(item.span().start);
             let DeValue::String(pattern) = item.get_ref() else {
-                let args = [("key", "ignore"), ("expected", "strings")];
+                let args = [("key", key), ("expected", "strings")];
                 self.report(Code::ValueType, &path, line, &args);
                 continue;
             };
             if pattern.is_empty() {
-                self.report(Code::TextEmpty, &path, line, &[("key", "ignore")]);
+                self.report(Code::TextEmpty, &path, line, &[("key", key)]);
             } else if pattern.chars().count() > LONGEST_PATTERN {
-                let args = [("key", "ignore"), ("max", &LONGEST_PATTERN.to_string())];
+                let args = [("key", key), ("max", &LONGEST_PATTERN.to_string())];
                 self.report(Code::TextTooLong, &path, line, &args);
             } else if let Err(error) = Glob::new(pattern) {
                 let detail = error.kind().to_string();
@@ -805,6 +841,36 @@ impl Check<'_> {
                 self.report_key(Code::RefDestination, &path, &[("id", &id)]);
             }
         }
+        self.one_chosen_folder(config);
+    }
+
+    /// A person chooses one folder with an entry, so only one destination can ask for it.
+    fn one_chosen_folder(&mut self, config: &Config) {
+        let choosing: HashSet<&str> = config
+            .destinations
+            .iter()
+            .filter(|destination| destination.choose_folder)
+            .map(|destination| destination.id.as_str())
+            .collect();
+        for (index, entry) in config.entries.iter().enumerate() {
+            let mut first = None;
+            for (step, action) in entry.route.iter().enumerate() {
+                let Action::Copy(id) = action else {
+                    continue;
+                };
+                // The same destination twice is another error.
+                if !choosing.contains(id.as_str()) || first == Some(id) {
+                    continue;
+                }
+                if let Some(first) = first {
+                    let path = format!("entry[{index}].route[{step}].copy");
+                    let args = [("id", id.as_str()), ("other", first.as_str())];
+                    self.report_key(Code::RouteChooseFolderRepeated, &path, &args);
+                } else {
+                    first = Some(id);
+                }
+            }
+        }
     }
 
     fn unique_ids<'c>(&mut self, kind: &str, ids: impl Iterator<Item = &'c String>) {
@@ -837,6 +903,7 @@ impl Check<'_> {
         self.unique_folders("destination", &destinations);
         self.unique_folders("input", &inputs);
         self.separate_inputs(&inputs);
+        self.separate_chosen(&config.destinations);
 
         for (index, destination) in config.destinations.iter().enumerate() {
             let path = format!("destination[{index}].path");
@@ -894,6 +961,50 @@ impl Check<'_> {
                 }
             }
         }
+    }
+
+    /// Where a person chooses a folder, no other destination may put or prepare its files: one
+    /// file would be the copy of two places. Its own staging folder may be there, next to what
+    /// it prepares, and is never offered. Reports the inner folder of two.
+    fn separate_chosen(&mut self, destinations: &[Destination]) {
+        let choosing: Vec<_> = destinations
+            .iter()
+            .enumerate()
+            .filter(|(_, one)| one.choose_folder && !one.path.is_empty())
+            .collect();
+        if choosing.is_empty() {
+            return;
+        }
+        for (index, one) in destinations.iter().enumerate() {
+            for &(other_index, other) in choosing.iter().filter(|(other, _)| *other != index) {
+                if self.errors > MOST_ERRORS {
+                    return;
+                }
+                // Two equal paths are another error.
+                if !one.path.is_empty() && one.path != other.path {
+                    if is_inside(&one.path, &other.path) {
+                        let path = format!("destination[{index}].path");
+                        self.chosen_overlap(&path, &one.path, &other.id);
+                    } else if !one.choose_folder && is_inside(&other.path, &one.path) {
+                        let path = format!("destination[{other_index}].path");
+                        self.chosen_overlap(&path, &other.path, &one.id);
+                    }
+                }
+                let staging = one.staging.as_ref().filter(|path| !path.is_empty());
+                let Some(staging) = staging else {
+                    continue;
+                };
+                if is_inside(staging, &other.path) || is_inside(&other.path, staging) {
+                    let path = format!("destination[{index}].staging");
+                    self.chosen_overlap(&path, staging, &other.id);
+                }
+            }
+        }
+    }
+
+    fn chosen_overlap(&mut self, key_path: &str, path: &str, other: &str) {
+        let args = [("path", path), ("other", other)];
+        self.report_key(Code::PathChooseFolderOverlap, key_path, &args);
     }
 
     /// No copy may land where an input finds it, nor hold an input.

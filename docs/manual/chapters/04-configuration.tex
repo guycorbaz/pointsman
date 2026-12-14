@@ -87,6 +87,33 @@ Its settings say what the receiving application does with the files. Pointsman's
   \item When you set this delay for the first time, older copies that are still in the folder are reported too.
 \end{itemize}
 
+\section{A destination where a person chooses a folder}
+\label{sec:choose-folder}
+
+\concept
+A destination can hold one folder for each project, client or year. The person then picks one of them for each document.
+Pointsman reads these folders each time. A new folder can be chosen at once, without a change of the configuration.
+
+\howto
+\begin{steps}
+  \item Open the destination whose folder holds the folders to choose from.
+  \item Give it a marker file (section~\ref{sec:marker}).
+  \item Open \ui{Advanced} and tick \ui{A person chooses a folder here for each document}.
+  \item Type a name in \ui{Subfolder of the chosen folder (optional)} if the copies go into a subfolder, for example \filepath{incoming}.
+  \item List in \ui{Folders that nobody can choose (optional)} the folders of the server itself.
+  \item Click \ui{Save}, then add an entry that copies to this destination.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item Pointsman creates the subfolder when it is missing. It never creates, renames or deletes a folder that people choose.
+  \item Only folders directly inside the destination can be chosen. Links and names that start with a dot never show.
+  \item A route can have only one such destination.
+  \item No other destination may lie inside this folder or around it.
+  \item The subfolder gets the group and the file mode of the destination. It stays after an undo, also when it is empty.
+  \item With a marker file, Pointsman can tell a deleted folder from a share that is not mounted. Without one, it refuses the undo.
+\end{itemize}
+
 \section{The marker file and the staging folder}
 \label{sec:marker}
 
@@ -109,7 +136,7 @@ A \term{staging folder} receives each copy while it is written, so that the appl
   \item The folder above must be on the same share. Otherwise the marker file stays visible when the share is not mounted.
   \item While the marker file is missing, Pointsman refuses every routing to this destination.
   \item The staging folder must be under the same mount as the destination, also in the container. Mount one folder that holds both.
-  \item Without a staging folder, unfinished copies lie in the destination, under names such as \filepath{.pointsman-….part}.
+  \item Without a staging folder, unfinished copies lie beside the finished ones, under names such as \filepath{.pointsman-….part}.
   \item Keep the staging folder outside the destination if the application also looks into subfolders.
 \end{itemize}
 
@@ -225,6 +252,7 @@ Either its route says where the document goes, or it opens another queue for a s
 \concept
 One queue with many entries is slow to read. An entry can open a second queue, which offers the more precise choices.
 For example, the entry \term{Projects} opens a queue with one entry for each kind of project document.
+If the projects are folders on the disk, one entry is enough (section~\ref{sec:choose-folder}).
 
 \howto
 \begin{steps}

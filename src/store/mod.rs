@@ -48,9 +48,9 @@ pub use late::LateCopy;
 pub use moves::Moving;
 pub use retention::{Future, Original, Purge, PurgeEnd, Purged, Rule};
 pub use routings::{
-    Beginning, Begun, Choice, CopyChoice, CopyState, Decisions, Delivered, End, Failed, Failure,
-    Kept, NotStarted, Recovered, Refusal, RoutingState, Settled, Step, StepState, destinations,
-    left_out, withdrawn,
+    Beginning, Begun, Choice, Chosen, CopyChoice, CopyState, Decisions, Delivered, End, Failed,
+    Failure, FileAt, FolderChoice, Kept, NotStarted, Recovered, Refusal, RoutingState, Settled,
+    Spot, Step, StepState, Twin, choosing, destinations, left_out, spots, withdrawn,
 };
 #[cfg(test)]
 pub use snapshot::SnapshotHistory;

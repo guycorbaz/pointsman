@@ -17,6 +17,12 @@ held after a restore needs.
 | `document_id`, `routing_id`, `revision_id` | What the event is about, when it applies |
 | `data` | JSON object, described with each kind |
 
+**A copy in a folder that a person chose** is told with that folder. Wherever the keys below name
+a `destination_id`, the same object then also has `chosen_folder`, the name of the folder.
+`routing.started`, `routing.failed` and `routing.incomplete` have lists of ids too. They name the
+folder in `chosen`, an object with `destination_id` and `folder`. Without such a choice, these keys
+are absent.
+
 ## Actors
 
 | Actor | Meaning |
@@ -87,6 +93,7 @@ over. Refers to `document_id`.
 | `queue_id` | The queue that the document left |
 | `held_reason` | `duplicate` or `restored` when the document was held; `null` otherwise |
 | `copies` | What became of each copy of the document, written as in `routing.undone`; empty when there was none |
+| `unconfirmed` | As in `routing.started` |
 
 A copy that Pointsman removed earlier while the document waited, such as in a discard that
 did not end, is told here too.
@@ -146,6 +153,7 @@ the `revision_id` whose route applies.
 | --- | --- |
 | `queue_id`, `entry_id`, `entry_label` | Where the document was, and the choice |
 | `skipped` | Destinations that already received their copy from an earlier routing |
+| `unconfirmed` | Only when a person went on without knowing whether earlier copies arrived: their places, as objects with `destination_id` and `chosen_folder` |
 
 A routing ends with exactly one of the four events that follow. Each refers to `document_id`
 and `routing_id`.
@@ -166,7 +174,9 @@ destination:
 
 A destination was not ready, and nothing was copied. The document is back in its queue. Its
 only key is `reasons`, a list of objects with `destination_id` and `code`: `missing`,
-`marker_missing`, `not_a_directory`, `not_writable` or `staging_unusable`.
+`marker_missing`, `not_a_directory`, `not_writable` or `staging_unusable`; and, where a person
+chooses a folder, `folder_missing` (the chosen name is no folder that can be chosen now),
+`subfolder_unusable` (a file or a link has the name of the `subfolder`) or `not_readable`.
 
 ### `routing.failed`
 
@@ -180,7 +190,7 @@ A step failed. The document is back in its queue, partly delivered when a copy s
 | `phase` | `stage` until every copy is verified, then `publish` |
 | `final_name` | With a name that caused the failure: that name |
 | `removed` | Destinations whose copy was removed again |
-| `kept` | Copies that stayed, as objects with `destination_id`, `final_name` and `why`: `not_allowed`, `missing`, `changed` or `io_error` |
+| `kept` | Copies that stayed, as objects with `destination_id`, `final_name` and `why`: `not_allowed`, `missing`, `changed`, `io_error`, or `unchecked`: a folder did not tell whether the file is also another copy |
 | `uncertain` | Destinations that may or may not have received their copy |
 
 ### `routing.incomplete`
@@ -238,6 +248,10 @@ Pointsman deleted its own unchanged copy. This event and the next three refer to
 | --- | --- |
 | `copy_id`, `destination_id`, `final_name` | The copy |
 | `confirmed_by_person` | `true` when a person asked for it, `false` after a failed routing, or in an undo or a discard where `allow_delete` is on |
+
+When another document that waits, or that was discarded, had found this same file at its
+destination (`already_present`), its copy went with the file: it gets the same event, with `confirmed_by_person` `false`, and its next
+routing makes the copy again.
 
 ### `copy.left`
 
