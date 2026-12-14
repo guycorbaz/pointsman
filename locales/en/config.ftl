@@ -61,6 +61,23 @@ import-replace = Replace the active configuration
 import-no-change = No change from the active configuration.
 import-done = Imported. Active revision is now { $number }.
 
+# ---- What the purges will delete, before a configuration makes them delete earlier ----
+
+purge-confirm-title = Deletions to confirm
+purge-warning-on = This configuration turns on the nightly deletions. Each night, Pointsman deletes the originals kept for { $originals } days, the fingerprints kept for { $fingerprints } days and the journal events kept for { $journal } days.
+purge-warning-shorter = This configuration shortens how long things are kept. Each night, Pointsman deletes the originals kept for { $originals } days, the fingerprints kept for { $fingerprints } days and the journal events kept for { $journal } days.
+purge-warning-count =
+    { $count ->
+        [0] No original would be deleted the next night.
+        [one] 1 original would be deleted the next night.
+       *[other] { $count } originals would be deleted the next night.
+    }
+purge-warning-final = Nothing in Pointsman brings back what was deleted.
+purge-confirm-unsaved = Nothing is saved yet.
+purge-confirm = Save, and delete each night
+import-replace-purge = Replace the active configuration, and delete each night
+import-purge-unconfirmed = Nothing was imported. To confirm these deletions, run the command again with { $option }.
+
 # ---- Findings: config-<code>. The English text is the one of contract.yaml. ----
 
 config-toml-syntax = The file is not valid TOML: { $detail }. Correct this line, then import the file again.
@@ -100,6 +117,9 @@ config-path-input-overlap = The input folder { $path } lies at or inside input {
 config-staging-inside-watched-destination = The staging folder { $path } lies inside the destination, and the application there also watches subfolders: it would pick up unfinished copies. Use a folder next to the destination.
 config-marker-invalid = The marker { $marker } must be a relative path without . or .. . Correct it, for example to .mounted.
 config-expect-taken-within-needs-marker = This delay needs a marker file: without one, Pointsman may take the empty folder of an unmounted share for copies that were taken. Set a marker file, or remove the delay.
+config-retention-floor = This period must be at least { $min } days. Choose a longer one.
+config-retention-fingerprints-shorter = The fingerprints must be kept longer than the originals, and { $days } days is not longer than { $originals } days. Keep the fingerprints longer, or the originals for less time.
+config-retention-journal-shorter = The journal must be kept at least as long as the originals, and { $days } days is shorter than { $originals } days. Keep the journal longer, or the originals for less time.
 config-glob-invalid = The ignore pattern { $pattern } is not valid: { $detail }. Correct it, or remove it.
 config-route-action = Each route step must be exactly one of copy or release. Give each step one action: copy with a destination, or release = true.
 config-route-no-copy = The route must copy to at least one destination. Add a copy step.

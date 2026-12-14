@@ -41,6 +41,8 @@ pub enum ReturnAnswer {
     Busy,
     /// The discard was taken back already.
     OutOfDate,
+    /// The original was deleted at the end of its period.
+    Expired,
 }
 
 impl Desk {
@@ -145,6 +147,7 @@ impl Desk {
                     return Ok(ReturnAnswer::Returned);
                 }
                 Return::OutOfDate => return Ok(ReturnAnswer::OutOfDate),
+                Return::Expired => return Ok(ReturnAnswer::Expired),
                 Return::RevisionChanged => {}
             }
         }

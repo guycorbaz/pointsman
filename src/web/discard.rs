@@ -8,22 +8,19 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Form};
-use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 
 use super::banner::Banner;
+use super::original::Keeping;
 use super::page::{Context, Failure, Page, blocking, message, render};
 use super::routing::go_to;
 use super::take_back::{self, Answer, Demand, Refusal, Subject, Words};
 use super::{Server, words};
 use crate::auth::{self, Action, PersonActor, Scope};
-use crate::config::quote;
+use crate::config::{Config, quote};
 use crate::i18n::Language;
 use crate::routing::{DiscardAnswer, ReturnAnswer, Survey};
 use crate::store::{Discard, Document, Error, Place};
-
-/// For how long the pages say that an original is kept: nothing deletes one yet.
-const KEPT_DAYS: i64 = 90;
 
 /// The page of a document that does not wait, for a person who wanted to discard it.
 fn elsewhere(page: Page, place: Option<Place>) -> Response {
@@ -156,9 +153,15 @@ fn show_question(
 ) -> Response {
     let language = page.language;
     let has_copies = asked.as_ref().is_ok_and(|copies| !copies.is_empty());
+    let retention = page.context.config().and_then(Config::retention);
     let mut prompts = vec![
         language.text("discard-prompt"),
-        language.text_with("discard-kept", [("days", KEPT_DAYS)]),
+        match retention {
+            Some(retention) => {
+                language.text_with("discard-kept-days", [("days", retention.originals)])
+            }
+            None => language.text("discard-kept"),
+        },
     ];
     for id in uncertain {
         let destination = [("destination", page.destination(id))];
@@ -198,7 +201,7 @@ struct DiscardPage {
     banner: Option<Banner>,
     /// Who returned it, and when.
     returned: Option<String>,
-    kept_until: String,
+    original: Option<Keeping>,
     can_return: bool,
 }
 
@@ -224,6 +227,7 @@ pub async fn show(
     let notice = match notice.as_deref() {
         Some("outdated") => Some(language.text("discard-outdated")),
         Some("busy") => Some(language.text("discard-return-busy")),
+        Some("expired") => Some(language.text("discard-return-expired")),
         _ => None,
     };
     blocking(language, move || {
@@ -256,27 +260,23 @@ fn show_discard(
         let actor = ("actor", returned.actor_id.clone());
         language.text_with("discard-returned", [time, actor])
     });
+    let original = Keeping::of(server, &page, &discard.document_id, &discard.queue_id)?;
+    let has_expired = original
+        .as_ref()
+        .is_some_and(|original| original.has_expired);
     let view = DiscardPage {
         file: quote(&discard.document_name),
         notice,
         refusal,
         banner: Some(banner),
         returned,
-        kept_until: kept_until(language, &discard.discarded_at),
-        can_return: page.may(Action::Discard, &discard.queue_id),
+        can_return: !has_expired && page.may(Action::Discard, &discard.queue_id),
+        original,
         id: discard.id,
         document_id: discard.document_id,
         page,
     };
     Ok(render(StatusCode::OK, &view))
-}
-
-/// "Pointsman keeps the original at least until …".
-fn kept_until(language: Language, discarded_at: &str) -> String {
-    let discarded_at = discarded_at.parse().unwrap_or_else(|_| Timestamp::now());
-    let until = discarded_at + SignedDuration::from_hours(24 * KEPT_DAYS);
-    let date = [("date", words::date(language, until))];
-    language.text_with("discard-kept-until", date)
 }
 
 /// Returns a discarded document to its queue. It can be discarded again, so nothing asks
@@ -302,6 +302,7 @@ pub async fn take_back(
                 go_to(&format!("/documents/{document_id}?notice=returned"))
             }
             ReturnAnswer::OutOfDate => outdated(&id),
+            ReturnAnswer::Expired => go_to(&format!("/discards/{id}?notice=expired")),
             ReturnAnswer::Busy => go_to(&format!("/discards/{id}?notice=busy")),
             ReturnAnswer::Refused(why) => {
                 let refusal = take_back::refused(&page, Demand::Return, &why);

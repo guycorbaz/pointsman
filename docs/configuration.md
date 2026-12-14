@@ -57,8 +57,8 @@ refused by the import.
 
 ### Repair from the command line
 
-As a last resort, when the page cannot be used, the same import runs in the container. It
-asks for no confirmation; the running server uses the new revision at once.
+As a last resort, when the page cannot be used, the same import runs in the container. The
+running server uses the new revision at once.
 
 ```sh
 docker exec -i <container> pointsman config import - < pointsman.toml
@@ -66,6 +66,15 @@ docker exec -i <container> pointsman config import - < pointsman.toml
 
 It prints every error with its line, and exits with a non-zero status when the file is
 refused.
+
+It asks no question, with one exception. A file that turns the
+[nightly deletions](#how-long-things-are-kept) on, or shortens a period while they are on, is
+refused: the command tells how many originals the next night would delete. To confirm, run it
+again with an option:
+
+```sh
+docker exec -i <container> pointsman config import --confirm-purge - < pointsman.toml
+```
 
 ### Behind a reverse proxy
 
@@ -79,7 +88,7 @@ original `Host` header on, with its port.
 | --- | --- | --- |
 | `POINTSMAN_DATA` | `/data` | Folder of the database and of the documents in the queues. It must exist and be writable by the user Pointsman runs as; Pointsman never creates it, and does not start without it |
 | `POINTSMAN_PORT` | `8080` | Port of the web page |
-| `TZ` | UTC | Time zone of the times shown and of the nightly snapshot, for example `Europe/Zurich` |
+| `TZ` | UTC | Time zone of the times shown, of the nightly snapshot and of the nightly deletions, for example `Europe/Zurich` |
 
 ## File format
 
@@ -100,6 +109,11 @@ Rules used below:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `min_free_mb` | `1024` | Free space to keep on the data volume, in MiB, 100 to 1048576. Below it, Pointsman takes no new file and writes no snapshot |
+| `purge` | `false` | Delete each night what was kept long enough. Without it, Pointsman keeps everything, whatever the three periods |
+| `retention_days` | `90` | For how many days the original of a routed or discarded document is kept, 7 to 36500 |
+| `fingerprint_days` | `365` | For how many days after its last routing or discard the same content is held when it comes again, 7 to 36500. It must be longer than `retention_days` |
+
+[How long things are kept](#how-long-things-are-kept) explains the last three.
 
 ### `[snapshot]`
 
@@ -111,6 +125,15 @@ Rules used below:
 A change applies at once. When the clocks skip this time, the snapshot is written as much
 later; when they repeat it, only once. [Backup and restore](backup-and-restore.md) says what
 your own backup must copy, and how to come back from a snapshot.
+
+The nightly deletions start right after the snapshot. They also run when `enabled` is `false`,
+at the time that `at` gives, and when the snapshot was skipped or failed.
+
+### `[journal]`
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `retention_days` | `365` | For how many days the [journal](journal.md) and the history are kept, 7 to 36500, and at least as long as the `retention_days` of `[store]`. It counts only with `purge` |
 
 ### `[[destination]]`
 
@@ -203,7 +226,8 @@ A document leaves its queue only when a person chooses an entry. Pointsman then:
 3. gives each copy its final name, without ever replacing a file;
 4. marks the document as routed. The original stays in Pointsman's data folder.
 
-Documents are routed one after the other. "History" lists them with their outcome.
+Documents are routed one after the other. "History" lists them with their outcome, and opens
+or downloads the originals that are still kept.
 
 When a copy fails after another one has its name, that copy stays, unless `allow_delete` is
 on. The document waits in its queue as **partly delivered**. Choose the same entry again, and
@@ -222,17 +246,18 @@ so, and puts the document back in its queue, or in the queue of its input when t
 longer exists. Every copy that stays, or that was already taken, opens an incident: the owner
 of the receiving application corrects its records there, then somebody answers here whether
 the document was removed there or kept there. If Pointsman stops during an undo, the document
-stays routed, and the undo can be started again.
+stays routed, and the undo can be started again. Once its original
+[has expired](#how-long-things-are-kept), a routing cannot be undone any more.
 
 **A waiting document can be discarded**, for example when it was dropped by mistake:
 "Discard…" on its page, then a confirmation. It leaves its queue and nothing is sent. The
-original stays in the data folder, and nothing deletes it yet; plan on at least 90 days.
+original stays in the data folder, for as long as that of a routed document.
 Copies that were already delivered are treated as in an undo, so their destinations must be
 reachable. If Pointsman cannot remove one, or stops meanwhile, the document stays in its
 queue. The history lists the document as "Discarded", and returns it to its queue, or to the
 queue of its input when that one no longer exists. It comes back held when it was held
 before, when another document with the same content was routed meanwhile, or when Pointsman
-was restored from a snapshot meanwhile.
+was restored from a snapshot meanwhile. Once its original has expired, it cannot return.
 
 After a stop in the middle of a routing, the document is back in its queue, and the page says
 what was delivered. Nothing is resumed by itself. When Pointsman cannot tell whether a copy
@@ -263,6 +288,8 @@ lines it has:
 - **Correction needed** and **Undo not finished**: see the undo above.
 - **Snapshot failed**: the line closes with the next good snapshot, or when snapshots are
   turned off.
+- **Nightly deletions failed**: the line closes with the next night without a failure, or when
+  the deletions are turned off.
 
 Pointsman looks at the late copies about once a minute, and never deletes or moves one
 because it is late. When a folder, its marker or its share does not answer, nothing changes.
@@ -271,6 +298,48 @@ A destination without `expect_taken_within` is not looked at.
 The delay needs a marker file. An unmounted share shows an empty folder, and without a
 marker Pointsman would believe that every copy was taken. A configuration with a delay and no
 `marker` is refused (`expect_taken_within.needs_marker`).
+
+## How long things are kept
+
+Pointsman keeps everything until you decide otherwise. With `purge = true` in `[store]`, it
+deletes three things each night, right after the snapshot:
+
+| What | Period | Counted from |
+| --- | --- | --- |
+| The **original** of a document, the file as it was taken | `retention_days` of `[store]` | the end of its last routing, or its discard |
+| A **fingerprint**, the number that tells that a content was seen before | `fingerprint_days` of `[store]` | the last routing or discard of this content |
+| The **journal**, and with it the history | `retention_days` of `[journal]` | the latest event about the document |
+
+**Nothing in Pointsman brings back what was deleted.** So a configuration that turns the
+deletions on, or that shortens a period while they are on, first tells how many originals the
+next night would delete, and waits for a confirmation.
+
+What somebody may still need stays, whatever its age:
+
+- everything about a document that waits in a queue or is held;
+- the original while an undo has not ended, or while Pointsman does not know whether a copy
+  arrived;
+- the fingerprint of a document that waits or whose original is kept;
+- the events and the history of a document whose original is kept, or that has an open
+  incident.
+
+The history tells until when each original is kept. Afterwards it says "Original expired": the
+document cannot be opened, undone or returned any more. The same content is still held when it
+comes again, as long as its fingerprint is kept: `fingerprint_days` must be longer than the
+`retention_days` of the originals. When its last event goes too, the document leaves the
+history. A copy that Pointsman delivered is never touched.
+
+Pointsman must trust its clock before it deletes. It starts once the clock has run evenly for
+24 hours, and starts this day again when somebody sets the clock. After a restart, it counts on
+from the last time that it trusted. A document that ends while the clock is behind counts from
+the last time that Pointsman knows to be past. One that ended while the clock was ahead counts
+from the first night after the clock is right again; its events stay until the date that they
+show. A night that passes while Pointsman is stopped is not made up for: the next one does its
+work.
+
+An original that was deleted stays in the folders `snapshot/` and `snapshot.previous/` for up
+to two more nights, and in your own backups for as long as you keep them. While snapshots are
+off, or fail, these two folders do not change, and the original stays there.
 
 ## How files are taken
 
@@ -299,7 +368,10 @@ beside the files it indexes: with `ignore = ["@eaDir"]`, its content is not coun
 Pointsman holds a document when it already took one with the same content, under any name and
 from any input. The document keeps its place in its queue; its page says why it is held and
 leads to the earlier document or routing, and the queue is marked in the navigation. It waits
-until a person chooses an entry and confirms it. No setting turns this off.
+until a person chooses an entry and confirms it. No setting turns this off. When the earlier
+document has left the history, the page only tells when the same content was last routed or
+discarded; `fingerprint_days` says for [how long](#how-long-things-are-kept) Pointsman knows
+it.
 
 ### Files that come back
 
@@ -309,8 +381,9 @@ Pointsman deletes it again, writes it to the [journal](journal.md), and makes no
 It does so only after it has read back its own copy of the document; when that copy is missing
 or damaged, the file stays and the pages say so.
 
-After that time, or with `reappear_days = 0`, the file is taken as a new one. Its content was
-taken before, so the document is held.
+After that time, with `reappear_days = 0`, or once the original of the document has expired,
+the file is taken as a new one. The document is held as long as Pointsman knows the content:
+while its fingerprint is kept.
 
 ### Scanning campaigns
 

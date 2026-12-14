@@ -2,10 +2,16 @@ schema = 1
 
 [store]
 min_free_mb = 1024
+purge = false
+retention_days = 90
+fingerprint_days = 365
 
 [snapshot]
 enabled = true
 at = "02:30"
+
+[journal]
+retention_days = 365
 
 [[destination]]
 id = "accounting-import"

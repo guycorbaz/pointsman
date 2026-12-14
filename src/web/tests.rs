@@ -9,6 +9,7 @@ use tower::ServiceExt;
 mod configurator;
 mod discard;
 mod incidents;
+mod retention;
 mod routing;
 mod undo;
 
@@ -361,7 +362,7 @@ async fn an_import_is_stored_only_once_confirmed() {
         "Replace the active configuration",
         // The folders of the example do not exist here.
         "4 warnings.",
-        "Line 13, destination[0].path: This folder does not exist now.",
+        "Line 19, destination[0].path: This folder does not exist now.",
     ] {
         assert!(page.body.contains(text), "{text}: {}", page.body);
     }
@@ -1023,7 +1024,6 @@ async fn unknown_and_routed_documents_lead_to_a_page_that_says_so() {
     for uri in [
         "/documents/unknown",
         "/documents/unknown/file",
-        &format!("/documents/{id}/file"),
         "/queues/unknown",
         "/queues/unknown/documents",
     ] {

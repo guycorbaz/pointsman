@@ -6,9 +6,10 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
-use super::documents::{DUPLICATE, RESTORED};
+use super::documents::{DUPLICATE, RESTORED, is_sent};
 use super::incidents::{self, IncidentKind};
 use super::journal::{Event, record};
+use super::retention;
 use super::routings::{CopyState, delivered, one, revision_id};
 use super::undos::{CopyOutcome, UndoneCopy, settle_copies, told_outcomes};
 use super::{Database, Error, Store, now, write};
@@ -44,6 +45,8 @@ pub enum Return {
     Done,
     /// The discard was taken back meanwhile.
     OutOfDate,
+    /// The original of the document was deleted at the end of its period.
+    Expired,
     /// Another revision became active meanwhile.
     RevisionChanged,
 }
@@ -138,6 +141,7 @@ impl Store {
              WHERE id = ?1 AND state IN ('queued', 'held')",
             [document_id, &at],
         )?)?;
+        retention::remember(&transaction, document_id, &at)?;
         transaction.execute("DELETE FROM claims WHERE document_id = ?1", [document_id])?;
         let event = Event {
             kind: "document.discarded",
@@ -182,7 +186,17 @@ impl Store {
             )
             .optional()?;
         let Some((document_id, mut held_reason, mut duplicate_of)) = discarded else {
-            return Ok(Return::OutOfDate);
+            let has_expired: bool = transaction.query_row(
+                "SELECT EXISTS (SELECT 1 FROM discards JOIN documents ON documents.id = document_id
+                 WHERE discards.id = ?1 AND returned_at IS NULL AND state = 'expired')",
+                [discard_id],
+                |row| row.get(0),
+            )?;
+            return Ok(if has_expired {
+                Return::Expired
+            } else {
+                Return::OutOfDate
+            });
         };
         if held_reason.is_none() && is_restored_since(&transaction, discard_id)? {
             held_reason = Some(RESTORED.to_owned());
@@ -285,14 +299,18 @@ fn is_restored_since(connection: &Connection, discard_id: &str) -> rusqlite::Res
 fn routed_since(connection: &Connection, discard_id: &str) -> rusqlite::Result<Option<String>> {
     connection
         .query_row(
-            "SELECT other.id FROM discards
+            concat!(
+                "SELECT other.id FROM discards
              JOIN documents AS own ON own.id = discards.document_id
              JOIN documents AS other ON other.fingerprint = own.fingerprint AND other.id <> own.id
              WHERE discards.id = ?1
-               AND (other.state = 'routing' OR other.state = 'routed' AND EXISTS (
+               AND (other.state = 'routing' OR ",
+                is_sent!("other"),
+                " AND EXISTS (
                    SELECT 1 FROM routings WHERE routings.document_id = other.id
                      AND routings.state = 'done' AND routings.ended_at >= discarded_at))
-             ORDER BY other.taken_at DESC, other.id DESC LIMIT 1",
+             ORDER BY other.taken_at DESC, other.id DESC LIMIT 1"
+            ),
             [discard_id],
             |row| row.get(0),
         )

@@ -113,6 +113,7 @@ fn row(page: &Page, incident: &Incident, last: Option<&Routing>) -> Row {
         IncidentKind::RoutingOverdue => "incident-routing-overdue",
         IncidentKind::CopyNotTaken => "incident-copy-not-taken",
         IncidentKind::SnapshotFailed => "incident-snapshot-failed",
+        IncidentKind::PurgeFailed => "incident-purge-failed",
     };
     let is_not_taken = incident.kind == IncidentKind::CopyNotTaken;
     let destination = incident.destination_id.as_ref();

@@ -78,7 +78,8 @@ fn run() -> Result<(), String> {
                     error.kind()
                 )
             })?;
-            let jobs = Jobs::new(store.clone(), intake.monitor());
+            let jobs = Jobs::new(store.clone(), intake.monitor(), executor.desk())
+                .map_err(|error| error.to_string())?;
             serve(port, store, intake, jobs, (executor, bell))
                 .map_err(|error| format!("cannot serve on port {port}: {error}"))
         }
@@ -87,11 +88,14 @@ fn run() -> Result<(), String> {
             healthcheck(port, HEALTHCHECK_TIMEOUT)
                 .map_err(|error| format!("healthcheck on port {port} failed: {error}"))
         }
-        ["config", "import", "-"] => {
+        ["config", "import", options @ .., "-"] if matches!(options, [] | [cli::CONFIRM_PURGE]) => {
             let store = open_store(&data_folder(env::var_os(DATA_VARIABLE)))?;
-            cli::import(&store, io::stdin().lock())
+            cli::import(&store, io::stdin().lock(), !options.is_empty())
         }
-        _ => Err("usage: pointsman [healthcheck | config import -]".to_owned()),
+        _ => Err(format!(
+            "usage: pointsman [healthcheck | config import [{}] -]",
+            cli::CONFIRM_PURGE
+        )),
     }
 }
 

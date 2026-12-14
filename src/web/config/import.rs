@@ -35,6 +35,8 @@ pub struct ValidImport {
     pub counts: Vec<String>,
     pub warnings_title: Option<String>,
     pub warnings: Vec<FindingLine>,
+    /// What the purges will delete, when the file makes them delete earlier.
+    pub purge_warning: Vec<String>,
     pub toml: String,
     pub base_revision: i64,
 }
@@ -141,6 +143,7 @@ fn check_file(store: &Store, page: Page, bytes: &[u8]) -> Result<Response, Error
     let Checked {
         config, warnings, ..
     } = checked;
+    let purge_warning = store.purge_warning(&config)?;
     let count = |key, count: usize| language.text_with(key, [("count", count)]);
     let valid = ValidImport {
         counts: vec![
@@ -152,6 +155,7 @@ fn check_file(store: &Store, page: Page, bytes: &[u8]) -> Result<Response, Error
         warnings_title: (!warnings.is_empty())
             .then(|| count("import-warnings-title", warnings.len())),
         warnings: finding_lines(language, &warnings, text),
+        purge_warning: purge_warning.map_or_else(Vec::new, |it| it.texts(language).into()),
         toml,
         base_revision: page
             .context
@@ -166,6 +170,7 @@ fn check_file(store: &Store, page: Page, bytes: &[u8]) -> Result<Response, Error
 pub struct Confirmation {
     toml: String,
     base_revision: i64,
+    confirm_purge: Option<String>,
 }
 
 /// Second step of the import: checks the text again and activates it.
@@ -179,15 +184,18 @@ pub async fn confirm_import(
     let Ok(Form(Confirmation {
         toml,
         base_revision,
+        confirm_purge,
     })) = form
     else {
         return Ok(no_file(Page::new(language, context)));
     };
     blocking(language, move || {
-        let result =
-            server
-                .store
-                .activate_revision(&toml, Source::Import, Some(base_revision), &actor);
+        let (store, source, base) = (&server.store, Source::Import, Some(base_revision));
+        let result = if confirm_purge.as_deref() == Some("yes") {
+            store.activate_confirmed(&toml, source, base, &actor)
+        } else {
+            store.activate_revision(&toml, source, base, &actor)
+        };
         let current = Context::load(&server, actor.actor())?;
         let page = Page::new(language, Arc::new(current));
         Ok(match result {
@@ -206,6 +214,10 @@ pub async fn confirm_import(
                 config_page(StatusCode::OK, page, Outcome::done(text))
             }
             Err(ActivationError::Refused(findings)) => refused(page, &findings, &toml),
+            // The first step again, which asks.
+            Err(ActivationError::Unconfirmed(_)) => {
+                return check_file(&server.store, page, toml.as_bytes());
+            }
             Err(ActivationError::Store(error)) => return Err(error),
         })
     })

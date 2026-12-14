@@ -2,7 +2,8 @@
 
 use super::{FindingLink, message};
 use crate::config::{
-    Config, Destination, Fields, Finding, Input, Kind, OnNameTaken, Severity, StoreSettings, locate,
+    Config, Destination, Fields, Finding, Input, JournalSettings, Kind, OnNameTaken, Severity,
+    StoreSettings, locate,
 };
 use crate::i18n::Language;
 
@@ -38,7 +39,7 @@ impl Target {
     }
 
     /// Where the form is sent.
-    fn action(&self) -> String {
+    pub fn action(&self) -> String {
         match self {
             Self::New(kind) => format!("/config/{}", kind.name()),
             Self::Object(kind, id) => format!("/config/{}/{id}", kind.name()),
@@ -575,14 +576,31 @@ impl Builder<'_> {
     }
 
     fn settings(&self) -> Vec<Field> {
+        let store = StoreSettings::default();
         vec![
             self.number(
                 "store.min_free_mb",
                 "settings-min-free",
-                Some(StoreSettings::default().min_free_mb),
+                Some(store.min_free_mb),
             ),
             self.checkbox("snapshot.enabled", "settings-snapshot"),
             self.mono("snapshot.at", "settings-snapshot-at"),
+            self.checkbox("store.purge", "settings-purge"),
+            self.number(
+                "store.retention_days",
+                "settings-originals",
+                Some(store.retention_days),
+            ),
+            self.number(
+                "store.fingerprint_days",
+                "settings-fingerprints",
+                Some(store.fingerprint_days),
+            ),
+            self.number(
+                "journal.retention_days",
+                "settings-journal",
+                Some(JournalSettings::default().retention_days),
+            ),
         ]
     }
 

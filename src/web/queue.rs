@@ -439,7 +439,7 @@ fn shown(
             ],
         ),
         preview: file::preview(&document.original_name),
-        is_readable: file::is_readable(&server.store, document),
+        is_readable: file::is_readable(&server.store, &document.id, document.size),
         last_outcome: last
             .as_ref()
             // With copies left, its condition tells of the undo.

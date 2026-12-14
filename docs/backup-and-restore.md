@@ -10,7 +10,7 @@ It lies in the data folder, the one that `POINTSMAN_DATA_DIR` names in `.env`:
 
 | Folder | Content |
 | --- | --- |
-| `snapshot/` | The last complete snapshot: `pointsman.db`, with the documents' records, the journal and the configuration, and `documents/`, with the file of every document |
+| `snapshot/` | The last complete snapshot: `pointsman.db`, with the documents' records, the journal and the configuration, and `documents/`, with the file of every document whose original is kept |
 | `snapshot.previous/` | The one before |
 | `snapshot.new/` | One being written. Never use it |
 
@@ -24,6 +24,10 @@ It lies in the data folder, the one that `POINTSMAN_DATA_DIR` names in `.env`:
   document files are hard links, which take no space of their own; the data folder must
   therefore be on a file system that has them, as Btrfs and ext4 do. Never change a file in a snapshot: it would change in Pointsman too.
 - Below the limit `min_free_mb`, it is skipped.
+
+- With the [nightly deletions](configuration.md#how-long-things-are-kept) on, they follow the
+  snapshot. So an original that is deleted tonight is still in tonight's snapshot, and leaves
+  the data folder for good when two more are written.
 
 Every page warns when the last snapshot failed, until the next one succeeds. The address
 `/health` gives the time of the last success as `snapshot_last_ok_at`, and its `status`
@@ -61,6 +65,10 @@ A document that was discarded at the time of the snapshot is discarded after the
 with its original. It may have been returned and routed since: when you return it, it is held
 like the others, so check its destinations too. One discarded after the snapshot waits again,
 and is held as well.
+
+A document whose original had expired at the time of the snapshot is still expired after the
+restore. One whose original was deleted since then has it again, until the next nightly
+deletion. Your own backups keep deleted originals for as long as you keep the backups.
 
 ## Restore
 

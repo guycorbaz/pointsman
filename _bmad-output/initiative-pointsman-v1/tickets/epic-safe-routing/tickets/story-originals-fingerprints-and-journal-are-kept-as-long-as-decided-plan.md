@@ -3,14 +3,14 @@ title: 'Originals, fingerprints and journal are kept as long as decided'
 type: feature
 ticket: 4
 created: '2026-12-14'
-status: in-progress
-baseline_revision: 'c6764f8468e6a7d66571af45fe6b2c5c3de0af09'
+status: built
+baseline_revision: '3fa85ad23b1120d5a4b1e05e073f6bd17decff14'
 route: full
 route_source: auto
 risk: high
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - AGENTS.md
@@ -62,13 +62,13 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `migrations/0007_*.sql` -- the expired state and the fingerprint index, filled from the documents
-- [ ] `src/config/`, `src/cli.rs`, `src/web/config/`, `locales/` -- switch, periods, floors, confirmation in the three ways to save
-- [ ] `src/store/` -- what is due, marking, deleting, with the reads of the journal that must survive
-- [ ] `src/jobs/` -- the three purges after the snapshot, events, incident
-- [ ] `src/intake/`, `src/routing/`, `src/web/`, `templates/`, `locales/` -- expired documents, opening an original, "kept until"
-- [ ] Tests for every row of the verification table marked "Automated test"
-- [ ] The documents of the Code Map; spine rules are dated
+- [x] `migrations/0007_*.sql` -- the expired state and the fingerprint index, filled from the documents
+- [x] `src/config/`, `src/cli.rs`, `src/web/config/`, `locales/` -- switch, periods, floors, confirmation in the three ways to save
+- [x] `src/store/` -- what is due, marking, deleting, with the reads of the journal that must survive
+- [x] `src/jobs/` -- the three purges after the snapshot, events, incident
+- [x] `src/intake/`, `src/routing/`, `src/web/`, `templates/`, `locales/` -- expired documents, opening an original, "kept until"
+- [x] Tests for every row of the verification table marked "Automated test"
+- [x] The documents of the Code Map; spine rules are dated
 
 **Acceptance Criteria:**
 - WHEN the clock is wrong for less than a day, by whatever distance, no original shall be deleted before its period is over.
@@ -77,9 +77,43 @@ context:
 
 ## Implementation Notes
 
+- **Clock, instead of "two days after the last look".** That rule lets a clock through that is wrong from the start, or by less than two days, so it misses the first acceptance criterion. `src/jobs/clock.rs` believes the clock once it ran evenly (within a minute) for 24 hours with the time that the process runs. Until then, the last time found right counts, plus what the process ran since, never beyond the clock. `meta` keeps that time (`clock_confirmed`, about once an hour, also while the purges are off).
+- Consequences: the first purge needs a process that ran 24 hours, and an installation that always restarts sooner never gets one. A clock that stays wrong and even for more than a day is believed. A trial must wait 24 hours or write `clock_confirmed`.
+- The time in the id of its event (`routing.done`, `document.discarded`) also bounds the period of an original: ids never go back. This covers the documents of earlier versions; the notes on the review below tell the rest.
+- `expired` was already among the states that the migrations allow: `documents` is not built again. How a document ended is read from its routings and its discards, not from a new column.
+- `activate_revision` refuses a configuration that deletes earlier (`ActivationError::Unconfirmed`), and `activate_confirmed` takes it. So no way to save can forget the question. The count is made for the next night, not for now.
+- The confirmation replaces the form, with its fields hidden: the configurator had no confirmation to reuse. "Cancel" goes back to the saved values.
+- The order within a night: the state in its transaction under the reservation of the desk, then the files of every expired document, then the folder synced. A failed sync keeps the documents in the history that night: once a document is forgotten, nothing leads to its file.
+- Intake relies on an original without a reservation of the desk, which would refuse a person's click. `Store::rely_on_original` marks the document under the lock of the database, and `expire_original` looks at the mark under the same lock.
+- The first event of the journal stays for ever: `/health` measures from it when no snapshot succeeded yet.
+- A held duplicate whose earlier document left the history has `duplicate_of` empty, also in its events; its page tells when the content was last seen.
+- The purges end early when another revision becomes active meanwhile. The next night uses the new one.
+- A purge that stops halfway or fails still journals what it deleted. Only a night without any failure closes the incident.
+
+Four findings of the review, and what was done:
+
+1. **A document that ended while the clock was behind went minutes after its correction.** `remember()` writes the beginning of the periods: the latest of the clock, `clock_confirmed` and the time in the last event id. It goes into `documents.state_changed_at`, not only into `last_at` of the fingerprint: the fingerprint is shared by documents with the same content, and an undo leaves it. Expiring a document no longer changes `state_changed_at`, so the history counts from it too. An event goes only when its `at` and the time in its id are both past the period. When the clock is more than a minute behind the last time found right, nothing is believed until the next steady day.
+   - **Rule for times far in the future.** While the clock is not found right, a later time keeps. Once it is, the first purge sets a later `state_changed_at` or `last_at` to that night, so a full period begins then, and logs how many. An id later than the present then tells nothing. An event dated later stays until its date, with the history of its document: `at` is never changed.
+2. **The confirmed time never went back.** It now does, but only by a clock that ran evenly for 24 hours. A clock behind for less time lowers nothing.
+3. **A fingerprint could go with its original.** `retention.fingerprints_shorter` refuses a `fingerprint_days` that is not longer than `retention_days`, with the purges on or off, in the form, the import and the command.
+4. **Two tests checked less than they said.** An undo is now tried in the middle of the purge, after the document expired (refused) and just before (it wins, the original stays). A restore from the snapshot taken before the purge has its own test.
+
+What stays open: a clock that is wrong but even for more than a day is still believed. A clock that is behind after a long stop hides at most the time since the last confirmed one or the last event: the periods of what ends then are shorter by that much. An original that was kept much longer than its period, for example because the purges were off, can still go in the same night as its fingerprint.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+One context-free quick review, 2026-12-14. Counts: 4 patched, 0 rejected, 0 deferred.
+
+| # | Severity | Finding | Verdict |
+|---|---|---|---|
+| 1 | high | A document that ended while the clock was behind lost its original, fingerprint and history minutes after the correction | patch: periods never begin before the clock last found right or the last event; a clock that is behind purges nothing |
+| 2 | medium | After a long fault ahead, the confirmed clock never went down, and the guard stayed weak | patch: it follows the clock down after 24 even hours |
+| 3 | medium | With a fingerprint period not longer than that of the originals, a source still in the inbox came back without a hold | patch: refused by the validation |
+| 4 | low | Two tests checked less than they said | patch: both strengthened, and a restore from before the purge is tested |
+
+Accepted limits: a clock that is wrong but even for more than a day is believed; an original kept far beyond its period, because the purges were off, can go in the same night as its fingerprint.
 
 ## Design Notes
 

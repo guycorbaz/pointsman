@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use rusqlite::OptionalExtension;
@@ -9,6 +10,36 @@ use super::documents::EARLIER_DOCUMENTS;
 use super::*;
 use crate::auth::PersonActor;
 use crate::files::hex;
+
+mod retention;
+
+thread_local! {
+    /// How far the clock is from the real time, for the tests of a thread.
+    static SHIFT: Cell<SignedDuration> = const { Cell::new(SignedDuration::ZERO) };
+}
+
+pub fn shift_clock(by: SignedDuration) {
+    SHIFT.set(by);
+}
+
+pub fn clock() -> Timestamp {
+    Timestamp::now() + SHIFT.get()
+}
+
+/// An id of this time.
+pub fn candidate() -> uuid::Uuid {
+    if SHIFT.get().is_zero() {
+        return uuid::Uuid::now_v7();
+    }
+    let now = clock();
+    let seconds = now.as_second().max(0).unsigned_abs();
+    let nanoseconds = now.subsec_nanosecond().unsigned_abs();
+    uuid::Uuid::new_v7(uuid::Timestamp::from_unix(
+        uuid::NoContext,
+        seconds,
+        nanoseconds,
+    ))
+}
 
 pub const MINIMAL: &str = "schema = 1\n";
 
@@ -60,7 +91,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap()
     };
-    assert_eq!(version(), 6);
+    assert_eq!(version(), 7);
 
     let store = Store::open(folder.path()).unwrap();
     store
@@ -68,7 +99,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
         .unwrap();
     drop(store);
     let store = Store::open(folder.path()).unwrap();
-    assert_eq!(version(), 6);
+    assert_eq!(version(), 7);
     assert_eq!(store.active().unwrap().unwrap().number, 1);
 }
 
@@ -96,15 +127,15 @@ fn a_database_of_a_newer_version_is_left_alone() {
     let (folder, store) = open();
     drop(store);
     raw(folder.path())
-        .pragma_update(None, "user_version", 7)
+        .pragma_update(None, "user_version", 8)
         .unwrap();
     let error = Store::open(folder.path()).err().unwrap();
     assert!(
         matches!(
             error,
             Error::NewerDatabase {
-                found: 7,
-                supported: 6
+                found: 8,
+                supported: 7
             }
         ),
         "{error}"

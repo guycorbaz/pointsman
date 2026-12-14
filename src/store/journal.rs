@@ -135,4 +135,4 @@ impl Store {
     }
 }
 
-const PAUSES: [&str; 2] = ["intake.paused", "intake.resumed"];
+pub(super) const PAUSES: [&str; 2] = ["intake.paused", "intake.resumed"];

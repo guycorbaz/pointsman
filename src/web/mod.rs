@@ -7,6 +7,7 @@ mod discard;
 mod file;
 mod guard;
 mod incidents;
+mod original;
 mod overview;
 mod page;
 mod queue;

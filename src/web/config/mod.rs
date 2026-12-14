@@ -93,7 +93,21 @@ enum Outcome {
         warnings: Vec<FindingLink>,
     },
     Valid(ValidImport),
+    /// A form that deletes earlier than the active configuration, until it is confirmed.
+    Unconfirmed(Unconfirmed),
 }
+
+/// What a person has to confirm, with the form that does it.
+struct Unconfirmed {
+    warning: Vec<String>,
+    action: String,
+    /// The fields of the form that asked.
+    fields: Vec<(String, String)>,
+    cancel: String,
+}
+
+/// The field that tells that a person read what the purges will delete.
+const CONFIRM_PURGE: &str = "confirm_purge";
 
 impl Outcome {
     fn done(text: String) -> Self {

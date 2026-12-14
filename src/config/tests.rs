@@ -153,6 +153,74 @@ fn error_cases() -> Vec<Case> {
         ),
         case(
             1,
+            "schema = 1\nstore.retention_days = 6\nstore.fingerprint_days = -1\njournal.retention_days = 6",
+            &[
+                ("retention.floor", 2, "store.retention_days"),
+                ("retention.floor", 3, "store.fingerprint_days"),
+                ("retention.floor", 4, "journal.retention_days"),
+            ],
+        ),
+        case(
+            1,
+            "schema = 1\nstore.retention_days = 36501\njournal.retention_days = 36501",
+            &[
+                ("number.range", 2, "store.retention_days"),
+                ("number.range", 3, "journal.retention_days"),
+            ],
+        ),
+        case(
+            1,
+            "schema = 1\nstore.retention_days = 31\njournal.retention_days = 30",
+            &[("retention.journal_shorter", 3, "journal.retention_days")],
+        ),
+        // Shorter than the default of the other one.
+        case(
+            1,
+            "schema = 1\njournal.retention_days = 89",
+            &[("retention.journal_shorter", 2, "journal.retention_days")],
+        ),
+        case(
+            1,
+            "schema = 1\nstore.retention_days = 366",
+            &[
+                ("retention.fingerprints_shorter", 2, "store.retention_days"),
+                ("retention.journal_shorter", 2, "store.retention_days"),
+            ],
+        ),
+        // As long is too short, and both defaults count too.
+        case(
+            1,
+            "schema = 1\nstore.retention_days = 30\nstore.fingerprint_days = 30",
+            &[(
+                "retention.fingerprints_shorter",
+                3,
+                "store.fingerprint_days",
+            )],
+        ),
+        case(
+            1,
+            "schema = 1\nstore.purge = true\nstore.fingerprint_days = 90",
+            &[(
+                "retention.fingerprints_shorter",
+                3,
+                "store.fingerprint_days",
+            )],
+        ),
+        case(
+            1,
+            "schema = 1\nstore.retention_days = 365",
+            &[("retention.fingerprints_shorter", 2, "store.retention_days")],
+        ),
+        case(
+            1,
+            "schema = 1\nstore.purge = \"yes\"\njournal.days = 30",
+            &[
+                ("value.type", 2, "store.purge"),
+                ("key.unknown", 3, "journal.days"),
+            ],
+        ),
+        case(
+            1,
             "schema = 1\nsnapshot.at = \"24:00\"",
             &[("time.invalid", 2, "snapshot.at")],
         ),
@@ -504,7 +572,9 @@ fn the_canonical_text_of_the_smallest_configuration_holds_the_defaults() {
     let config = parse("schema = 1").unwrap().config;
     assert_eq!(
         to_canonical_toml(&config),
-        "schema = 1\n\n[store]\nmin_free_mb = 1024\n\n[snapshot]\nenabled = true\nat = \"02:30\"\n"
+        "schema = 1\n\n[store]\nmin_free_mb = 1024\npurge = false\nretention_days = 90\n\
+         fingerprint_days = 365\n\n[snapshot]\nenabled = true\nat = \"02:30\"\n\n\
+         [journal]\nretention_days = 365\n"
     );
 }
 
@@ -513,6 +583,11 @@ fn the_canonical_text_gives_the_same_configuration_again() {
     let full = r#"schema = 1
 [store]
 min_free_mb = 2048
+purge = true
+retention_days = 7
+fingerprint_days = 36500
+[journal]
+retention_days = 7
 [snapshot]
 enabled = false
 at = "23:59"
@@ -592,7 +667,7 @@ fn contract_messages() -> Vec<(String, String)> {
     let contract = fs::read_to_string(contract).unwrap();
     let (_, validation) = contract.split_once("\nvalidation:\n").unwrap();
     let (_, messages) = validation.split_once("\n  errors:\n").unwrap();
-    let (messages, _) = messages.split_once("\n  floors_reserved").unwrap();
+    let (messages, _) = messages.split_once("\n  purge_confirmation").unwrap();
     messages
         .lines()
         .filter_map(|line| {
@@ -668,4 +743,24 @@ fn every_reported_error_has_a_complete_message() {
         .filter(|code| code.severity() == Severity::Error && !seen.contains(code.as_str()))
         .collect();
     assert!(missing.is_empty(), "no case for {missing:?}");
+}
+
+#[test]
+fn a_purge_that_starts_or_takes_more_is_told_from_one_that_does_not() {
+    let retention = |purge: bool, originals: i64, fingerprints: i64, journal: i64| {
+        let text = format!(
+            "schema = 1\nstore.purge = {purge}\nstore.retention_days = {originals}\n\
+             store.fingerprint_days = {fingerprints}\njournal.retention_days = {journal}"
+        );
+        parse(&text).unwrap().config.retention()
+    };
+    let on = retention(true, 30, 40, 31);
+    let is_shorter = |new: Option<Retention>, former| new.unwrap().is_shorter(former);
+    assert_eq!(retention(false, 7, 8, 7), None);
+    assert!(is_shorter(on, None));
+    assert!(!is_shorter(on, on));
+    assert!(!is_shorter(retention(true, 31, 40, 31), on));
+    assert!(is_shorter(retention(true, 29, 400, 400), on));
+    assert!(is_shorter(retention(true, 31, 39, 400), on));
+    assert!(is_shorter(on, retention(true, 30, 40, 32)));
 }

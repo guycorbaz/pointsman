@@ -45,7 +45,7 @@ async fn a_person_discards_a_document_and_returns_it_from_the_history() {
             "scan &#60;1&#62;.pdf",
             "The document leaves its queue. Nothing is sent.",
             "can come back from the history",
-            "for at least 90 days",
+            "Pointsman keeps its original.",
             &format!("method=\"post\" action=\"{ask}\""),
             &format!("href=\"{document}\">Change nothing"),
             "Discard this document</button>",
@@ -56,7 +56,7 @@ async fn a_person_discards_a_document_and_returns_it_from_the_history() {
     }
     contains_all(
         &app.get_in(&ask, "fr").await.body,
-        &["Rien n&#39;est envoyé.", "pendant au moins 90 jours"],
+        &["Rien n&#39;est envoyé.", "Pointsman conserve son original."],
     );
     // A look, or a form without the confirmation, changes nothing.
     assert_eq!(app.leads(&ask, &[]).await, ask);
@@ -74,7 +74,7 @@ async fn a_person_discards_a_document_and_returns_it_from_the_history() {
     let list = app.get("/queues/inbox/documents").await.body;
     assert!(!list.contains("scan"), "{list}");
     let file = app.get(&format!("{document}/file")).await;
-    assert_eq!(file.status, StatusCode::NOT_FOUND);
+    assert_eq!((file.status, file.body.as_str()), (StatusCode::OK, "y"));
 
     let page = app.get(&discard).await.body;
     contains_all(
@@ -83,7 +83,8 @@ async fn a_person_discards_a_document_and_returns_it_from_the_history() {
             "<h1>scan &#60;1&#62;.pdf</h1>",
             "discarded on ",
             " by local.",
-            "Pointsman keeps the original at least until ",
+            "Original kept",
+            &format!("href=\"{document}/file\""),
             &format!("action=\"{discard}/return\""),
             "Return to its queue</button>",
         ],
@@ -94,13 +95,13 @@ async fn a_person_discards_a_document_and_returns_it_from_the_history() {
         &[
             &format!("href=\"{discard}\" title=\"scan &#60;1&#62;.pdf\""),
             "Discarded",
-            "original kept",
+            "Original kept",
             &format!("<a href=\"{discard}\">Return to its queue…</a>"),
         ],
     );
     contains_all(
         &app.get_in("/history", "fr").await.body,
-        &["Écarté", "original conservé", "Remettre dans sa file…"],
+        &["Écarté", "Original conservé", "Remettre dans sa file…"],
     );
 
     // Whatever an older page asks for leads to the discard.

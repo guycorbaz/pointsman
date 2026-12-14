@@ -3,8 +3,8 @@
 use std::fmt::Write;
 
 use super::{
-    Action, Config, Destination, Draft, Entry, Input, Queue, SCHEMA, SnapshotSettings,
-    StoreSettings,
+    Action, Config, Destination, Draft, Entry, Input, JournalSettings, Queue, SCHEMA,
+    SnapshotSettings, StoreSettings,
 };
 
 /// Writes a configuration with every default, in a fixed order, so that equal
@@ -21,6 +21,9 @@ pub fn schema() -> String {
 pub fn store(store: &StoreSettings) -> String {
     let mut text = Writer::table("[store]");
     text.value("min_free_mb", store.min_free_mb);
+    text.value("purge", store.purge);
+    text.value("retention_days", store.retention_days);
+    text.value("fingerprint_days", store.fingerprint_days);
     text.0
 }
 
@@ -28,6 +31,12 @@ pub fn snapshot(snapshot: &SnapshotSettings) -> String {
     let mut text = Writer::table("[snapshot]");
     text.value("enabled", snapshot.enabled);
     text.string("at", &snapshot.at);
+    text.0
+}
+
+pub fn journal(journal: &JournalSettings) -> String {
+    let mut text = Writer::table("[journal]");
+    text.value("retention_days", journal.retention_days);
     text.0
 }
 

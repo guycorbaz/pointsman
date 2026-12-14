@@ -81,6 +81,7 @@ document-held-duplicate-queued-title = Held: same content already waiting
 document-held-duplicate-queued = A file with the same content is already waiting in { $queue } (file { $file }). Routing both may deliver it twice.
 document-held-duplicate-taken-title = Held: same content taken before
 document-held-duplicate-taken = Pointsman took a file with the same content before. Routing this one may deliver it twice.
+document-held-seen-before = A file with the same content was last routed or discarded on { $time }. The earlier document is no longer in the history. Routing this one may deliver it twice.
 document-held-earlier-document-link = See the earlier document
 document-held-restore-title = Verify before routing
 document-held-restore = Pointsman was restored from a backup taken on { $time }. This document may have been routed after that backup. Check its destinations before you route it.

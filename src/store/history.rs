@@ -58,6 +58,13 @@ impl HistoryItem {
         }
     }
 
+    pub fn document_id(&self) -> &str {
+        match self {
+            Self::Routing(routing) => &routing.document_id,
+            Self::Discard(discard) => &discard.document_id,
+        }
+    }
+
     /// Its place in the history: the time, then the id.
     fn place(&self) -> (&str, &str) {
         match self {

@@ -8,14 +8,17 @@ use toml::de::{DeTable, DeValue};
 use toml::{Spanned, de};
 
 use super::{
-    Action, Checked, Code, Config, Consumer, Destination, Entry, Finding, Input, Lines,
-    OnNameTaken, Queue, SCHEMA, Severity, SnapshotSettings, StoreSettings, is_inside,
+    Action, Checked, Code, Config, Consumer, Destination, Entry, Finding, Input, JournalSettings,
+    Lines, OnNameTaken, Queue, SCHEMA, Severity, SnapshotSettings, StoreSettings, is_inside,
 };
 
 const LONGEST_ID: usize = 48;
 const LONGEST_LABEL: usize = 80;
 const LONGEST_DESCRIPTION: usize = 200;
 const LONGEST_PATTERN: usize = 200;
+/// In days.
+const SHORTEST_PERIOD: i64 = 7;
+const LONGEST_PERIOD: i64 = 36_500;
 
 /// A file of 1 MiB can hold millions of overlapping folder pairs; past this
 /// many errors, the rest is not reported. The titles of the lists, in `config.ftl`
@@ -166,6 +169,7 @@ impl Check<'_> {
                 "schema",
                 "store",
                 "snapshot",
+                "journal",
                 "destination",
                 "queue",
                 "input",
@@ -173,9 +177,11 @@ impl Check<'_> {
             ],
         );
         self.schema(&top);
+        let (store, snapshot) = (self.store(&top), self.snapshot(&top));
         Config {
-            store: self.store(&top),
-            snapshot: self.snapshot(&top),
+            journal: self.journal(&top, &store),
+            store,
+            snapshot,
             destinations: self.objects(&top, "destination", Self::destination),
             queues: self.objects(&top, "queue", Self::queue),
             inputs: self.objects(&top, "input", Self::input),
@@ -204,11 +210,65 @@ impl Check<'_> {
     fn store(&mut self, top: &Table) -> StoreSettings {
         let empty = DeTable::new();
         let table = self.section(top, "store", &empty);
-        self.known_keys(&table, &["min_free_mb"]);
-        let StoreSettings { min_free_mb } = StoreSettings::default();
-        StoreSettings {
-            min_free_mb: self.integer(&table, "min_free_mb", min_free_mb, 100, 1_048_576),
+        let known = ["min_free_mb", "purge", "retention_days", "fingerprint_days"];
+        self.known_keys(&table, &known);
+        let default = StoreSettings::default();
+        let settings = StoreSettings {
+            min_free_mb: self.integer(&table, "min_free_mb", default.min_free_mb, 100, 1_048_576),
+            purge: self.boolean(&table, "purge", default.purge),
+            retention_days: self.period(&table, "retention_days", default.retention_days),
+            fingerprint_days: self.period(&table, "fingerprint_days", default.fingerprint_days),
+        };
+        // The content must be known when the file of an expired document comes back. A default
+        // stands for a refused period.
+        let is_refused = |found: &Finding| {
+            let path = found.path.as_str();
+            ["store.retention_days", "store.fingerprint_days"].contains(&path)
+        };
+        if settings.fingerprint_days <= settings.retention_days
+            && !self.findings.iter().any(is_refused)
+        {
+            self.report_shorter(
+                Code::RetentionFingerprintsShorter,
+                &table.key_path("fingerprint_days"),
+                settings.fingerprint_days,
+                settings.retention_days,
+            );
         }
+        settings
+    }
+
+    /// Reports a period that is too short for the one of the originals.
+    fn report_shorter(&mut self, code: Code, own: &str, days: i64, originals: i64) {
+        let (days, originals) = (days.to_string(), originals.to_string());
+        let args = [("days", days.as_str()), ("originals", originals.as_str())];
+        // The default may be what is too short.
+        let path = if self.lines.contains_key(own) {
+            own
+        } else {
+            "store.retention_days"
+        };
+        self.report_key(code, path, &args);
+    }
+
+    /// The events of a document must not go before its original.
+    fn journal(&mut self, top: &Table, store: &StoreSettings) -> JournalSettings {
+        let empty = DeTable::new();
+        let table = self.section(top, "journal", &empty);
+        self.known_keys(&table, &["retention_days"]);
+        let default = JournalSettings::default().retention_days;
+        let retention_days = self.period(&table, "retention_days", default);
+        // A default stands for a refused period.
+        let is_refused = |found: &Finding| {
+            found.path.ends_with(".retention_days")
+                && found.code != Code::RetentionFingerprintsShorter
+        };
+        if retention_days < store.retention_days && !self.findings.iter().any(is_refused) {
+            let own = table.key_path("retention_days");
+            let code = Code::RetentionJournalShorter;
+            self.report_shorter(code, &own, retention_days, store.retention_days);
+        }
+        JournalSettings { retention_days }
     }
 
     fn snapshot(&mut self, top: &Table) -> SnapshotSettings {
@@ -487,6 +547,18 @@ impl Check<'_> {
                 default
             }
         }
+    }
+
+    /// A number of days that something is kept.
+    fn period(&mut self, table: &Table, key: &str, default: i64) -> i64 {
+        if let Some(DeValue::Integer(days)) = self.value(table, key).map(Spanned::get_ref)
+            && parse_integer(days).is_some_and(|days| days < SHORTEST_PERIOD)
+        {
+            let args = [("min", &*SHORTEST_PERIOD.to_string())];
+            self.report_key(Code::RetentionFloor, &table.key_path(key), &args);
+            return default;
+        }
+        self.integer(table, key, default, SHORTEST_PERIOD, LONGEST_PERIOD)
     }
 
     fn choice<T: Copy>(&mut self, table: &Table, key: &str, names: &[(&str, T)], default: T) -> T {

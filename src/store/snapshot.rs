@@ -16,8 +16,8 @@ use crate::auth::Actor;
 /// Key of `meta` that only the copy in a snapshot holds: the time of the snapshot.
 const MARK: &str = "restored_mark";
 
-const WRITTEN: &str = "snapshot.written";
-const FAILED: &str = "snapshot.failed";
+pub(super) const WRITTEN: &str = "snapshot.written";
+pub(super) const FAILED: &str = "snapshot.failed";
 
 /// The file of a document, as the database knows it.
 #[derive(Debug)]
@@ -68,7 +68,7 @@ pub struct SnapshotHistory {
     pub last_ok: Option<Timestamp>,
     /// Why the last attempt failed, if it did.
     pub failure: Option<SnapshotFailure>,
-    /// The first event of the journal.
+    /// The first event of the journal, which no purge deletes.
     pub beginning: Option<Timestamp>,
 }
 
@@ -132,7 +132,8 @@ impl Store {
         record(&transaction, ids, &at, &actor, &event)?;
         match outcome {
             SnapshotOutcome::Written { .. } => {
-                incidents::close_snapshot(&transaction, ids, &at, &actor)?;
+                let kind = IncidentKind::SnapshotFailed;
+                incidents::close_about_itself(&transaction, ids, &at, &actor, kind)?;
             }
             SnapshotOutcome::Failed(_) => {
                 // They may have been turned off meanwhile.

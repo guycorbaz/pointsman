@@ -11,24 +11,27 @@ mod incidents;
 mod journal;
 mod late;
 mod migrations;
+mod retention;
 mod routings;
 mod snapshot;
 mod undos;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use std::{fs, io};
 
 use arc_swap::ArcSwapOption;
-use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{
     Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior, params,
 };
 use serde_json::json;
 
 use crate::auth::{Actor, ConfigActor};
-use crate::config::{self, Code, Config, Finding, SnapshotSettings, StoreSettings};
+use crate::config::{self, Code, Config, Finding, Retention, SnapshotSettings, StoreSettings};
 pub use discards::{Discard, Return};
 pub use documents::{
     DOCUMENTS_FOLDER, Document, Duplicate, Earlier, Hold, NewDocument, Place, SourceVersion,
@@ -40,6 +43,7 @@ pub use incidents::{Incident, IncidentKind, SettledAs, Settling};
 use journal::Event;
 pub use journal::Pause;
 pub use late::LateCopy;
+pub use retention::{Future, Original, Purge, PurgeEnd, Purged, Rule};
 pub use routings::{
     Beginning, Begun, Choice, CopyChoice, CopyState, Decisions, Delivered, End, Failed, Failure,
     Kept, NotStarted, Recovered, Refusal, RoutingState, Settled, Step, StepState, destinations,
@@ -50,6 +54,7 @@ pub use snapshot::SnapshotHistory;
 pub use snapshot::{SnapshotFailure, SnapshotOutcome, check_copy};
 pub use undos::{CopyOutcome, Undo, UndoBeginning, UndoState, UndoStop, Undoable, UndoneCopy};
 
+use crate::i18n::Language;
 use documents::removed_in_use;
 use routings::Reservations;
 
@@ -124,6 +129,12 @@ impl Revision {
             Err(_) => Default::default(),
         }
     }
+
+    /// The periods of the purges; `None` while they are off, and for an unusable
+    /// configuration.
+    pub fn retention(&self) -> Option<Retention> {
+        self.config.as_ref().ok()?.retention()
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -136,7 +147,41 @@ pub enum Activation {
 pub enum ActivationError {
     /// Nothing was stored, for these reasons.
     Refused(Vec<Finding>),
+    /// Nothing was stored: the configuration deletes earlier than the active one, and nobody
+    /// confirmed it.
+    Unconfirmed(PurgeWarning),
     Store(Error),
+}
+
+/// What to tell a person before a configuration deletes earlier than the active one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PurgeWarning {
+    /// How many originals the next purge would delete.
+    pub originals: u64,
+    /// The new periods.
+    pub retention: Retention,
+    /// Whether the purges are on already.
+    pub is_on: bool,
+}
+
+impl PurgeWarning {
+    pub fn texts(&self, language: Language) -> [String; 3] {
+        let key = if self.is_on {
+            "purge-warning-shorter"
+        } else {
+            "purge-warning-on"
+        };
+        let periods = [
+            ("originals", self.retention.originals),
+            ("fingerprints", self.retention.fingerprints),
+            ("journal", self.retention.journal),
+        ];
+        [
+            language.text_with(key, periods),
+            language.text_with("purge-warning-count", [("count", self.originals)]),
+            language.text("purge-warning-final"),
+        ]
+    }
 }
 
 impl From<rusqlite::Error> for ActivationError {
@@ -152,6 +197,8 @@ pub struct Store {
     data_folders: Vec<PathBuf>,
     /// The choices that wait their turn or run. Locked after the database.
     reservations: Mutex<Reservations>,
+    /// The documents whose original must not expire now. Locked after the database.
+    relied_on: Mutex<HashSet<String>>,
 }
 
 struct Database {
@@ -186,6 +233,7 @@ impl Store {
             live: ArcSwapOption::empty(),
             data_folders,
             reservations: Mutex::default(),
+            relied_on: Mutex::default(),
         })
     }
 
@@ -214,13 +262,47 @@ impl Store {
     /// Adds a configuration as the new active revision, with its journal event.
     ///
     /// `base` is the number of the revision the change started from, 0 when there
-    /// was none; `None` skips the check against a newer one.
+    /// was none; `None` skips the check against a newer one. One that deletes earlier than
+    /// the active one is refused until a person confirmed it: see `activate_confirmed`.
     pub fn activate_revision(
         &self,
         text: &str,
         source: Source,
         base: Option<i64>,
         actor: &ConfigActor,
+    ) -> Result<Activation, ActivationError> {
+        self.activate(text, source, base, actor, false)
+    }
+
+    /// Does as `activate_revision`, for a person who read what the purges will delete.
+    pub fn activate_confirmed(
+        &self,
+        text: &str,
+        source: Source,
+        base: Option<i64>,
+        actor: &ConfigActor,
+    ) -> Result<Activation, ActivationError> {
+        self.activate(text, source, base, actor, true)
+    }
+
+    /// What a person has to confirm before this configuration becomes active, if anything.
+    pub fn purge_warning(&self, config: &Config) -> Result<Option<PurgeWarning>, Error> {
+        let database = self.database();
+        let active = self.read_active(&database.connection)?;
+        Ok(purge_warning(
+            &database.connection,
+            active.as_ref(),
+            config,
+        )?)
+    }
+
+    fn activate(
+        &self,
+        text: &str,
+        source: Source,
+        base: Option<i64>,
+        actor: &ConfigActor,
+        is_confirmed: bool,
     ) -> Result<Activation, ActivationError> {
         let config = config::parse_toml(text, &self.data_folders)
             .map_err(ActivationError::Refused)?
@@ -256,6 +338,11 @@ impl Store {
         if !in_use.is_empty() {
             return Err(ActivationError::Refused(in_use));
         }
+        if !is_confirmed
+            && let Some(warning) = purge_warning(&transaction, current.as_ref(), &config)?
+        {
+            return Err(ActivationError::Unconfirmed(warning));
+        }
 
         let revision = Revision {
             id: ids.next(&transaction)?,
@@ -270,7 +357,12 @@ impl Store {
             let at = &revision.created_at;
             late::follow_config(&transaction, ids, at, actor.actor(), config)?;
             if !config.snapshot.enabled {
-                incidents::close_snapshot(&transaction, ids, at, actor.actor())?;
+                let kind = IncidentKind::SnapshotFailed;
+                incidents::close_about_itself(&transaction, ids, at, actor.actor(), kind)?;
+            }
+            if config.retention().is_none() {
+                let kind = IncidentKind::PurgeFailed;
+                incidents::close_about_itself(&transaction, ids, at, actor.actor(), kind)?;
             }
         }
         transaction.commit()?;
@@ -322,6 +414,25 @@ impl Store {
             revision
         }))
     }
+}
+
+fn purge_warning(
+    connection: &Connection,
+    active: Option<&Revision>,
+    config: &Config,
+) -> rusqlite::Result<Option<PurgeWarning>> {
+    let former = active.and_then(Revision::retention);
+    let Some(retention) = config.retention().filter(|it| it.is_shorter(former)) else {
+        return Ok(None);
+    };
+    let tomorrow = clock() + SignedDuration::from_hours(24);
+    let next_night = config.snapshot.last_night(tomorrow, &TimeZone::system());
+    let next_night = next_night.unwrap_or(tomorrow);
+    Ok(Some(PurgeWarning {
+        originals: retention::count_due(connection, &retention, next_night)?,
+        retention,
+        is_on: former.is_some(),
+    }))
 }
 
 /// The refusal of a change that started from revision `base` when `active` is newer.
@@ -413,8 +524,17 @@ fn add_revision(
 /// The current time as stored: UTC, with exactly three decimals, so that text
 /// order is time order.
 fn now() -> String {
-    stored_time(Timestamp::now())
+    stored_time(clock())
 }
+
+/// The clock of the system; a test moves it.
+#[cfg(not(test))]
+fn clock() -> Timestamp {
+    Timestamp::now()
+}
+
+#[cfg(test)]
+use tests::clock;
 
 fn stored_time(time: Timestamp) -> String {
     format!("{time:.3}")

@@ -61,6 +61,23 @@ import-replace = Remplacer la configuration active
 import-no-change = Aucune différence avec la configuration active.
 import-done = Importé. La révision active est maintenant la { $number }.
 
+# ---- What the purges will delete, before a configuration makes them delete earlier ----
+
+purge-confirm-title = Suppressions à confirmer
+purge-warning-on = Cette configuration active les suppressions de la nuit. Chaque nuit, Pointsman supprime les originaux conservés depuis { $originals } jours, les empreintes conservées depuis { $fingerprints } jours et les événements du journal conservés depuis { $journal } jours.
+purge-warning-shorter = Cette configuration raccourcit une durée de conservation. Chaque nuit, Pointsman supprime les originaux conservés depuis { $originals } jours, les empreintes conservées depuis { $fingerprints } jours et les événements du journal conservés depuis { $journal } jours.
+purge-warning-count =
+    { $count ->
+        [0] Aucun original ne serait supprimé la nuit prochaine.
+        [one] 1 original serait supprimé la nuit prochaine.
+       *[other] { $count } originaux seraient supprimés la nuit prochaine.
+    }
+purge-warning-final = Rien dans Pointsman ne fait revenir ce qui est supprimé.
+purge-confirm-unsaved = Rien n'est encore enregistré.
+purge-confirm = Enregistrer, et supprimer chaque nuit
+import-replace-purge = Remplacer la configuration active, et supprimer chaque nuit
+import-purge-unconfirmed = Rien n'a été importé. Pour confirmer ces suppressions, relancez la commande avec { $option }.
+
 # ---- Findings: config-<code> ----
 
 config-toml-syntax = Le fichier n'est pas du TOML valide : { $detail }. Corrigez cette ligne, puis importez à nouveau le fichier.
@@ -110,6 +127,9 @@ config-path-input-overlap = Le dossier d'entrée { $path } est le même que celu
 config-staging-inside-watched-destination = Le dossier de préparation { $path } se trouve dans la destination, et l'application qui reçoit surveille aussi les sous-dossiers : elle prendrait des copies inachevées. Utilisez un dossier à côté de la destination.
 config-marker-invalid = Le fichier témoin { $marker } doit être un chemin relatif sans . ni .. . Corrigez-le, par exemple en .mounted.
 config-expect-taken-within-needs-marker = Ce délai demande un fichier témoin : sans lui, Pointsman peut prendre le dossier vide d'un partage non monté pour des copies déjà prises. Indiquez un fichier témoin, ou supprimez le délai.
+config-retention-floor = Cette durée doit être d'au moins { $min } jours. Choisissez une durée plus longue.
+config-retention-fingerprints-shorter = Les empreintes doivent être conservées plus longtemps que les originaux, et { $days } jours ne dépassent pas { $originals } jours. Conservez les empreintes plus longtemps, ou les originaux moins longtemps.
+config-retention-journal-shorter = Le journal doit être conservé au moins aussi longtemps que les originaux, et { $days } jours est plus court que { $originals } jours. Conservez le journal plus longtemps, ou les originaux moins longtemps.
 config-glob-invalid = Le motif à ignorer { $pattern } n'est pas valide : { $detail }. Corrigez-le, ou supprimez-le.
 config-route-action = Chaque étape de l'envoi doit être soit copy, soit release. Donnez à chaque étape une seule action : copy avec une destination, ou release = true.
 config-route-no-copy = L'envoi doit copier vers au moins une destination. Ajoutez une étape de copie.

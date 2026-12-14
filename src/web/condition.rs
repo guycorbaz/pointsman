@@ -76,6 +76,15 @@ fn held(server: &Server, page: &Page, hold: &Hold) -> Result<Condition, Error> {
             link: None,
             copies: Vec::new(),
         },
+        Hold::SeenBefore { last_at } => Condition {
+            title: language.text("document-held-duplicate-taken-title"),
+            text: language.text_with(
+                "document-held-seen-before",
+                [("time", words::time(language, last_at))],
+            ),
+            link: None,
+            copies: Vec::new(),
+        },
     })
 }
 
@@ -317,6 +326,9 @@ pub fn confirmation(
     match &document.hold {
         None => {}
         Some(Hold::Restored { .. }) => prompts.push(ask("document-held-restore-confirm")),
+        Some(Hold::SeenBefore { .. }) => {
+            prompts.push(ask("document-held-taken-confirm-prompt"));
+        }
         Some(Hold::Duplicate(duplicate)) => {
             prompts.push(ask(if waits_in(page, duplicate).is_some() {
                 "document-held-taken-confirm-prompt"

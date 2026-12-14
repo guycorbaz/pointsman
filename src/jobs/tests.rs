@@ -4,6 +4,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use rusqlite::types::FromSql;
 use serde_json::{Value, json};
@@ -13,8 +14,11 @@ use tracing::subscriber::DefaultGuard;
 use super::*;
 use crate::auth::PersonActor;
 use crate::intake::tests::{Fake, Log};
-use crate::store::tests::{add_document, add_duplicate, leave_queue, raw};
+use crate::routing::Executor;
+use crate::store::tests::{add_document, add_duplicate, leave_queue, raw, shift_clock};
 use crate::store::{Hold, IncidentKind, Return, SnapshotHistory, Source};
+
+mod purge;
 
 /// In every path and file name of these tests: no log may hold it.
 const SECRET: &str = "SECRET";
@@ -32,6 +36,29 @@ const STEPS: [Step; 9] = [
     Step::SyncNames,
 ];
 
+/// The time, and for how long the process runs.
+#[derive(Clone)]
+struct TestClock(Arc<Mutex<Look>>);
+
+impl TestClock {
+    fn new(clock: Timestamp) -> Self {
+        let running = Duration::ZERO;
+        Self(Arc::new(Mutex::new(Look { clock, running })))
+    }
+
+    /// Sets the clock, as somebody may do at any moment.
+    fn set(&self, clock: Timestamp) {
+        self.0.lock().unwrap().clock = clock;
+    }
+
+    /// Lets time pass.
+    fn pass(&self, time: Duration) {
+        let mut look = self.0.lock().unwrap();
+        look.clock += time;
+        look.running += time;
+    }
+}
+
 type Plan = Arc<Mutex<Box<dyn Fn(Step) -> io::Result<()> + Send>>>;
 
 /// An install with the queue `inbox` and a clock of its own, in Zurich. When it ends,
@@ -40,8 +67,9 @@ struct World {
     root: TempDir,
     store: Arc<Store>,
     files: Fake,
-    clock: Arc<Mutex<Timestamp>>,
+    clock: TestClock,
     plan: Plan,
+    executor: Executor,
     jobs: Jobs,
     log: Log,
     _guard: DefaultGuard,
@@ -49,6 +77,7 @@ struct World {
 
 impl Drop for World {
     fn drop(&mut self) {
+        shift_clock(SignedDuration::ZERO);
         if !std::thread::panicking() {
             let log = self.log.text();
             assert!(!log.contains(SECRET), "{log}");
@@ -66,10 +95,12 @@ impl World {
         let store = Arc::new(Store::open(&data).unwrap());
         fs::create_dir(store.documents_folder()).unwrap();
         let files = Fake::with_free_space(100 * GIB);
-        let clock = Arc::new(Mutex::new(now.parse().unwrap()));
+        let clock = TestClock::new(now.parse().unwrap());
         let plan: Plan = Arc::new(Mutex::new(Box::new(|_| Ok(()))));
+        let executor = Executor::new(store.clone()).0;
         Self {
-            jobs: jobs(&store, &files, &clock, &plan),
+            jobs: jobs(&store, &files, &clock, &plan, &executor),
+            executor,
             root,
             store,
             files,
@@ -112,7 +143,7 @@ impl World {
     }
 
     fn at(&mut self, time: &str) {
-        *self.clock.lock().unwrap() = time.parse().unwrap();
+        self.clock.set(time.parse().unwrap());
         self.tick();
     }
 
@@ -137,7 +168,15 @@ impl World {
     fn restart(&mut self) -> Option<u64> {
         self.store = Arc::new(Store::open(&self.data()).unwrap());
         let held = self.store.hold_after_restore().unwrap();
-        self.jobs = jobs(&self.store, &self.files, &self.clock, &self.plan);
+        self.executor = Executor::new(self.store.clone()).0;
+        self.executor.recover().unwrap();
+        self.jobs = jobs(
+            &self.store,
+            &self.files,
+            &self.clock,
+            &self.plan,
+            &self.executor,
+        );
         held
     }
 
@@ -227,16 +266,23 @@ impl World {
     }
 }
 
-fn jobs(store: &Arc<Store>, files: &Fake, clock: &Arc<Mutex<Timestamp>>, plan: &Plan) -> Jobs {
+fn jobs(
+    store: &Arc<Store>,
+    files: &Fake,
+    clock: &TestClock,
+    plan: &Plan,
+    executor: &Executor,
+) -> Jobs {
     let monitor = Monitor::new(store.data_folder().to_owned(), files.clone());
     let (clock, plan) = (clock.clone(), plan.clone());
     Jobs::with(
-        store.clone(),
+        (store.clone(), executor.desk()),
         monitor,
-        Box::new(move || *clock.lock().unwrap()),
+        Box::new(move || *clock.0.lock().unwrap()),
         zurich(),
         Box::new(move |step| plan.lock().unwrap()(step)),
     )
+    .unwrap()
 }
 
 fn zurich() -> TimeZone {
@@ -736,7 +782,7 @@ fn snapshot_restore_holds_unrouted() {
             Some(Hold::Duplicate(earlier)) => {
                 assert_eq!((id, &earlier.earlier_id), (&duplicate, &waiting));
             }
-            None => panic!("not held"),
+            other => panic!("{other:?}"),
         }
     }
     let queue = &world.store.waiting().unwrap()["inbox"];
