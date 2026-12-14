@@ -3,7 +3,9 @@
 use serde_json::Value;
 
 use super::Server;
+use super::condition::Link;
 use super::page::Page;
+use super::take_back::Demand;
 use super::words;
 use crate::i18n::{FluentValue, Language};
 use crate::routing::{Outcome, Ticket};
@@ -32,6 +34,7 @@ pub struct Banner {
     pub lines: Vec<BannerLine>,
     /// What "delivered" means.
     pub meaning: Option<String>,
+    pub link: Option<Link>,
 }
 
 pub struct BannerLine {
@@ -80,7 +83,44 @@ impl Banner {
             poll: None,
             lines: Vec::new(),
             meaning: None,
+            link: None,
         }
+    }
+
+    /// Tells what an undo or a discard did with each copy of the document.
+    pub fn with_outcomes(mut self, page: &Page, copies: &[UndoneCopy], demand: Demand) -> Self {
+        for copy in copies {
+            let (mark, key) = match copy.outcome {
+                CopyOutcome::Removed => ('✓', "undo-outcome-removed"),
+                CopyOutcome::Left => ('–', "undo-outcome-left"),
+                CopyOutcome::Gone => ('–', "undo-outcome-gone"),
+                CopyOutcome::Changed => ('–', "undo-outcome-changed"),
+                CopyOutcome::AlreadyPresent if demand == Demand::Discard => {
+                    ('–', "discard-outcome-already-present")
+                }
+                CopyOutcome::AlreadyPresent => ('–', "undo-outcome-already-present"),
+            };
+            let args = [
+                ("destination", page.destination(&copy.destination_id)),
+                ("consumer", copy.consumer.clone()),
+                ("file", words::short_name(&copy.final_name)),
+            ];
+            self.lines.push(BannerLine {
+                mark,
+                text: page.language.text_with(key, args),
+                removal: None,
+            });
+        }
+        let is_left = |copy: &UndoneCopy| {
+            !matches!(
+                copy.outcome,
+                CopyOutcome::Removed | CopyOutcome::AlreadyPresent
+            )
+        };
+        if copies.iter().any(is_left) {
+            self.meaning = Some(page.language.text("undo-done-meaning"));
+        }
+        self
     }
 
     pub fn danger(text: String) -> Self {
@@ -317,36 +357,7 @@ fn undone(page: &Page, Detail { routing, undo, .. }: &Detail) -> Banner {
     };
     let time = words::time(language, &undo.started_at);
     let text = language.text_with("undo-done", args(time, undo.actor_id.clone()));
-    let mut banner = Banner::neutral(text);
-    for copy in &undo.copies {
-        let (mark, key) = match copy.outcome {
-            CopyOutcome::Removed => ('✓', "undo-outcome-removed"),
-            CopyOutcome::Left => ('–', "undo-outcome-left"),
-            CopyOutcome::Gone => ('–', "undo-outcome-gone"),
-            CopyOutcome::Changed => ('–', "undo-outcome-changed"),
-            CopyOutcome::AlreadyPresent => ('–', "undo-outcome-already-present"),
-        };
-        let args = [
-            ("destination", page.destination(&copy.destination_id)),
-            ("consumer", copy.consumer.clone()),
-            ("file", words::short_name(&copy.final_name)),
-        ];
-        banner.lines.push(BannerLine {
-            mark,
-            text: language.text_with(key, args),
-            removal: None,
-        });
-    }
-    let is_left = |copy: &UndoneCopy| {
-        !matches!(
-            copy.outcome,
-            CopyOutcome::Removed | CopyOutcome::AlreadyPresent
-        )
-    };
-    if undo.copies.iter().any(is_left) {
-        banner.meaning = Some(language.text("undo-done-meaning"));
-    }
-    banner
+    Banner::neutral(text).with_outcomes(page, &undo.copies, Demand::Undo)
 }
 
 /// The first destination that is not ready gives the sentence; when there are more,

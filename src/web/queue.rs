@@ -12,7 +12,8 @@ use jiff::Timestamp;
 use serde::Deserialize;
 
 use super::banner::Banner;
-use super::condition::{self, Condition, Confirmation};
+use super::condition::{self, Condition, Confirmation, Link};
+use super::discard;
 use super::file::{self, Preview};
 use super::page::{Context, Failure, Page, blocking, message, render};
 use super::{Server, words};
@@ -58,6 +59,7 @@ struct Shown {
     confirmation: Option<Confirmation>,
     /// Its entry is chosen: no other one can be.
     is_chosen: bool,
+    can_discard: bool,
     /// The id of its last routing, or nothing.
     last_routing: String,
 }
@@ -81,6 +83,8 @@ pub struct View {
     entry: Option<String>,
     /// The copy whose removal to tell.
     copy: Option<String>,
+    /// The discard to tell.
+    discarded: Option<String>,
     notice: Option<String>,
 }
 
@@ -166,6 +170,9 @@ pub async fn show_document(
                 let queue_id = document.queue_id.clone();
                 queue_page(&server, page, queue_id, Some(document), &view)?
             }
+            Some(Place::Discarded { discard_id, .. }) => {
+                Redirect::to(&format!("/discards/{discard_id}")).into_response()
+            }
             Some(Place::Left(queue_id)) if page.context.queue(&queue_id).is_some() => {
                 Redirect::to(&format!("/queues/{queue_id}")).into_response()
             }
@@ -215,7 +222,7 @@ fn queue_page(
             shown.confirmation = condition::confirmation(server, &page, document, &copies, entry)?;
         }
         shown_document = Some(shown);
-    } else if view.routing.is_some() || view.notice.is_some() {
+    } else if view.routing.is_some() || view.discarded.is_some() || view.notice.is_some() {
         banner = told(server, &page, view, None)?;
     }
     let ended = match (&view.routing, &banner) {
@@ -224,8 +231,9 @@ fn queue_page(
         }
         _ => None,
     };
-    let query = match (&view.routing, &banner) {
-        (Some(routing), Some(_)) => format!("?routing={routing}"),
+    let query = match (&view.routing, &view.discarded, &banner) {
+        (Some(routing), _, Some(_)) => format!("?routing={routing}"),
+        (None, Some(discard), Some(_)) => format!("?discarded={discard}"),
         _ => String::new(),
     };
     let view = QueuePage {
@@ -275,6 +283,21 @@ fn told(
     {
         return Ok(Some(removal_banner(page, copy)));
     }
+    if let Some(id) = &view.discarded {
+        let discard = discard::find(server, page, id)?;
+        // Once it is returned, there is nothing to take back.
+        let discard = discard.filter(|discard| discard.returned.is_none());
+        return Ok(discard.map(|discard| {
+            let file = [("file", words::short_name(&discard.document_name))];
+            Banner {
+                link: Some(Link {
+                    address: format!("/discards/{id}"),
+                    text: language.text("discard-done-link"),
+                }),
+                ..Banner::neutral(language.text_with("discard-done", file))
+            }
+        }));
+    }
     let danger = |key| Some(Banner::danger(language.text(key)));
     Ok(match view.notice.as_deref() {
         Some("already-routed") => Some(Banner::neutral(language.text("routing-already-routed"))),
@@ -282,6 +305,8 @@ fn told(
         Some("entry-gone") => danger("routing-refused-entry-gone"),
         Some("hold-unconfirmed") => danger("routing-refused-hold-unconfirmed"),
         Some("copy-undecided") => danger("routing-refused-copy-undecided"),
+        Some("returned") if shown.is_some() => Some(Banner::neutral(language.text("discard-back"))),
+        Some("discard-busy") => danger("discard-busy"),
         Some("copy-busy") => danger("routing-copy-busy"),
         Some("copy-shared") => danger("routing-copy-shared"),
         _ => None,
@@ -423,6 +448,7 @@ fn shown(
         conditions: condition::conditions(server, page, document, copies)?,
         confirmation: None,
         is_chosen: is_chosen(server, document),
+        can_discard: !is_chosen(server, document) && page.may(Action::Discard, &document.queue_id),
         last_routing: last.map_or_else(String::new, |last| last.id),
     })
 }
@@ -546,7 +572,9 @@ pub async fn skip(
                     None => format!("/queues/{}", document.queue_id),
                 }
             }
-            Some(Place::Left(queue_id)) => format!("/queues/{queue_id}"),
+            Some(Place::Left(queue_id) | Place::Discarded { queue_id, .. }) => {
+                format!("/queues/{queue_id}")
+            }
             None => return Ok(message(StatusCode::NOT_FOUND, page, "document-not-found")),
         };
         Ok::<_, Error>(Redirect::to(&next).into_response())

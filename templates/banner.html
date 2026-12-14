@@ -17,5 +17,6 @@
     {% if let Some(meaning) = banner.meaning %}<p class="muted">{{ meaning }}</p>{% endif %}
   </details>
   {% endif %}
+  {% if let Some(link) = banner.link %}<p><a href="{{ link.address }}">{{ link.text }}</a></p>{% endif %}
 </section>
 {% endif %}

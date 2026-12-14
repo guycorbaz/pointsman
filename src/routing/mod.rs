@@ -6,6 +6,8 @@
 //! stored before the next operation starts, and no operation at a destination runs
 //! without a deadline. No message logged here holds a name or a path.
 
+mod copies;
+mod discard;
 mod fs;
 mod recovery;
 mod tools;
@@ -28,10 +30,12 @@ use crate::store::{
     NotStarted, Place as DocumentPlace, Refusal, Revision, Settled, Step, StepState, Store,
 };
 use crate::task::{Bell, Work};
+pub use copies::{Found, Obstacle, Survey, TakeBackRefusal};
+pub use discard::{DiscardAnswer, ReturnAnswer};
 use fs::{DestFs, Look, Place, Published, Rights, System};
 pub use tools::Removal;
 use tools::Tools;
-pub use undo::{Found, Obstacle, SettlingAnswer, Survey, UndoAnswer, UndoRefusal};
+pub use undo::{SettlingAnswer, UndoAnswer};
 
 /// How many names are tried for a copy: the document's own, then ` (2)` to ` (99)`.
 const NAMES: u32 = 99;
@@ -134,8 +138,8 @@ struct State {
     /// The id of the routing that has its turn.
     current: Option<String>,
     running: Option<Running>,
-    /// The documents that a demand of a person works on: the removal of a copy, an undo,
-    /// or the answer to an incident.
+    /// The documents that a demand of a person works on: the removal of a copy, an undo, a
+    /// discard or its return, or the answer to an incident.
     reserved: HashSet<String>,
     /// A routing that stopped halfway cannot be ended, and nothing is routed meanwhile.
     is_blocked: bool,

@@ -107,6 +107,8 @@ pub enum Action {
     RemoveCopy,
     /// Take a completed routing back. Only a person may.
     Undo,
+    /// Discard a waiting document, or return a discarded one. Only a person may.
+    Discard,
     /// Say how an incident about a copy was settled. Only a person may.
     SettleIncident,
 }
@@ -125,7 +127,11 @@ pub fn may(actor: &Actor, action: Action, scope: Scope) -> bool {
         (Action::Configure, Scope::Install) => true,
         (Action::View | Action::Triage | Action::Route, Scope::Queue(_)) => true,
         (
-            Action::ConfirmHold | Action::RemoveCopy | Action::Undo | Action::SettleIncident,
+            Action::ConfirmHold
+            | Action::RemoveCopy
+            | Action::Undo
+            | Action::Discard
+            | Action::SettleIncident,
             Scope::Queue(_),
         ) => is_person,
         (Action::Configure, Scope::Queue(_)) | (_, Scope::Install) => false,

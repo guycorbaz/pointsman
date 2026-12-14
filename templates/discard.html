@@ -1,0 +1,23 @@
+{% extends "layout.html" %}
+{% block title %}{{ file }} · {% endblock %}
+{% block main %}
+    <h1>{{ file }}</h1>
+    {% if let Some(notice) = notice %}
+    <p class="box box-warning" role="alert"><span aria-hidden="true">⚠</span> {{ notice }}</p>
+    {% endif %}
+    {% if let Some(refusal) = refusal %}{% include "refusal.html" %}{% endif %}
+    {% include "banner.html" %}
+    {% if let Some(returned) = returned %}
+    <p class="box box-neutral"><span aria-hidden="true">↶</span> {{ returned }}</p>
+    <p>
+      <a class="button button-primary" href="/documents/{{ document_id }}">{{ page.language.text("discard-open-document") }}</a>
+      <a class="button" href="/history">{{ page.language.text("nav-history") }}</a>
+    </p>
+    {% else %}
+    <p>{{ kept_until }}</p>
+    <form class="form-actions" method="post" action="/discards/{{ id }}/return">
+      {% if can_return %}<button class="button button-primary">{{ page.language.text("discard-return") }}</button>{% endif %}
+      <a class="button" href="/history">{{ page.language.text("nav-history") }}</a>
+    </form>
+    {% endif %}
+{% endblock %}

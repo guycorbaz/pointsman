@@ -122,7 +122,7 @@ A folder that receives copies. Pointsman never creates it.
 | `label` | the id | Name shown |
 | `path` | required | The folder. Two destinations cannot share one |
 | `consumer` | `"unknown"` | What the receiving application does with files here: `"takes"` them away, `"keeps"` them, or `"unknown"`. It decides the order of the copies, `"takes"` first, and the words of the reports |
-| `allow_delete` | `false` | Pointsman may remove its own unchanged copies here without asking, after a failed routing or when a routing is undone |
+| `allow_delete` | `false` | Pointsman may remove its own unchanged copies here without asking, after a failed routing, or when a routing is undone or a document discarded |
 | `on_name_taken` | `"suffix"` | When another file has the same name: `"suffix"` adds a number, `"refuse"` fails the routing. Pointsman never overwrites a file |
 | `marker` | none | Relative path of a file that must exist before a copy: it shows that the share is mounted. Use one for each folder on a network share |
 | `marker_in_parent` | `false` | Look for the marker in the folder above `path`. Best when the application picks up or removes files that it does not know; that folder must be on the same share. When the share is mounted exactly at `path`, mount the folder above it instead, or use a subfolder of the share as `path` |
@@ -223,13 +223,24 @@ of the receiving application corrects its records there, then somebody answers h
 the document was removed there or kept there. If Pointsman stops during an undo, the document
 stays routed, and the undo can be started again.
 
+**A waiting document can be discarded**, for example when it was dropped by mistake:
+"Discard…" on its page, then a confirmation. It leaves its queue and nothing is sent. The
+original stays in the data folder, and nothing deletes it yet; plan on at least 90 days.
+Copies that were already delivered are treated as in an undo, so their destinations must be
+reachable. If Pointsman cannot remove one, or stops meanwhile, the document stays in its
+queue. The history lists the document as "Discarded", and returns it to its queue, or to the
+queue of its input when that one no longer exists. It comes back held when it was held
+before, when another document with the same content was routed meanwhile, or when Pointsman
+was restored from a snapshot meanwhile.
+
 After a stop in the middle of a routing, the document is back in its queue, and the page says
 what was delivered. Nothing is resumed by itself. When Pointsman cannot tell whether a copy
 arrived, because the folder is not available, it refuses to route the document until it can.
 
 While a document waits or is being routed, the entry and the destinations it uses cannot be
 removed or renamed (`state.in_use`); neither can a destination where a waiting document has a
-copy, nor the queue and the destinations of an undo that did not end.
+copy, nor the queue and the destinations of an undo that did not end. A discarded document
+keeps nothing in the configuration: its queue can be removed.
 
 `GET /health` answers 200 with `"status": "degraded"` when a routing takes longer than its
 deadlines allow, and 503 when nothing can be routed any more until a restart.

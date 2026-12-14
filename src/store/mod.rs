@@ -3,6 +3,7 @@
 //! Every function blocks; the web handlers call them on a blocking thread.
 
 mod claims;
+mod discards;
 mod documents;
 mod history;
 mod ids;
@@ -27,11 +28,12 @@ use serde_json::json;
 
 use crate::auth::{Actor, ConfigActor};
 use crate::config::{self, Code, Config, Finding, SnapshotSettings, StoreSettings};
+pub use discards::{Discard, Return};
 pub use documents::{
     DOCUMENTS_FOLDER, Document, Duplicate, Earlier, Hold, NewDocument, Place, SourceVersion,
     Taking, Waiting,
 };
-pub use history::{Detail, Line, LineCopy, Routing};
+pub use history::{Detail, HistoryItem, Line, LineCopy, Routing};
 use ids::IdGenerator;
 pub use incidents::{Incident, IncidentKind, SettledAs, Settling};
 use journal::Event;
@@ -65,6 +67,10 @@ pub enum Error {
     Database(#[from] rusqlite::Error),
     #[error("a copy of the database failed its check")]
     DamagedCopy,
+    #[error("the database could not be brought to version {version}, and stays as it was: {cause}")]
+    Migration { version: i64, cause: Box<Error> },
+    #[error("a row of the database refers to one that does not exist")]
+    BrokenReference,
 }
 
 /// The kind of a database error, without the path some messages hold.
@@ -238,7 +244,13 @@ impl Store {
             return Ok(Activation::Unchanged { number: active });
         }
 
-        let in_use = removed_in_use(&transaction, &self.reservations(), &config)?;
+        let current = self.read_active(&transaction)?;
+        let in_use = removed_in_use(
+            &transaction,
+            &self.reservations(),
+            current.as_ref(),
+            &config,
+        )?;
         if !in_use.is_empty() {
             return Err(ActivationError::Refused(in_use));
         }
@@ -270,7 +282,7 @@ impl Store {
         self.database.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn read_active(&self, connection: &Connection) -> Result<Option<Revision>, Error> {
+    fn read_active(&self, connection: &Connection) -> rusqlite::Result<Option<Revision>> {
         let revision = connection
             .query_row(
                 "SELECT id, number, toml, actor_id, created_at FROM config_revisions
@@ -315,10 +327,12 @@ fn open_database(path: &Path) -> Result<Connection, Error> {
     connection.busy_timeout(BUSY_TIMEOUT)?;
     connection.execute_batch(
         "PRAGMA journal_mode = WAL;
-         PRAGMA foreign_keys = ON;
+         PRAGMA foreign_keys = OFF;
          PRAGMA synchronous = FULL;",
     )?;
     migrations::run(&mut connection)?;
+    // Only now: within a transaction the setting has no effect, and a migration drops tables.
+    connection.execute_batch("PRAGMA foreign_keys = ON")?;
     Ok(connection)
 }
 

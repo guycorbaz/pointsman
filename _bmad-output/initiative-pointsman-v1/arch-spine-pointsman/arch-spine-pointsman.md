@@ -1,7 +1,7 @@
 ---
 title: "Pointsman v1 — Architecture Spine"
 template: arch-spine
-version: 1.4.0
+version: 1.5.0
 status: final
 created: "2026-12-11"
 updated: "2026-12-13"
@@ -50,6 +50,8 @@ Stakes: launch. Pointsman runs in a household and must also run in an SME (initi
 **Revision 1.3.0 (2026-12-12)** applies the [NAS trial J2](../tickets/epic-first-switch/arch-epic-first-switch/nas-trial-j2.md) results and the administrator's decisions (E02 ticket Notes, 2026-12-12): hard links are not used at the destinations, so the executor publishes by `renameat2(RENAME_NOREPLACE)` only (AD-11); a staging folder and its destination sit under the same bind mount (AD-17, AD-34); the input is not fed by Synology Drive, and the reappearance guard stays as a safeguard (AD-7); a file the container deletes does not reach the Synology recycle bin (AD-34). The J2 open question is closed.
 
 **Revision 1.4.0 (2026-12-13)** records what the undo story of E03 builds: an undo is written ahead and ends in one transaction (AD-11), a restart closes it as incomplete and never resumes it (AD-12), an undo checks its destinations, asks, leaves or removes, and opens incidents (AD-18), a copy that a person said was removed downstream no longer counts as delivered (AD-35), and an undo and the answer to an incident are person-only while Pointsman closes what it can check (AD-38).
+
+**Revision 1.5.0 (2026-12-13)** records what the discard story of E03 builds in place of the trash: a person takes a waiting document out of its queue, its original stays, and the history returns it. New state `discarded` (AD-10); a discard treats the copies as an undo does (AD-18) and ends in one transaction; a new duplicate names a discarded document last (AD-7); the retention covers discarded originals (AD-13); discard and return are person-only and scoped to the queue (AD-37, AD-38).
 
 OKR bounds every AD is checked against:
 
@@ -243,6 +245,7 @@ Telemetry hooks for the OKRs, all read from the database (no external telemetry,
 - **Rule:** `intake` deletes the source only after the copy is fsynced, read back, and its document row is committed. The row records the source path, size and modification time.
 - **Rule:** IF a source file matches a document row by path, size, modification time and fingerprint, THEN `intake` deletes the source and creates no document. This covers a crash between the commit and the deletion, and (WF-I7) a file that Synology Drive brings back after the deletion, within the input's `reappear_days`. Each such deletion is journaled. The reference input is not, in principle, fed by Synology Drive (decided 2026-12-12); the guard stays as a safeguard.
 - **Rule (minimal duplicate guard, from E02):** IF the fingerprint of a new document equals the fingerprint of another document not yet `expired`, or (from E03) is in the fingerprint index, THEN `intake` sets the new document to `held` with reason `duplicate` (INV-3).
+- **Rule (2026-12-13, E03):** the new document names the latest earlier one that is not `discarded`; it names a discarded one only when there is no other, and the page then says who discarded it and when. The rule for a reappeared source holds in every state: a discarded document does not come back with its file.
 - **Rule:** `scan_interval` and `quiet_period` are settings of each input. Defaults: `scan_interval = 10`, `quiet_period = 60` (seconds); `reappear_days = 7` and `[store] min_free_mb = 1024` (decided 2026-12-12, E02-OQ-26). The documentation advises a longer quiet period for inputs fed by a sync client or a slow upload, and a separate input and queue for an archive campaign (WF-I5, WF-I8).
 - **Why:** inputs are local folders on the NAS, bind-mounted into the container. A quiet period does not prove a file is complete (a sheet feeder can pause longer than 60 s), so the completeness check catches the common types; leaving an incomplete file in the input is safer than taking it, because deleting the source of a file a scanner still writes loses its remaining pages.
 
@@ -269,10 +272,13 @@ Telemetry hooks for the OKRs, all read from the database (no external telemetry,
 
 - **Binds:** E02–E05
 - **Prevents:** a queue implemented as a folder; two epics changing a document's state by different paths and forgetting the journal.
-- **Rule:** a document row holds `queue_id` and `state`. States are the PRD's: `queued`, `held`, `routing`, `routed`, `expired`.
+- **Rule:** a document row holds `queue_id` and `state`. States are the PRD's: `queued`, `held`, `routing`, `routed`, `expired`; and `discarded` (2026-12-13, E03).
 - **Rule:** a `held` document carries a reason: `duplicate` (AD-7, from E02), `restored` (AD-36, from E02). Only a person releases a hold (AD-38); the release is journaled with that person.
-- **Rule (E02-OQ-24, decided 2026-12-12):** E02 offers no discard exit for a held duplicate; it waits until a person confirms. Trash arrives with E03.
-- **Rule:** a waiting document with at least one delivered copy (AD-35) is **partially delivered**. This is derived from the copies, not a sixth state.
+- **Rule (E02-OQ-24, decided 2026-12-12):** E02 offers no discard exit for a held duplicate; it waits until a person confirms.
+- **Rule (2026-12-13, E03):** a person may discard any `queued` or `held` document, and return it. A discard is not an entry and copies nothing. It first removes or leaves the delivered copies as an undo does (AD-18), then sets the state `discarded`, drops the claim and writes the row of `discards` in one transaction; a stop or a failed removal before that leaves the document waiting. Nothing deletes the original.
+- **Rule (2026-12-13, E03):** a return puts the document in the queue it left, or in the one of its input when that one is gone. It is `held` with the reason it had; else `held` as `restored` when Pointsman started from a snapshot after the discard, since it may have been returned and routed before that restore (INV-3); else `held` as a duplicate when another document with its fingerprint was routed since the discard, or is being routed; else `queued`.
+- **Rule (2026-12-13, E03):** a discarded document waits in no queue, counts nowhere and protects nothing in the configuration. A restore leaves it discarded; its return is then held.
+- **Rule:** a waiting document with at least one delivered copy (AD-35) is **partially delivered**. This is derived from the copies, not another state.
 - **Rule:** an entry that opens a queue changes `queue_id`; the state stays `queued`.
 - **Rule:** every state change goes through one `store` function. That function writes the journal event in the same transaction.
 
@@ -287,7 +293,12 @@ stateDiagram-v2
     routing --> routed: every copy verified and published
     routing --> queued: refused, failed, or restart (partially delivered when copies stay)
     routed --> queued: undo
+    queued --> discarded: a person discards
+    held --> discarded: a person discards
+    discarded --> queued: a person returns it
+    discarded --> held: returned with its hold, as a duplicate, or after a restore
     routed --> expired: retention over
+    discarded --> expired: retention over
     expired --> [*]
 ```
 
@@ -333,6 +344,7 @@ stateDiagram-v2
 - **Rule:** the index holds one row per fingerprint with the time of its last `done` routing. The index purge removes only rows whose last routing is older than `fingerprint_days`. No other purge touches the index. An undo keeps the index row and marks it undone (WF-M1, RM-I3).
 - **Rule:** the retention purge deletes the file and sets the document to `expired`; the row and its copies stay as long as the journal references them.
 - **Rule:** until E03 adds the purge, E02 keeps every original.
+- **Rule (2026-12-13, E03):** the retention of a discarded original counts from its discard. The pages promise at least 90 days from one constant, until the setting exists.
 - **Rule:** the journal default of 365 days is decided (2026-12-12, E02-OQ-26).
 
 ### AD-14 — Every mutation carries an Actor
@@ -448,16 +460,16 @@ stateDiagram-v2
 
 - **Binds:** E02 (call sites), E06 (rules and storage)
 - **Prevents:** every triager seeing every document (RM-I5, OQ-7 settled: per-queue rights in v1); E06 hunting down every query that lists documents.
-- **Rule:** one function, `auth::may(actor, action, scope)`, decides every access. Actions: view a queue's documents, route, confirm a hold, remove or leave a copy, undo, trash, open a retained original, configure, export the journal. Scope: a queue id or the whole install.
+- **Rule:** one function, `auth::may(actor, action, scope)`, decides every access. Actions: view a queue's documents, route, confirm a hold, remove or leave a copy, undo, discard (and return, 2026-12-13), open a retained original, configure, export the journal. Scope: a queue id or the whole install.
 - **Rule:** from E02, every page, fragment, file route and count that shows a document goes through `auth::may` for the document's queue; lists filter by it. Until E06, `auth::may` allows everything.
-- **Rule (E06):** E06 settles how rights are stored and set (per user or group, per queue) and the two roles: the administrator configures, trashes (with confirmation, initiative decision) and exports the journal; users triage the queues they may see.
+- **Rule (E06):** E06 settles how rights are stored and set (per user or group, per queue) and the two roles: the administrator configures and exports the journal; who may discard is settled there (since 2026-12-13 whoever may use the queue discards, with a confirmation, in place of the administrator's trash); users triage the queues they may see.
 - **Why:** rights are a check on the `Actor` (AD-14); with the call sites in place from E02, E06 changes one function and adds its tables.
 
 ### AD-38 — Person-only actions and the agent boundary (v2)
 
 - **Binds:** E02–E06, (E08)
 - **Prevents:** an agent executing a routing or confirming its own proposal; v2 reshaping the store's mutation functions.
-- **Rule:** the `store` functions that start a routing, confirm a hold, remove or leave a copy, undo, trash and resolve an incident take a `PersonActor`, a type that cannot hold an agent or the system. `activate_revision` takes a person, or the system for schema conversion and the repair CLI; never an agent.
+- **Rule:** the `store` functions that start a routing, confirm a hold, remove or leave a copy, undo, discard, return and resolve an incident take a `PersonActor`, a type that cannot hold an agent or the system. `activate_revision` takes a person, or the system for schema conversion and the repair CLI; never an agent.
 - **Rule (2026-12-13, E03):** Pointsman closes by itself an incident that it can check (it removed the copy, a routing counts on it, the undo ended), with the actor of that change and no answer. Only a person answers an incident about a copy. Nobody settles an unfinished undo by hand: its end closes the incident. At start the actor is `system:startup`.
 - **Rule (v2):** a **Proposal** is its own noun and table, never a routing. An agent never holds a claim and never executes. A person who accepts a proposal is the routing's actor; the routing records the proposing agent.
 - **Why:** the boundary is fixed now (initiative decision) and costs only a type in E02.
@@ -621,7 +633,7 @@ E10 needs E03 (incidents) and E06 ([PRD Epic map](../prd-pointsman/prd-pointsman
 | Storage and setting of per-queue rights (per user or group); the two roles' exact permissions (owning epic E06, OQ-14 decided 2026-12-12) | E06 (AD-37) | E06 refinement |
 | Scheduled journal export into the archive (RM-I7); the export itself is E06 (OQ-15, decided 2026-12-12) | E06 | E06 refinement |
 | An administrator-only "purge this document now" with a reason (RM-I8, PRD OQ-12) | Administrator; deferred after v1 (2026-12-12) | After v1 |
-| A "discard as duplicate" exit for a held document after E02 (none in E02, E02-OQ-24 decided 2026-12-12), whether trash is a copy to a "discarded" destination (WF-M1, RM-I4), and trash before E06 (PRD OQ-17) | Administrator; then E03 | E03 refinement |
+| Settled 2026-12-13 (E03): a held document is discarded like any other (E02-OQ-24), a discard is a state and not a copy to a destination (WF-M1, RM-I4), and it exists before E06 for whoever may use the queue (PRD OQ-17). Open: which role may discard | E06 | E06 refinement |
 | `expect_taken_within` and the "copy not taken after delay" incident | E03 (AD-34) | E03 refinement |
 | Digest schedule syntax and SMTP settings other than the password (AD-5) | E10 | E10 refinement |
 | Translated labels for configured entries (`label.fr`) | E06 | An SME install asks for two languages |

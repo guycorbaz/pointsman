@@ -29,6 +29,7 @@ queues, and shows each document with a preview. A document whose content was tak
 held, with a link to the earlier one. Choosing an entry copies the document to every
 destination of its route: each copy is verified before it gets its name, no file is ever
 overwritten, and a routing that fails can be finished later without a second delivery.
+A document dropped by mistake can be discarded, and taken back later.
 A wrong routing can be undone from the history; a copy that stays with a receiving
 application is followed as an incident until somebody settles it.
 [docs/destination-contract.md](docs/destination-contract.md) says what the receiving

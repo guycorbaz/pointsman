@@ -1,8 +1,9 @@
-//! What the pages show of the routings.
+//! What the pages show of the routings, and of the discards beside them.
 
 use rusqlite::{OptionalExtension, Row, params};
 use serde_json::Value;
 
+use super::discards::{self, Discard};
 use super::routings::{CopyState, RoutingState, StepState};
 use super::undos::{CAN_UNDO, LastUndo, UndoState, last_undo};
 use super::{Error, Store};
@@ -33,6 +34,37 @@ pub struct Routing {
     pub can_undo: bool,
     /// How its last undo ended, or that it runs.
     pub undo: Option<UndoState>,
+}
+
+/// What the history lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HistoryItem {
+    Routing(Routing),
+    Discard(Discard),
+}
+
+impl HistoryItem {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Routing(routing) => &routing.id,
+            Self::Discard(discard) => &discard.id,
+        }
+    }
+
+    pub fn queue_id(&self) -> &str {
+        match self {
+            Self::Routing(routing) => &routing.queue_id,
+            Self::Discard(discard) => &discard.queue_id,
+        }
+    }
+
+    /// Its place in the history: the time, then the id.
+    fn place(&self) -> (&str, &str) {
+        match self {
+            Self::Routing(routing) => (&routing.started_at, &routing.id),
+            Self::Discard(discard) => (&discard.discarded_at, &discard.id),
+        }
+    }
 }
 
 /// A routing with all that is known about it.
@@ -243,20 +275,50 @@ impl Store {
         Ok(routing)
     }
 
-    /// At most this many routings, the latest first, of those before the one of the id
-    /// `before` when there is one.
-    pub fn routings(&self, before: Option<&str>, limit: usize) -> Result<Vec<Routing>, Error> {
+    /// At most this many routings and discards, the latest first, of those before the one of
+    /// the id `before` when there is one.
+    pub fn history(&self, before: Option<&str>, limit: usize) -> Result<Vec<HistoryItem>, Error> {
         let database = self.database();
-        let mut statement = database.connection.prepare_cached(&format!(
-            "SELECT {} FROM routings
-             WHERE ?1 IS NULL OR (started_at, id) <
-                 (SELECT before.started_at, before.id FROM routings AS before WHERE before.id = ?1)
-             ORDER BY started_at DESC, id DESC LIMIT ?2",
-            columns()
-        ))?;
-        let routings = statement
-            .query_map(params![before, limit as i64], Routing::read)?
+        let connection = &database.connection;
+        let before: Option<(String, String)> = match before {
+            None => None,
+            Some(id) => {
+                let place = connection
+                    .query_row(
+                        "SELECT started_at, id FROM routings WHERE id = ?1
+                         UNION ALL SELECT discarded_at, id FROM discards WHERE id = ?1",
+                        [id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?;
+                if place.is_none() {
+                    return Ok(Vec::new());
+                }
+                place
+            }
+        };
+        let (at, id) = before.unzip();
+        // As many of each kind: the ones to list are among them.
+        let mut items: Vec<HistoryItem> = connection
+            .prepare_cached(&format!(
+                "SELECT {} FROM routings WHERE ?1 IS NULL OR (started_at, id) < (?1, ?2)
+                 ORDER BY started_at DESC, id DESC LIMIT ?3",
+                columns()
+            ))?
+            .query_map(params![at, id, limit as i64], |row| {
+                Routing::read(row).map(HistoryItem::Routing)
+            })?
             .collect::<Result<_, _>>()?;
-        Ok(routings)
+        let mut discards = connection.prepare_cached(&format!(
+            "SELECT {} FROM discards WHERE ?1 IS NULL OR (discarded_at, id) < (?1, ?2)
+             ORDER BY discarded_at DESC, id DESC LIMIT ?3",
+            discards::COLUMNS
+        ))?;
+        for discard in discards.query_map(params![at, id, limit as i64], Discard::read)? {
+            items.push(HistoryItem::Discard(discard?));
+        }
+        items.sort_by(|one, other| other.place().cmp(&one.place()));
+        items.truncate(limit);
+        Ok(items)
     }
 }

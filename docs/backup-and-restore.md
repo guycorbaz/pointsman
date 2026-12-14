@@ -57,6 +57,11 @@ A document routed after the snapshot waits again. Pointsman cannot know that it 
 it therefore **holds every document that was waiting**, and shows "Verify before routing".
 Check in the destinations whether the document is there already.
 
+A document that was discarded at the time of the snapshot is discarded after the restore,
+with its original. It may have been returned and routed since: when you return it, it is held
+like the others, so check its destinations too. One discarded after the snapshot waits again,
+and is held as well.
+
 ## Restore
 
 The commands need an account that may write in these folders, such as `root`, and run where

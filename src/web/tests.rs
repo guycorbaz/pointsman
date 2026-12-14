@@ -7,6 +7,7 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 mod configurator;
+mod discard;
 mod routing;
 mod undo;
 
@@ -1183,9 +1184,11 @@ async fn a_held_document_says_why_and_leads_to_the_earlier_one() {
     let panel = position(&page, "class=\"condition-panel\"");
     assert!(position(&page, "class=\"entry-column\"") < panel);
     assert!(panel < position(&page, "class=\"entry\""));
-    // No way out but the entries, the skip, the file and the other documents.
+    // No way out but the entries, the skip, the discard, the file and the other documents.
     assert_eq!(page.matches("<form").count(), 2);
-    for text in ["Discard", "discard", "Delete", "delete", "Trash", "trash"] {
+    let discard = format!("<a class=\"button\" href=\"/documents/{held}/discard\">Discard…</a>");
+    assert!(page.contains(&discard), "{page}");
+    for text in ["Delete", "delete", "Trash", "trash"] {
         assert!(!page.contains(text), "{text}: {page}");
     }
     contains_all(
@@ -1262,8 +1265,8 @@ async fn no_request_releases_a_held_document() {
         ("claim", 204),
         // Without the form of a page.
         ("route", 415),
+        ("discard", 415),
         ("confirm", 404),
-        ("discard", 404),
     ] {
         let uri = format!("/documents/{held}/{action}?confirm_hold=true");
         assert_eq!(app.post(&uri).await.status.as_u16(), expected, "{action}");

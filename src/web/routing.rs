@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use super::banner::Banner;
 use super::condition::Link;
+use super::discard;
 use super::page::{Context, Failure, Page, blocking, message, render};
 use super::undo::{self, Offer};
 use super::{Server, words};
@@ -19,7 +20,8 @@ use crate::config::quote;
 use crate::i18n::Language;
 use crate::routing::{Outcome, RemovalAnswer, Submission, Ticket};
 use crate::store::{
-    CopyChoice, Decisions, Detail, Error, NotStarted, Place, Routing, RoutingState, UndoStop,
+    CopyChoice, Decisions, Detail, Discard, Error, HistoryItem, NotStarted, Place, Routing,
+    RoutingState, UndoStop,
 };
 
 /// How many routings a page lists.
@@ -120,6 +122,9 @@ fn submit(
         Some(Place::Left(queue_id)) => {
             return answer(format!("/queues/{queue_id}?notice=already-routed"));
         }
+        Some(Place::Discarded { discard_id, .. }) => {
+            return Ok(Step::Answer(discard::outdated(&discard_id)));
+        }
         None => {
             return Ok(Step::Answer(message(
                 StatusCode::NOT_FOUND,
@@ -206,6 +211,7 @@ fn after(
             Some(next) => format!("/documents/{next}?routing={routing_id}"),
             None => format!("/queues/{queue_id}?routing={routing_id}"),
         },
+        Some(Place::Discarded { discard_id, .. }) => format!("/discards/{discard_id}"),
         _ => format!("/documents/{document_id}?routing={routing_id}{entry}"),
     })
 }
@@ -231,6 +237,9 @@ pub async fn remove_copy(
             Some(Place::Left(queue_id)) => {
                 let address = format!("/queues/{queue_id}?notice=already-routed");
                 return Ok(go_to(&address));
+            }
+            Some(Place::Discarded { discard_id, .. }) => {
+                return Ok(discard::outdated(&discard_id));
             }
             None => return Ok(message(StatusCode::NOT_FOUND, page, "document-not-found")),
         };
@@ -417,17 +426,18 @@ struct HistoryPage {
 }
 
 struct HistoryRow {
-    id: String,
+    address: String,
     time: String,
     name: String,
     short_name: String,
+    /// The label of the entry, or that the document was discarded.
     entry: String,
     mark: char,
     outcome: String,
     actor: String,
     confirmed_by: Option<String>,
-    /// What leads to the undo of this routing.
-    undo: Option<String>,
+    /// What leads to the undo of this routing, or to the return of the document.
+    action: Option<Link>,
 }
 
 #[derive(Deserialize)]
@@ -435,7 +445,7 @@ pub struct HistoryQuery {
     before: Option<String>,
 }
 
-/// The routings, the latest first.
+/// The routings and the discards, the latest first.
 pub async fn history(
     language: Language,
     State(server): State<Server>,
@@ -443,26 +453,59 @@ pub async fn history(
     Query(HistoryQuery { before }): Query<HistoryQuery>,
 ) -> Result<Response, Failure> {
     let page = Page::new(language, context);
-    let mut routings = {
+    let mut items = {
         let store = server.store.clone();
         // One more tells whether there are older ones.
         blocking(language, move || {
-            store.routings(before.as_deref(), PAGE_SIZE + 1)
+            store.history(before.as_deref(), PAGE_SIZE + 1)
         })
         .await?
     };
-    let has_older = routings.len() > PAGE_SIZE;
-    routings.truncate(PAGE_SIZE);
-    let last = routings.last().filter(|_| has_older);
-    let older = last.map(|last| format!("/history?before={}", last.id));
-    routings.retain(|routing| page.may_see(&routing.queue_id));
-    let rows = routings.iter().map(|routing| row(&server, &page, routing));
+    let has_older = items.len() > PAGE_SIZE;
+    items.truncate(PAGE_SIZE);
+    let last = items.last().filter(|_| has_older);
+    let older = last.map(|last| format!("/history?before={}", last.id()));
+    items.retain(|item| page.may_see(item.queue_id()));
+    let rows = items.iter().map(|item| match item {
+        HistoryItem::Routing(routing) => row(&server, &page, routing),
+        HistoryItem::Discard(discard) => discard_row(&page, discard),
+    });
     let view = HistoryPage {
         rows: rows.collect(),
         page,
         older,
     };
     Ok(render(StatusCode::OK, &view))
+}
+
+fn discard_row(page: &Page, discard: &Discard) -> HistoryRow {
+    let language = page.language;
+    let address = format!("/discards/{}", discard.id);
+    let (mark, outcome) = match &discard.returned {
+        None => ('–', language.text("history-outcome-discarded")),
+        Some(returned) => {
+            let time = ("time", words::time(language, &returned.at));
+            let actor = ("actor", returned.actor_id.clone());
+            let text = language.text_with("history-outcome-returned", [time, actor]);
+            ('↶', text)
+        }
+    };
+    let may_return = discard.returned.is_none() && page.may(Action::Discard, &discard.queue_id);
+    HistoryRow {
+        action: may_return.then(|| Link {
+            address: address.clone(),
+            text: language.text("discard-return-short"),
+        }),
+        address,
+        time: words::time(language, &discard.discarded_at),
+        name: quote(&discard.document_name),
+        short_name: words::short_name(&discard.document_name),
+        entry: language.text("history-discarded"),
+        mark,
+        outcome,
+        actor: discard.actor_id.clone(),
+        confirmed_by: None,
+    }
 }
 
 fn row(server: &Server, page: &Page, routing: &Routing) -> HistoryRow {
@@ -493,13 +536,18 @@ fn row(server: &Server, page: &Page, routing: &Routing) -> HistoryRow {
         outcome += " · ";
         outcome += &language.text(&format!("history-outcome-{more}"));
     }
+    let address = format!("/routings/{}", routing.id);
     HistoryRow {
-        undo: match offer {
-            Some(Offer::Undo) => Some(language.text("undo-short")),
-            Some(Offer::Again) => Some(language.text("undo-again")),
+        action: match offer {
+            Some(Offer::Undo) => Some("undo-short"),
+            Some(Offer::Again) => Some("undo-again"),
             Some(Offer::Running) | None => None,
-        },
-        id: routing.id.clone(),
+        }
+        .map(|key| Link {
+            address: format!("{address}/undo"),
+            text: language.text(key),
+        }),
+        address,
         time: words::time(language, &routing.started_at),
         name: quote(&routing.document_name),
         short_name: words::short_name(&routing.document_name),

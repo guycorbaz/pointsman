@@ -3,15 +3,16 @@
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::store::tests::routings;
 use crate::store::{
     CopyOutcome, IncidentKind, SettledAs, Settling, UndoState, UndoStop, UndoneCopy,
 };
 
-const ALLOWED: &str = "allow_delete = true";
+pub(super) const ALLOWED: &str = "allow_delete = true";
 
 impl World {
     /// Routes a new document and returns it with its routing.
-    fn routed(&mut self, entry: &str) -> (String, String) {
+    pub(super) fn routed(&mut self, entry: &str) -> (String, String) {
         let document = self.document();
         let routing = self.route(&document, entry).routing;
         assert_eq!(routing.state, RoutingState::Done);
@@ -43,7 +44,11 @@ impl World {
     }
 
     /// Undoes a routing to its end, and returns the outcome of each copy.
-    fn undone(&self, routing: &str, choices: &[(&str, CopyChoice)]) -> Vec<(String, CopyOutcome)> {
+    pub(super) fn undone(
+        &self,
+        routing: &str,
+        choices: &[(&str, CopyChoice)],
+    ) -> Vec<(String, CopyOutcome)> {
         let answer = self.undo(routing, choices);
         assert!(matches!(answer, UndoAnswer::Ended), "{answer:?}");
         let detail = self.store.routing(routing).unwrap().unwrap();
@@ -56,10 +61,10 @@ impl World {
         undo.copies.into_iter().map(outcome).collect()
     }
 
-    fn queued(&self, document: &str) -> crate::store::Document {
+    pub(super) fn queued(&self, document: &str) -> crate::store::Document {
         match self.store.find_document(document).unwrap().unwrap() {
             DocumentPlace::InQueue(document) => document,
-            DocumentPlace::Left(_) => panic!("not in a queue"),
+            _ => panic!("not in a queue"),
         }
     }
 
@@ -83,7 +88,7 @@ impl World {
     }
 
     /// Kind and destination of every open incident.
-    fn incidents(&self) -> Vec<(IncidentKind, Option<String>)> {
+    pub(super) fn incidents(&self) -> Vec<(IncidentKind, Option<String>)> {
         let incidents = self.store.open_incidents().unwrap().into_iter();
         incidents
             .map(|incident| (incident.kind, incident.destination_id))
@@ -97,8 +102,8 @@ impl World {
         desk.settle_incident(&id, answer, &person).unwrap()
     }
 
-    /// Everything that an undo may change: the files, and the rows.
-    fn everything(&self) -> Vec<String> {
+    /// Everything that an undo or a discard may change: the files, and the rows.
+    pub(super) fn everything(&self) -> Vec<String> {
         let mut all = Vec::new();
         for folder in ["one", "two", "three", "staging"] {
             if self.path(folder).exists() {
@@ -117,6 +122,7 @@ impl World {
             ("copies", "id || state"),
             ("undos", "id || state"),
             ("incidents", "id || coalesce(closed_at, '')"),
+            ("discards", "id || coalesce(returned_at, '')"),
             ("journal_events", "id"),
         ] {
             let rows: Vec<String> = database
@@ -132,7 +138,7 @@ impl World {
     }
 }
 
-fn owned<T>(list: &[(&str, T)]) -> Vec<(String, T)>
+pub(super) fn owned<T>(list: &[(&str, T)]) -> Vec<(String, T)>
 where
     T: Copy,
 {
@@ -140,7 +146,7 @@ where
     list.iter().map(owned).collect()
 }
 
-fn correction(destination: &str) -> (IncidentKind, Option<String>) {
+pub(super) fn correction(destination: &str) -> (IncidentKind, Option<String>) {
     let kind = IncidentKind::CorrectionNeeded;
     (kind, Some(destination.to_owned()))
 }
@@ -299,7 +305,7 @@ fn an_undo_treats_the_copies_of_every_routing_of_the_document() {
     let routing = world.route(&document, "both").routing;
     assert!(routing.only_missing);
     // Only the last one is offered.
-    let all = world.store.routings(None, 10).unwrap();
+    let all = routings(&world.store);
     let offered: Vec<_> = all.iter().map(|one| one.can_undo).collect();
     assert_eq!(offered, [true, false]);
     let answer = world.undo(&all[1].id, &[]);
@@ -320,7 +326,7 @@ fn a_destination_that_is_not_ready_refuses_the_undo() {
     let (_, routing) = world.routed("both");
     let refused = |world: &World, obstacle: Obstacle| {
         let before = world.everything();
-        let expected = UndoRefusal::Destinations(vec![("two".to_owned(), obstacle)]);
+        let expected = TakeBackRefusal::Destinations(vec![("two".to_owned(), obstacle)]);
         match world.undo(&routing, &[]) {
             UndoAnswer::Refused(refusal) => assert_eq!(refusal, expected),
             other => panic!("{other:?}"),
@@ -430,7 +436,7 @@ fn the_document_returns_to_the_queue_of_its_input_when_its_own_is_gone() {
     world.activate(&folders).unwrap();
     let before = world.everything();
     let answer = world.undo(&routing, &[]);
-    let is_refused = matches!(answer, UndoAnswer::Refused(UndoRefusal::NoQueue));
+    let is_refused = matches!(answer, UndoAnswer::Refused(TakeBackRefusal::NoQueue));
     assert!(is_refused, "{answer:?}");
     assert_eq!(world.everything(), before);
 
@@ -438,7 +444,7 @@ fn the_document_returns_to_the_queue_of_its_input_when_its_own_is_gone() {
     world.undone(&routing, &[]);
     match world.store.find_document(&document).unwrap().unwrap() {
         DocumentPlace::InQueue(document) => assert_eq!(document.queue_id, "other"),
-        DocumentPlace::Left(_) => panic!("not in a queue"),
+        _ => panic!("not in a queue"),
     }
     assert_eq!(world.events("routing.undone")[0]["queue_id"], "other");
 }
@@ -491,7 +497,7 @@ fn an_undo_that_cannot_remove_a_copy_can_be_started_again() {
 }
 
 /// Makes every later change of the database fail, as if the process were gone.
-fn kill(folder: &Path) {
+pub(super) fn kill(folder: &Path) {
     let database = raw(folder);
     let mut triggers = String::new();
     for table in [
@@ -501,6 +507,7 @@ fn kill(folder: &Path) {
         "copies",
         "undos",
         "incidents",
+        "discards",
         "journal_events",
     ] {
         for change in ["INSERT", "UPDATE"] {
@@ -513,7 +520,7 @@ fn kill(folder: &Path) {
     database.execute_batch(&triggers).unwrap();
 }
 
-fn revive(folder: &Path) {
+pub(super) fn revive(folder: &Path) {
     let database = raw(folder);
     let names: Vec<String> = database
         .prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger'")
@@ -703,7 +710,7 @@ fn a_removal_that_did_not_answer_is_settled_by_the_next_undo() {
     // The call may still remove the copy: nothing is told of it, and nothing is done.
     let found = owned(&[("one", Found::CutShort), ("two", Found::Removable)]);
     assert_eq!(world.survey(&routing), found);
-    let why = UndoRefusal::Destinations(vec![("one".to_owned(), Obstacle::NoAnswer)]);
+    let why = TakeBackRefusal::Destinations(vec![("one".to_owned(), Obstacle::NoAnswer)]);
     match world.undo(&routing, &[]) {
         UndoAnswer::Refused(refusal) => assert_eq!(refusal, why),
         other => panic!("{other:?}"),
@@ -850,7 +857,7 @@ fn nothing_is_undone_with_an_invalid_configuration() {
     world.restart();
     let before = world.everything();
     let answer = world.undo(&routing, &[]);
-    let refused = matches!(answer, UndoAnswer::Refused(UndoRefusal::ConfigInvalid));
+    let refused = matches!(answer, UndoAnswer::Refused(TakeBackRefusal::ConfigInvalid));
     assert!(refused, "{answer:?}");
     assert_eq!(world.everything(), before);
 }
@@ -869,7 +876,7 @@ fn an_undo_never_ends_while_a_removal_is_open() {
     let found = owned(&[("one", Found::CutShort), ("two", Found::Removable)]);
     assert_eq!(world.survey(&routing), found);
     let before = world.everything();
-    let why = UndoRefusal::Destinations(vec![("one".to_owned(), Obstacle::NoAnswer)]);
+    let why = TakeBackRefusal::Destinations(vec![("one".to_owned(), Obstacle::NoAnswer)]);
     match world.undo(&routing, &[]) {
         UndoAnswer::Refused(refusal) => assert_eq!(refusal, why),
         other => panic!("{other:?}"),

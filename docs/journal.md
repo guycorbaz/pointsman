@@ -48,7 +48,7 @@ was active.
 | `fingerprint` | SHA-256 of the content, in lowercase hexadecimal |
 | `state` | `queued`, or `held` when the document waits for a person |
 | `held_reason` | With `held`: `duplicate` |
-| `duplicate_of` | With `held`: the latest document taken before with the same content |
+| `duplicate_of` | With `held`: the latest document taken before with the same content; a discarded one only when there is no other |
 
 ### `document.held`
 
@@ -60,13 +60,43 @@ that was waiting to be routed, in the same transaction as `system.restored`. Ref
 | Key | Content |
 | --- | --- |
 | `reason` | `duplicate`, or `restored` |
-| `duplicate_of` | With `duplicate`: the latest document taken before with the same content |
+| `duplicate_of` | With `duplicate`: as in `document.taken` |
+
+A document that returns after a discard and is held says so in `document.returned`, without
+another event of this kind.
 
 ### `document.confirmed`
 
 A person released a held document by choosing an entry for it. It precedes `routing.started`
 in the same transaction. Refers to `document_id`. Its only key is `reason`, the reason of the
 hold: `duplicate` or `restored`.
+
+### `document.discarded`
+
+A person took a waiting document out of its queue. Its original stays. Refers to
+`document_id`.
+
+| Key | Content |
+| --- | --- |
+| `discard_id` | The discard |
+| `queue_id` | The queue that the document left |
+| `held_reason` | `duplicate` or `restored` when the document was held; `null` otherwise |
+| `copies` | What became of each copy of the document, written as in `routing.undone`; empty when there was none |
+
+A copy that Pointsman removed earlier while the document waited, such as in a discard that
+did not end, is told here too.
+
+### `document.returned`
+
+A person returned a discarded document to a queue. Refers to `document_id`.
+
+| Key | Content |
+| --- | --- |
+| `discard_id` | The discard that was taken back |
+| `queue_id` | The queue where the document is now: the one it left, or the one of its input when that one no longer exists |
+| `state` | `queued` or `held` |
+| `held_reason` | With `held`: the reason it had before, `restored` when Pointsman came back from a snapshot after the discard, or `duplicate` when another document with the same content was routed meanwhile; `null` otherwise |
+| `duplicate_of` | With `duplicate`: the other document; `null` otherwise |
 
 ### `document.source_kept`
 
@@ -185,12 +215,12 @@ Pointsman deleted its own unchanged copy. This event and the next three refer to
 | Key | Content |
 | --- | --- |
 | `copy_id`, `destination_id`, `final_name` | The copy |
-| `confirmed_by_person` | `true` when a person asked for it, `false` after a failed routing or in an undo where `allow_delete` is on |
+| `confirmed_by_person` | `true` when a person asked for it, `false` after a failed routing, or in an undo or a discard where `allow_delete` is on |
 
 ### `copy.left`
 
-A person routed the document with an entry that leaves out this copy, or undid its routing,
-and the copy stayed. Its keys are `copy_id`, `destination_id` and `final_name`.
+A person routed the document with an entry that leaves out this copy, undid its routing or
+discarded the document, and the copy stayed. Its keys are `copy_id`, `destination_id` and `final_name`.
 
 ### `copy.gone`
 
@@ -210,7 +240,7 @@ Something needs a person. Refers to `document_id` and to the `routing_id` it com
 | Key | Content |
 | --- | --- |
 | `incident_id` | The incident |
-| `kind` | `correction_needed`: a copy stays downstream, or was taken or changed there, after an undo or a routing with another entry. `undo_incomplete`: an undo did not end |
+| `kind` | `correction_needed`: a copy stays downstream, or was taken or changed there, after an undo, a discard or a routing with another entry. `undo_incomplete`: an undo did not end |
 | `copy_id`, `destination_id` | The copy in question; `null` for `undo_incomplete` |
 
 ### `incident.resolved`

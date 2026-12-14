@@ -15,6 +15,7 @@ use crate::intake::tests::Log;
 use crate::store::tests::{add_file, raw};
 use crate::store::{ActivationError, CopyChoice, Detail, RoutingState, Source};
 
+mod discard;
 mod undo;
 
 const CONTENT: &[u8] = b"the content of a document";
@@ -324,7 +325,7 @@ impl World {
     fn is_partly_delivered(&self, document: &str) -> bool {
         match self.store.find_document(document).unwrap().unwrap() {
             DocumentPlace::InQueue(document) => document.partly_delivered,
-            DocumentPlace::Left(_) => false,
+            _ => false,
         }
     }
 

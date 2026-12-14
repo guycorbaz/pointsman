@@ -449,7 +449,7 @@ stateDiagram-v2
 - **Rule:** `store::take_document` holds a new document with reason `duplicate` WHEN another document row has the same fingerprint (E02-REQ-93). E02 never purges documents, so the documents table is the index until E03 adds the fingerprint index with its own retention.
 - **Rule:** `duplicate_of` points at the latest earlier document with that fingerprint. The queue view shows its routing, or the earlier document when that one was never routed (E02-REQ-94, WF-M1).
 - **Rule:** a held document is routed only through `POST /documents/{id}/route` with `confirm_hold`; `begin_routing` then calls `store::confirm_hold` (`PersonActor`), which sets `queued` and writes `document.confirmed` with the person, before it begins the routing, in the same transaction (E02-REQ-95 to 97).
-- **Rule (E02-OQ-24, decided 2026-12-12):** E02 offers no discard exit for a held duplicate; it waits until a person confirms. Trash is E03 and administrator-only (initiative decision). The person may skip it.
+- **Rule (E02-OQ-24, decided 2026-12-12):** E02 offers no discard exit for a held duplicate; it waits until a person confirms. Trash is E03 and administrator-only (initiative decision). The person may skip it. (2026-12-14: E03 builds a discard instead, for whoever may use the queue and also for a held duplicate: a state, not an entry; spine AD-10.)
 - **Rule:** the same confirmation path releases a `restored` hold (AD-42).
 
 ### AD-41 — Executor liveness and `/health`

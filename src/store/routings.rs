@@ -269,6 +269,8 @@ pub fn withdrawn(staging: &Path, step_id: &str) -> PathBuf {
 pub struct Delivered {
     pub id: String,
     pub step_id: String,
+    /// The routing that made or found it.
+    pub routing_id: String,
     pub destination_id: String,
     pub folder: String,
     pub final_name: String,
@@ -284,7 +286,7 @@ pub struct Delivered {
 const COPY: &str = "copies.id, step_id, copies.destination_id, copies.destination_path,
     copies.final_name, already_present, copies.state,
     (SELECT consumer FROM steps WHERE steps.id = step_id),
-    EXISTS (SELECT 1 FROM incidents WHERE incidents.copy_id = copies.id)";
+    EXISTS (SELECT 1 FROM incidents WHERE incidents.copy_id = copies.id), copies.routing_id";
 
 impl Delivered {
     fn read(row: &Row) -> rusqlite::Result<Self> {
@@ -298,6 +300,7 @@ impl Delivered {
             state: row.get(6)?,
             consumer: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
             is_reported: row.get(8)?,
+            routing_id: row.get(9)?,
         })
     }
 

@@ -11,7 +11,7 @@ error-title = Erreur
 error-internal = Pointsman n'a pas pu traiter cette demande à cause d'une erreur interne. Le journal du conteneur en dit plus.
 
 # $month is m1 to m12; $time is written HH:MM.
-date-time =
+date =
     { $day } { $month ->
         [m1] janv.
         [m2] févr.
@@ -25,7 +25,8 @@ date-time =
         [m10] oct.
         [m11] nov.
        *[m12] déc.
-    } { $year }, { $time }
+    } { $year }
+date-time = { date }, { $time }
 
 age-now = moins d'une minute
 age-minutes =

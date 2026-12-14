@@ -278,6 +278,30 @@ fn newer_database_stops_the_start_and_names_the_versions() {
 }
 
 #[test]
+fn a_migration_that_fails_stops_the_start_and_says_so() {
+    let data = tempfile::tempdir().unwrap();
+    assert!(import(data.path(), b"schema = 1").success);
+    // The last migration finds its table there already.
+    let database = rusqlite::Connection::open(data.path().join("pointsman.db")).unwrap();
+    let version: i64 = database
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    database
+        .pragma_update(None, "user_version", version - 1)
+        .unwrap();
+    let output = pointsman("8080").env(DATA, data.path()).output().unwrap();
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success());
+    let told = format!("could not be brought to version {version}, and stays as it was");
+    assert!(message.contains(&told), "{message}");
+    assert!(!message.contains(DATA), "{message}");
+    let after: i64 = database
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(after, version - 1);
+}
+
+#[test]
 fn damaged_database_is_not_blamed_on_the_folder() {
     let data = tempfile::tempdir().unwrap();
     std::fs::write(data.path().join("pointsman.db"), [b'x'; 4096]).unwrap();
