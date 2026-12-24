@@ -24,19 +24,31 @@ mod watch;
 const CONTENT: &[u8] = b"the content of a document";
 const NAME: &str = "secret scan.pdf";
 
-/// A `copy_timeout` of 10 lasts 300 ms here, and nothing else lasts longer.
+/// A `copy_timeout` of 10 lasts 1.5 s here. The deadlines are short enough for the tests that
+/// let one pass, and long enough for a slow disk: only an operation that a plan slows down may
+/// pass one.
 const TIMING: Timing = Timing {
     answer: Duration::from_millis(50),
-    second: Duration::from_millis(30),
-    page: Duration::from_millis(300),
-    short: Duration::from_millis(200),
+    second: Duration::from_millis(150),
+    // One for all the copies of an undo or a discard.
+    page: Duration::from_secs(5),
+    short: Duration::from_secs(1),
     beat: Duration::from_millis(20),
     silence: Duration::from_secs(60),
-    margin: Duration::from_millis(100),
+    margin: Duration::from_millis(500),
     // At every tick.
     look: Duration::ZERO,
     list: Duration::from_secs(2),
 };
+
+/// How long an operation takes that passes the deadline of a copy, and `short`.
+const TOO_LONG: Duration = Duration::from_secs(3);
+
+/// How long a removal takes that passes its deadline, which is `page`.
+const PAST_A_PAGE: Duration = Duration::from_secs(6);
+
+/// How long an operation takes that is slow, but passes no deadline.
+const A_WHILE: Duration = Duration::from_millis(300);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Op {
@@ -821,7 +833,7 @@ fn a_removal_on_a_share_that_is_gone_or_hangs_tells_nothing() {
     fs::rename(world.path("away"), world.path("one")).unwrap();
     world.files.plan(|op, path| {
         let hangs = op == Op::SetAside && is_in(path, "one");
-        hangs.then_some(Fault::Slow(Duration::from_millis(600)))
+        hangs.then_some(Fault::Slow(PAST_A_PAGE))
     });
     assert!(failed(&world));
     // The call that hangs may still do it: nothing is asked of the copy meanwhile.
@@ -863,7 +875,7 @@ fn a_second_removal_first_settles_the_one_that_did_not_answer() {
     let document = world.partly_deliver();
     world
         .files
-        .plan(|op, _| (op == Op::SetAside).then_some(Fault::Slow(Duration::from_millis(500))));
+        .plan(|op, _| (op == Op::SetAside).then_some(Fault::Slow(PAST_A_PAGE)));
     remove(&world, &document);
     assert_eq!(world.copies(&document), [present("one")]);
     assert_eq!(world.executor.desk().health().abandoned, 1);
@@ -946,7 +958,7 @@ fn a_missing_staging_folder_never_says_that_a_copy_is_gone() {
     // The copy moved, and its folder goes before anything is recorded.
     world
         .files
-        .plan(|op, _| (op == Op::SetAside).then_some(Fault::Slow(Duration::from_millis(500))));
+        .plan(|op, _| (op == Op::SetAside).then_some(Fault::Slow(PAST_A_PAGE)));
     remove(&world, &document);
     wait_until(|| world.executor.desk().health().abandoned == 0);
     world.files.clear();
@@ -966,7 +978,7 @@ fn a_missing_staging_folder_never_says_that_a_copy_is_gone() {
 }
 
 fn wait_until(mut condition: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while !condition() {
         assert!(Instant::now() < deadline, "it never happened");
         thread::sleep(Duration::from_millis(10));
@@ -1155,8 +1167,7 @@ fn a_destination_check_that_hangs_fails_the_routing() {
     let mut world = World::new();
     let document = world.document();
     world.files.plan(|op, path| {
-        (op == Op::IsFolder && path.ends_with("two"))
-            .then_some(Fault::Slow(Duration::from_millis(800)))
+        (op == Op::IsFolder && path.ends_with("two")).then_some(Fault::Slow(TOO_LONG))
     });
     let failed = world.route(&document, "both");
     assert_eq!(failed.routing.state, RoutingState::Failed);
@@ -1436,8 +1447,7 @@ fn a_share_that_is_gone_at_the_start_leaves_its_step_open() {
         let document = crash_after_publish(&mut world);
         if hangs {
             world.files.plan(|op, path| {
-                (op == Op::IsFolder && path.ends_with("one"))
-                    .then_some(Fault::Slow(Duration::from_millis(500)))
+                (op == Op::IsFolder && path.ends_with("one")).then_some(Fault::Slow(TOO_LONG))
             });
         } else {
             fs::rename(world.path("one"), world.path("away")).unwrap();
@@ -1482,9 +1492,11 @@ fn publish_deadline_uncertain_then_probed() {
         let mut world = World::new();
         let document = world.document();
         world.files.plan(move |op, path| {
-            (op == Op::Publish && is_in(path, "two")).then_some(Fault::Slow(Duration::from_millis(
-                if late { 1200 } else { 400 },
-            )))
+            (op == Op::Publish && is_in(path, "two")).then_some(Fault::Slow(if late {
+                TOO_LONG * 2
+            } else {
+                TOO_LONG
+            }))
         });
         let failed = world.route(&document, "both");
         assert_eq!(failed.routing.reason.as_deref(), Some("timeout"));
@@ -1505,7 +1517,7 @@ fn publish_deadline_uncertain_then_probed() {
         if late {
             // The abandoned rename finds nothing to rename.
             wait_until(|| world.files.calls(Op::Publish).len() == 1);
-            thread::sleep(Duration::from_millis(1200));
+            wait_until(|| world.executor.desk().health().abandoned == 0);
             assert_eq!(world.names("two"), [NAME]);
         }
     }
@@ -1515,9 +1527,9 @@ fn publish_deadline_uncertain_then_probed() {
 fn a_copy_past_its_deadline_fails_and_leaves_nothing() {
     let mut world = World::new();
     let document = world.document();
-    world.files.plan(|op, path| {
-        (op == Op::Create && is_in(path, "two")).then_some(Fault::Slow(Duration::from_millis(600)))
-    });
+    world
+        .files
+        .plan(|op, path| (op == Op::Create && is_in(path, "two")).then_some(Fault::Slow(TOO_LONG)));
     let failed = world.route(&document, "both");
     assert_eq!(failed.routing.reason.as_deref(), Some("timeout"));
     assert_eq!(failed.end["phase"], "stage");
@@ -1528,6 +1540,8 @@ fn a_copy_past_its_deadline_fails_and_leaves_nothing() {
         let after = removed.iter().filter(|path| is_in(path, "two")).count();
         after >= 4
     });
+    // The call is noted before the file goes.
+    wait_until(|| world.executor.desk().health().abandoned == 0);
     assert!(world.names("two").is_empty());
 }
 
@@ -1700,8 +1714,10 @@ fn a_choice_wakes_the_task_at_once() {
     let person = PersonActor::local();
     let start = Instant::now();
     let ticket = taken(desk.submit(&document, entry, Decisions::default(), person, None));
-    wait_until(|| ticket.outcome().is_some());
+    // Its first file operation tells that it woke; the routing itself may take longer.
+    wait_until(|| !world.files.calls(Op::IsFolder).is_empty());
     assert!(start.elapsed() < Duration::from_millis(800));
+    wait_until(|| ticket.outcome().is_some());
     assert!(root.join("one").join(NAME).exists());
     let start = Instant::now();
     crate::task::Task::stop_all([task], Duration::from_secs(5));
@@ -1839,7 +1855,7 @@ fn the_executor_runs_while_it_settles_earlier_steps() {
     let mut world = World::new();
     let document = world.document();
     world.files.plan(|op, path| {
-        (op == Op::Publish && is_in(path, "two")).then_some(Fault::Slow(Duration::from_millis(400)))
+        (op == Op::Publish && is_in(path, "two")).then_some(Fault::Slow(TOO_LONG))
     });
     world.route(&document, "both");
     wait_until(|| world.executor.desk().health().abandoned == 0);
@@ -1927,7 +1943,7 @@ fn a_revision_cannot_drop_what_a_document_still_needs() {
     // A copy of a document that still waits, and a publish that did not answer.
     let document = add_file(&world.store, NAME, b"another");
     world.files.plan(|op, path| {
-        (op == Op::Publish && is_in(path, "two")).then_some(Fault::Slow(Duration::from_millis(400)))
+        (op == Op::Publish && is_in(path, "two")).then_some(Fault::Slow(TOO_LONG))
     });
     world.route(&document, "both");
     let error = world.activate(queue_only).unwrap_err();
@@ -1943,9 +1959,9 @@ fn a_hung_operation_never_holds_the_routing_past_its_deadline() {
     let mut world = World::new();
     let document = world.document();
     world.files.plan(|op, path| {
-        (op == Op::Create && is_in(path, "one")).then_some(Fault::Slow(Duration::from_secs(3)))
+        (op == Op::Create && is_in(path, "one")).then_some(Fault::Slow(TOO_LONG * 5))
     });
     let start = Instant::now();
     world.route(&document, "both");
-    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(start.elapsed() < TOO_LONG * 3);
 }
