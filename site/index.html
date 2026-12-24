@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pointsman — route each incoming file with a single choice</title>
+<meta name="description" content="Pointsman watches an inbox folder and routes each incoming file to one or more destination folders with a single choice, from the browser.">
+<link rel="stylesheet" href="style.css">
+<link rel="alternate" hreflang="fr" href="fr/">
+</head>
+<body>
+<header class="bar">
+  <nav class="bar-inner" aria-label="Site">
+    <a class="name" href="./">Pointsman</a>
+    <a href="#features">What it does</a>
+    <a href="#install">Install</a>
+    <a href="#documentation">Documentation</a>
+    <a href="https://github.com/guycorbaz/pointsman">GitHub</a>
+    <a href="fr/" lang="fr" hreflang="fr">Français</a>
+  </nav>
+</header>
+<main>
+  <section class="hero">
+    <h1>Route each incoming file with a single choice</h1>
+    <p class="lead">Pointsman watches an inbox folder, shows each document with a preview, and copies it to every folder of the route that you choose.</p>
+    <p class="origin">A pointsman is the railway worker who throws the points, sending each train onto its track.</p>
+    <div class="actions">
+      <a class="button primary" href="#install">Install with Docker</a>
+      <a class="button" href="https://github.com/guycorbaz/pointsman/releases/download/v0.10.0/pointsman-manual-0.10.0.pdf">User manual (PDF)</a>
+      <a class="button" href="https://github.com/guycorbaz/pointsman">Source code</a>
+    </div>
+    <figure>
+      <img src="images/queue.png" width="2200" height="1520" alt="A queue of Pointsman: the preview of a scanned document on the left, and the entries to choose from on the right.">
+      <figcaption>One document, one choice: each entry is a route to one or more destinations.</figcaption>
+    </figure>
+  </section>
+
+  <section id="features">
+    <h2>What it does</h2>
+    <ul class="features">
+      <li><strong>Queues and entries</strong>Files of the input folders wait in queues. Choosing an entry copies the document to every destination of its route; an entry may open another queue for a second choice.</li>
+      <li><strong>Folders chosen from the disk</strong>A destination may hold one folder per project or client. You pick the folder for each document, among those that exist at that moment.</li>
+      <li><strong>Verified copies</strong>Each copy is verified before it gets its name, and no file is ever overwritten. A routing that fails can be finished later without a second delivery.</li>
+      <li><strong>No silent duplicates</strong>A document whose content was taken before is held until a person confirms.</li>
+      <li><strong>Nothing is final</strong>A wrong routing can be undone from the history, and a discarded document can come back.</li>
+      <li><strong>Problems are reported</strong>Failed routings and copies that nobody took in time wait on one page until somebody settles them.</li>
+      <li><strong>Alerts by email</strong>Pointsman can send an email when a route fails or when new documents wait, and a digest on the days that you choose. An email never names a document.</li>
+      <li><strong>Backup and retention</strong>Each night Pointsman writes a consistent snapshot of its data. It can then delete originals past the period that you set; this is off at first.</li>
+      <li><strong>Your data stays with you</strong>Pointsman runs on your own machine or NAS. Its only outbound connection is to the mail server that you configure.</li>
+      <li><strong>Two languages</strong>The pages are in English and in French, with help for each setting.</li>
+    </ul>
+    <figure>
+      <img src="images/incidents.png" width="1600" height="649" alt="The incidents page of Pointsman, listing what went wrong and what to do about it.">
+      <figcaption>What went wrong waits on one page.</figcaption>
+    </figure>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <p>Pointsman runs as a Docker container, <code>gcorbaz/pointsman</code> on Docker Hub. It is configured in the browser, or with a TOML file.</p>
+    <ol>
+      <li>Copy <a href="https://github.com/guycorbaz/pointsman/blob/main/compose.yaml"><code>compose.yaml</code></a> and <a href="https://github.com/guycorbaz/pointsman/blob/main/.env.example"><code>.env.example</code></a> into a folder.</li>
+      <li>Rename <code>.env.example</code> to <code>.env</code> and fill it in: the version, the account that owns the folders, the data folder and the shared folder with your documents.</li>
+      <li>Start the container:
+<pre><code>docker compose up -d</code></pre></li>
+      <li>Open <code>http://&lt;server&gt;:8080</code> in a browser.</li>
+    </ol>
+    <p>The user manual explains each setting, the rights of the folders and the first configuration.</p>
+    <p class="note"><strong>Status: early development, in use.</strong> There is no login yet: whoever reaches the page can do everything. Keep Pointsman on a network that you trust.</p>
+  </section>
+
+  <section id="documentation">
+    <h2>Documentation</h2>
+    <ul>
+      <li><a href="https://github.com/guycorbaz/pointsman/releases/download/v0.10.0/pointsman-manual-0.10.0.pdf">User manual (PDF)</a>: installation, configuration, daily use, administration and troubleshooting.</li>
+      <li><a href="https://github.com/guycorbaz/pointsman/blob/main/docs/configuration.md">Configuration reference</a></li>
+      <li><a href="https://github.com/guycorbaz/pointsman/blob/main/docs/destination-contract.md">Destination contract</a>, for the applications that receive files</li>
+      <li><a href="https://github.com/guycorbaz/pointsman/blob/main/docs/backup-and-restore.md">Backup and restore</a></li>
+      <li><a href="https://github.com/guycorbaz/pointsman/blob/main/docs/journal.md">Journal</a></li>
+      <li><a href="https://github.com/guycorbaz/pointsman/releases">Releases</a> and <a href="https://hub.docker.com/r/gcorbaz/pointsman">Docker Hub</a></li>
+    </ul>
+  </section>
+</main>
+<footer>
+  <p>Pointsman is free software, under the MIT license or the Apache License 2.0, at your option. This page loads nothing from other sites and sets no cookie.</p>
+</footer>
+</body>
+</html>
