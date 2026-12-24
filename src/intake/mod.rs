@@ -44,6 +44,8 @@ pub struct Intake {
     /// The last pause or resumption written for each cause.
     invalid: Cell<Option<bool>>,
     low_space: Cell<Option<bool>>,
+    /// A document was taken, and the store was not told yet that new documents arrived.
+    arrived: Cell<bool>,
 }
 
 /// What intake remembers of an input. A restart forgets it.
@@ -194,6 +196,9 @@ impl Intake {
             failing: false,
             invalid: Cell::default(),
             low_space: Cell::default(),
+            // A stop may have come between a document and its note: the first cycle tells
+            // the store, which finds by itself whether anything is new.
+            arrived: Cell::new(true),
         })
     }
 
@@ -236,6 +241,13 @@ impl Intake {
             watched.last_scan = Some(now);
             let scanned = self.scan_once(config, revision.number, input, now);
             result = result.and(scanned);
+        }
+        // Once for the cycle, also when it stopped early: a batch is announced by one email.
+        // A note that fails stays to write at the end of the next cycle.
+        if self.arrived.get() {
+            let announces = config.smtp.is_some() && config.alerts.arrival;
+            self.store.note_arrival(announces)?;
+            self.arrived.set(false);
         }
         result
     }
@@ -579,6 +591,7 @@ impl Intake {
             return Ok(Attempt::RevisionChanged);
         }
         observation.placed = None;
+        self.arrived.set(true);
         tracing::info!(
             document_id = copied.id,
             input_id = scan.input.id,

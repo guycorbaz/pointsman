@@ -46,7 +46,7 @@ pub use incidents::{Incident, IncidentKind, SettledAs, Settling};
 use journal::Event;
 pub use journal::Pause;
 pub use late::LateCopy;
-pub use mail::{MailBacklog, MailFailure, MailPassword};
+pub use mail::{IncidentCounts, MailBacklog, MailFailure, MailPassword};
 pub use moves::Moving;
 pub use retention::{Future, Original, Purge, PurgeEnd, Purged, Rule};
 pub use routings::{
@@ -372,6 +372,21 @@ impl Store {
             // Without a mail server nothing can leave, and nothing waits for the next one.
             if config.smtp.is_none() {
                 mail::drop_waiting(&transaction)?;
+            } else if !config.alerts.arrival {
+                mail::drop_arrival(&transaction)?;
+            }
+            // No digest for a time before its days or its time were chosen, or before
+            // there was a mail server.
+            let former = current.as_ref().and_then(|it| it.config.as_ref().ok());
+            let keeps_digest = former.is_some_and(|former| {
+                let days_and_time = |it: &Config| {
+                    let alerts = &it.alerts;
+                    (alerts.digest_days.clone(), alerts.digest_at.clone())
+                };
+                former.smtp.is_some() && days_and_time(former) == days_and_time(config)
+            });
+            if config.smtp.is_some() && !keeps_digest {
+                mail::drop_digest(&transaction)?;
             }
         }
         transaction.commit()?;

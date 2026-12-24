@@ -2,7 +2,7 @@
 name: Pointsman — E02 First switch
 status: final
 created: "2026-12-11"
-updated: "2026-12-14"
+updated: "2026-12-24"
 sources:
   - ../epic-first-switch.md
   - ../../../initiative-pointsman-v1.md
@@ -206,7 +206,7 @@ Composition reference: [mockups/review-states.html](mockups/review-states.html),
 4. **Free space of Pointsman's data folder** (E02-REQ-107, WF-I8): `data-space-low` warning on every page when free space falls below twice `store.min_free_mb` (2 GiB by default); `data-space-paused` danger notice when intake pauses below `min_free_mb` (1 GiB by default: 1024 MiB, administrator, 2026-12-12, E02-OQ-26). Routing of queued documents keeps working.
 5. **Routing running too long** (E02-REQ-109 to E02-REQ-111): the overview shows the age of a running routing (`overview-routing-running`, "Routing in progress for 2 min"). WHEN the executor is stalled (contract `health`: heartbeat older than 60 s, or the routing older than its alarm time, 2 × the sum of `copy_timeout` plus 60 s), every page shows `routing-running-long` with a link to the routing's details. A step past its deadline fails with `routing-failed-timeout`.
 6. **Snapshot** (E02-REQ-101): WHEN the last nightly snapshot failed, every page shows the warning `snapshot-failed` until a later one succeeds. WHEN Pointsman started on a restored snapshot, every page shows `restore-held-notice` while held documents remain.
-7. The panel and notices stay out of the content-free digest (E10 "Alerts") except as kinds and counts (INV-14). The digest carries no age of waiting documents; the age shows in the interface only (administrator, 2026-12-12, initiative OQ-18).
+7. The panel and notices stay out of the content-free digest (E10 "Alerts") except as kinds and counts (INV-14). The digest carries no age of waiting documents; the age shows in the interface only (administrator, 2026-12-12, initiative OQ-18). Since 2026-12-24 (E10 story 3) the digest tells the counts that this page shows when it leaves: the documents that wait and, among them, the held ones; the files present but not taken, per reason, in the words of the input status panel; the open incidents, per kind.
 
 ## Configurator
 
@@ -282,6 +282,10 @@ One form for the values that belong to the whole installation (contract `[store]
 | Recipient address | Text | Empty | `configurator-settings-mail-recipient-help` |
 | Emails: Incidents that send an email | One checkbox for each kind of incident, labelled as on the incidents page | The four kinds decided for E10 | `configurator-settings-alert-kinds-help` |
 | Language of the emails | Radios English, Français | English | `configurator-settings-alert-language-help` |
+| Send an email when new documents arrive (2026-12-24, E10 story 2) | Checkbox | Ticked | `configurator-settings-alert-arrival-help` |
+| Pause between two emails about new documents (minutes) (2026-12-24, E10 story 2) | Number, 1–10080 | 60 | `configurator-settings-alert-arrival-pause-help` |
+| Days of the digest (2026-12-24, E10 story 3) | One checkbox for each day of the week, from Monday; with none ticked, no digest is sent | Monday and Thursday | `configurator-settings-digest-days-help` |
+| Time of the digest (2026-12-24, E10 story 3) | Text, HH:MM, local time of the container | 07:00 | `configurator-settings-digest-at-help` |
 | Address of Pointsman | Text | Empty | `configurator-settings-address-help` |
 
 - WHEN every field of the mail server is empty, the save removes the mail server. WHEN some are filled in, the missing ones are refused at their field.

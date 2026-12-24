@@ -184,10 +184,18 @@ ever connects to. Without this table, Pointsman sends no email.
 | --- | --- | --- |
 | `kinds` | `["route_not_completed", "undo_incomplete", "snapshot_failed", "copy_not_taken"]` | The kinds of incident that send an email. The other kinds are `correction_needed`, `routing_overdue` and `purge_failed`. An empty list sends none |
 | `language` | `"en"` | Language of the emails, `en` or `fr`. The pages follow each browser; an email has none to follow |
+| `arrival` | `true` | Whether Pointsman sends an email when new documents arrive. The documents that arrive while it is `false` are never announced, also after it is `true` again |
+| `arrival_pause` | `60` | The least time between two emails about new documents, in minutes, from 1 to 10080, which is one week. The documents that arrive during the pause are announced together at its end |
+| `digest_days` | `["mon", "thu"]` | The days of the week on which Pointsman sends the digest, among `mon`, `tue`, `wed`, `thu`, `fri`, `sat` and `sun`. Their order means nothing. An empty list sends no digest |
+| `digest_at` | `"07:00"` | Time of the digest on each of these days, written `HH:MM`, in the local time of the container, as `at` in `[snapshot]` |
 
-The table is written in an export only when it differs from these defaults.
+The table is written in an export only when it differs from these defaults, and each of
+`arrival`, `arrival_pause`, `digest_days` and `digest_at` only when it differs from its own
+default.
 
-[Emails about incidents](#emails-about-incidents) tells when an email leaves.
+[Emails about incidents](#emails-about-incidents),
+[Emails about new documents](#emails-about-new-documents) and [The digest](#the-digest) tell
+when an email leaves.
 
 ### `[[destination]]`
 
@@ -465,6 +473,61 @@ in `[alerts]` opens.
 
 Pointsman does not know whether an email reached its mailbox: it knows that the mail server
 accepted it. Send a test email after each change of the mail server.
+
+## Emails about new documents
+
+With a mail server in `[smtp]`, and unless `arrival` in `[alerts]` is `false`, Pointsman sends
+an email when new documents arrived in a queue.
+
+- **One email for the files that arrive together.** Pointsman notes the arrival when it has
+  gone once through the inputs and has taken at least one file. A scanned batch is announced
+  by one email, not by one email for each file.
+- **The email tells one number:** how many documents wait at the moment it leaves, the older
+  ones included. It names no document, no queue and no input, and links to the overview when
+  `address` is set.
+- **At most one email per pause.** The first new documents are announced at once. After an
+  email, the next one waits for `arrival_pause` minutes, and then announces together what
+  arrived meanwhile. The pause holds over a restart.
+- **No email when nothing new is left.** When the documents that arrived since the last
+  email were all sent or discarded before the email was due, none leaves, even while older
+  documents wait.
+- **A document held as a duplicate is a new document:** it asks for a decision. A document
+  that returns to its queue, after an undo or after a discard is taken back, is not new.
+- **What is never announced:** the documents that waited before the update that brought this
+  email, and those that arrived while `arrival` was `false` or while there was no mail server.
+- **An email waits until the server takes it,** as the emails about incidents do: Pointsman
+  tries again every minute, also after a restart, and every page counts it among the emails
+  that wait. When you remove the mail server, or set `arrival` to `false`, the email that was
+  due is dropped.
+- The [journal](journal.md#alertsent) tells when each email left, and the number that it told.
+
+## The digest
+
+With a mail server in `[smtp]`, Pointsman sends one email, the digest, on each day of
+`digest_days` at the time `digest_at`. Without another choice, that is Monday and Thursday at
+07:00.
+
+- **The digest tells numbers only:** how many documents wait and how many of them are held,
+  how many files are in the input folders and were not taken, for each reason, and how many
+  incidents are open, for each kind. These are the numbers that the overview shows at the
+  moment the digest leaves. It names no document, no queue, no input and no folder, tells no
+  age, and links to the overview when `address` is set.
+- **A digest also leaves when nothing waits,** and says so.
+- **The time is the one of the container,** as for the nightly snapshot: set the time zone of
+  the container to yours. A time that the clocks skip in spring counts one hour later; of a
+  time that they show twice in autumn, the first counts.
+- **One digest for the times that were missed.** When Pointsman was stopped at the time of one
+  or more digests, one digest leaves after the start, with the numbers of that moment.
+- **A digest waits until the server takes it,** as the other emails do: Pointsman tries again
+  every minute, also after a restart, and every page counts it among the emails that wait.
+  However long the mail server is down, one digest leaves when it is back.
+- **No digest for the past.** No digest leaves for a time before the update that brought the
+  digest, before the mail server was set, or before you last changed `digest_days` or
+  `digest_at`. A change of these settings, or the removal of the mail server, also drops a
+  digest that waits.
+- **No digest** with `digest_days = []`, or without a mail server.
+- The [journal](journal.md#alertsent) tells when each digest left, and the numbers that it
+  told.
 
 ## How long things are kept
 

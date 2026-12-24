@@ -2,8 +2,9 @@
 
 use super::{FindingLink, message};
 use crate::config::{
-    Config, DOES, Destination, Fields, Finding, INCIDENT_KINDS, Input, JournalSettings, KINDS,
-    Kind, OPENS, OnNameTaken, ROUTES, Security, Severity, SmtpSettings, StoreSettings, locate,
+    AlertSettings, Config, DAYS, DOES, Destination, Fields, Finding, INCIDENT_KINDS, Input,
+    JournalSettings, KINDS, Kind, OPENS, OnNameTaken, ROUTES, Security, Severity, SmtpSettings,
+    StoreSettings, WEEKDAYS, locate,
 };
 use crate::i18n::Language;
 
@@ -650,6 +651,14 @@ impl Builder<'_> {
                 ],
                 "en",
             ),
+            self.checkbox("alerts.arrival", "settings-alert-arrival"),
+            self.number(
+                "alerts.arrival_pause",
+                "settings-alert-arrival-pause",
+                Some(AlertSettings::ARRIVAL_PAUSE),
+            ),
+            self.days(),
+            self.mono("alerts.digest_at", "settings-digest-at"),
             self.mono("address", "settings-address"),
         ]
     }
@@ -664,6 +673,18 @@ impl Builder<'_> {
         };
         let choices = INCIDENT_KINDS.into_iter().map(choice).collect();
         self.field(KINDS, "settings-alert-kinds", Control::Checks(choices))
+    }
+
+    /// One box for each day of the week.
+    fn days(&self) -> Field {
+        let chosen: Vec<&str> = self.values.every(DAYS).collect();
+        let choice = |(day, _): (&str, _)| Choice {
+            value: day.to_owned(),
+            label: (self.language).text(&format!("configurator-settings-digest-day-{day}")),
+            is_selected: chosen.contains(&day),
+        };
+        let choices = WEEKDAYS.into_iter().map(choice).collect();
+        self.field(DAYS, "settings-digest-days", Control::Checks(choices))
     }
 
     // ---- controls ----

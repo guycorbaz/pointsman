@@ -10,7 +10,7 @@ use toml::{Spanned, de};
 use super::{
     Action, AlertSettings, Checked, Code, Config, Consumer, Destination, Entry, Finding,
     INCIDENT_KINDS, Input, JournalSettings, LANGUAGES, Lines, OnNameTaken, Queue, SCHEMA, Security,
-    Severity, SmtpSettings, SnapshotSettings, StoreSettings, is_folder_name, is_inside,
+    Severity, SmtpSettings, SnapshotSettings, StoreSettings, WEEKDAYS, is_folder_name, is_inside,
 };
 
 const LONGEST_ID: usize = 48;
@@ -378,23 +378,57 @@ impl Check<'_> {
     fn alerts(&mut self, top: &Table) -> AlertSettings {
         let empty = DeTable::new();
         let table = self.section(top, "alerts", &empty);
-        self.known_keys(&table, &["kinds", "language"]);
+        let known = [
+            "kinds",
+            "language",
+            "arrival",
+            "arrival_pause",
+            "digest_days",
+            "digest_at",
+        ];
+        self.known_keys(&table, &known);
         let default = AlertSettings::default();
-        let kinds = match self.kinds(&table) {
+        let kinds = match self.chosen(&table, "kinds", &INCIDENT_KINDS) {
             None => default.kinds,
             Some(chosen) => INCIDENT_KINDS
                 .into_iter()
                 .filter(|kind| chosen.iter().any(|it| it == kind))
                 .collect(),
         };
+        // A set as well; an empty one means no digest.
+        let codes = WEEKDAYS.map(|(code, _)| code);
+        let digest_days = match self.chosen(&table, "digest_days", &codes) {
+            None => default.digest_days,
+            Some(chosen) => WEEKDAYS
+                .into_iter()
+                .filter(|(code, _)| chosen.iter().any(|it| it == code))
+                .map(|(_, day)| day)
+                .collect(),
+        };
+        let digest_at = match self.string(&table, "digest_at") {
+            None => default.digest_at,
+            Some(at) => {
+                if !is_time_of_day(&at) {
+                    let args = [("key", "digest_at")];
+                    self.report_key(Code::TimeInvalid, &table.key_path("digest_at"), &args);
+                }
+                at
+            }
+        };
         AlertSettings {
+            digest_days,
+            digest_at,
             kinds,
             language: self.choice(&table, "language", &LANGUAGES, default.language),
+            arrival: self.boolean(&table, "arrival", default.arrival),
+            // From one minute to one week.
+            arrival_pause: self.integer(&table, "arrival_pause", default.arrival_pause, 1, 10_080),
         }
     }
 
-    fn kinds(&mut self, table: &Table) -> Option<Vec<String>> {
-        let (key, path) = ("kinds", table.key_path("kinds"));
+    /// The values chosen in a list of allowed ones; `None` without the key.
+    fn chosen(&mut self, table: &Table, key: &str, allowed: &[&str]) -> Option<Vec<String>> {
+        let path = table.key_path(key);
         let items = match self.value(table, key)?.get_ref() {
             DeValue::Array(items) => items,
             _ => {
@@ -402,16 +436,16 @@ impl Check<'_> {
                 return None;
             }
         };
-        let mut kinds = Vec::new();
+        let mut chosen = Vec::new();
         for (index, item) in items.iter().enumerate() {
             let path = format!("{path}[{index}]");
             let line = self.index.line(item.span().start);
             match item.get_ref() {
-                DeValue::String(kind) if INCIDENT_KINDS.contains(&kind.as_ref()) => {
-                    kinds.push(kind.clone().into_owned());
+                DeValue::String(value) if allowed.contains(&value.as_ref()) => {
+                    chosen.push(value.clone().into_owned());
                 }
                 DeValue::String(_) => {
-                    let args = [("key", key), ("allowed", &INCIDENT_KINDS.join(", "))];
+                    let args = [("key", key), ("allowed", &allowed.join(", "))];
                     self.report(Code::ValueAllowed, &path, line, &args);
                 }
                 _ => {
@@ -420,7 +454,7 @@ impl Check<'_> {
                 }
             }
         }
-        Some(kinds)
+        Some(chosen)
     }
 
     fn destination(&mut self, table: &Table) -> Destination {

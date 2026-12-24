@@ -1,7 +1,7 @@
 //! What a form submits, and the configuration text it stands for.
 
 use super::canonical::Writer;
-use super::draft::KINDS;
+use super::draft::{DAYS, KINDS};
 use super::{Action, Config, Consumer, Destination, Entry, Input, Kind, OnNameTaken, Queue};
 
 /// The field of an entry, with no key of its own, that says which of its two groups counts.
@@ -60,6 +60,13 @@ impl Fields {
             fields.set(KINDS, kind);
         }
         fields.set("alerts.language", config.alerts.language.code());
+        fields.set("alerts.arrival", config.alerts.arrival);
+        fields.set("alerts.arrival_pause", config.alerts.arrival_pause);
+        fields.set(DAYS, "");
+        for day in &config.alerts.digest_days {
+            fields.set(DAYS, super::weekday_code(*day));
+        }
+        fields.set("alerts.digest_at", &config.alerts.digest_at);
         fields
     }
 

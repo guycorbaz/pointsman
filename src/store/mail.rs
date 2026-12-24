@@ -1,17 +1,20 @@
 //! What the emails need of the database: the password of the mail server, which no
-//! configuration holds, and the outbox, where an email waits from the opening of its incident
-//! until the mail server accepts it.
+//! configuration holds, the outbox, where an email waits from the opening of its incident
+//! until the mail server accepts it, the one row that says whether new documents are to
+//! announce, and the one row that says which digest time was last handled.
 
 use std::fmt;
 
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{OptionalExtension, Transaction, params};
-use serde_json::json;
+use serde_json::{Value, json};
 
+use super::documents::IN_QUEUE;
 use super::ids::IdGenerator;
 use super::incidents::IncidentKind;
 use super::journal::{Event, record};
 use super::routings::states;
-use super::{Database, Error, Store, now, write};
+use super::{Database, Error, Store, clock, now, stored_time, write};
 use crate::auth::{Actor, ConfigActor};
 use crate::config;
 
@@ -80,6 +83,21 @@ pub struct MailBacklog {
     /// Why the last attempt failed.
     pub failure: MailFailure,
 }
+
+/// An arrival email to send now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DueArrival {
+    /// When the documents were counted, as stored: a cycle that ended later keeps its note.
+    pub at: String,
+    /// The id of the last event of the journal when they were counted: the mark of what
+    /// the email announces.
+    pub last: Option<String>,
+    /// How many documents wait, the older ones included: all that the email tells.
+    pub waiting: u64,
+}
+
+/// What a digest tells of the incidents: how many are open, per kind.
+pub type IncidentCounts = Vec<(IncidentKind, u64)>;
 
 impl Store {
     /// Stores the password of the mail server, in place of the one that was there.
@@ -200,15 +218,29 @@ impl Store {
     }
 
     /// How many emails wait since a sending failed, and why the last attempt failed; `None`
-    /// while no email waits after a failure.
+    /// while no email waits after a failure. An arrival email and a digest each count once
+    /// their own sending failed: before that they are not late.
     pub fn mail_backlog(&self) -> Result<Option<MailBacklog>, Error> {
         let database = self.database();
         let backlog = database
             .connection
             .prepare_cached(
-                "SELECT (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL), last_failure
-                 FROM outbox WHERE sent_at IS NULL AND last_failure IS NOT NULL
-                 ORDER BY failed_at DESC, id DESC LIMIT 1",
+                "WITH failed (last_failure, failed_at, id) AS (
+                     SELECT last_failure, failed_at, id FROM outbox
+                     WHERE sent_at IS NULL AND last_failure IS NOT NULL
+                     UNION ALL
+                     SELECT last_failure, failed_at, '' FROM arrivals
+                     WHERE noted_at IS NOT NULL AND last_failure IS NOT NULL
+                     UNION ALL
+                     SELECT last_failure, failed_at, '' FROM digests
+                     WHERE last_failure IS NOT NULL
+                 )
+                 SELECT (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL)
+                     + (SELECT COUNT(*) FROM arrivals
+                        WHERE noted_at IS NOT NULL AND last_failure IS NOT NULL)
+                     + (SELECT COUNT(*) FROM digests WHERE last_failure IS NOT NULL),
+                     last_failure
+                 FROM failed ORDER BY failed_at DESC, id DESC LIMIT 1",
             )?
             .query_row([], |row| {
                 Ok(MailBacklog {
@@ -218,6 +250,204 @@ impl Store {
             })
             .optional()?;
         Ok(backlog)
+    }
+
+    /// Notes, at the end of an intake cycle that took documents, that new documents are to
+    /// announce. When no email may tell of them, they count as announced instead: turning
+    /// the arrival email on later, or setting a mail server, announces none of them.
+    pub fn note_arrival(&self, announces: bool) -> Result<(), Error> {
+        let database = self.database();
+        if announces {
+            database
+                .connection
+                .execute("UPDATE arrivals SET noted_at = ?1", [now()])?;
+        } else {
+            drop_arrival(&database.connection)?;
+        }
+        Ok(())
+    }
+
+    /// Whether new documents are to announce, now or after the pause.
+    pub fn is_arrival_noted(&self) -> Result<bool, Error> {
+        let database = self.database();
+        let is_noted = database.connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM arrivals WHERE noted_at IS NOT NULL)",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(is_noted)
+    }
+
+    /// The arrival email to send now, if one is. `pause` is the time in minutes that must
+    /// lie between two arrival emails, or `None` when the arrival email is off: what was
+    /// noted is then dropped. No email is due either when none of the documents taken since
+    /// the last arrival email still waits, even while older ones do.
+    pub fn due_arrival(&self, pause: Option<i64>) -> Result<Option<DueArrival>, Error> {
+        let mut database = self.database();
+        let transaction = write(&mut database.connection)?;
+        type State = (Option<String>, Option<String>, Option<String>);
+        let (noted_at, sent_at, announced_after): State = transaction.query_row(
+            "SELECT noted_at, sent_at, announced_after FROM arrivals",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        if noted_at.is_none() {
+            return Ok(None);
+        }
+        let now = clock();
+        let at = stored_time(now);
+        let Some(pause) = pause else {
+            drop_arrival(&transaction)?;
+            transaction.commit()?;
+            return Ok(None);
+        };
+        // On stored times, so that the pause holds over a restart. A time that cannot be
+        // read holds nothing back.
+        let last: Option<Timestamp> = sent_at.and_then(|sent_at| sent_at.parse().ok());
+        if last.is_some_and(|last| now < last + SignedDuration::from_mins(pause)) {
+            return Ok(None);
+        }
+        // By the ids of the events, which follow the order of the writes and never repeat:
+        // two times can be equal, and the id of a document is made before its copy.
+        let (new, waiting): (i64, i64) = transaction.query_row(
+            &format!(
+                "SELECT COUNT(*) FILTER (WHERE EXISTS (
+                     SELECT 1 FROM journal_events AS taken
+                     WHERE taken.document_id = documents.id AND taken.kind = 'document.taken'
+                       AND (?1 IS NULL OR taken.id > ?1))),
+                     COUNT(*)
+                 FROM documents WHERE state IN {IN_QUEUE}"
+            ),
+            [&announced_after],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        if new == 0 {
+            // They were all routed or discarded meanwhile: nothing is left to tell.
+            drop_arrival(&transaction)?;
+            transaction.commit()?;
+            return Ok(None);
+        }
+        let last =
+            transaction.query_row("SELECT MAX(id) FROM journal_events", [], |row| row.get(0))?;
+        Ok(Some(DueArrival {
+            at,
+            last,
+            waiting: waiting.unsigned_abs(),
+        }))
+    }
+
+    /// Records that the mail server accepted an arrival email, with the event that the
+    /// journal keeps of it: the pause starts, and the documents counted are announced.
+    /// Returns `false` when nothing was to announce any more.
+    pub fn record_arrival_sent(&self, arrival: &DueArrival) -> Result<bool, Error> {
+        let mut database = self.database();
+        let Database { connection, ids } = &mut *database;
+        let transaction = write(connection)?;
+        let at = now();
+        // A cycle that ended after the count keeps its note: its documents may be new still.
+        let recorded = transaction.execute(
+            "UPDATE arrivals SET sent_at = ?1, announced_after = ?3, last_failure = NULL,
+                 failed_at = NULL, noted_at = CASE WHEN noted_at >= ?2 THEN noted_at END
+             WHERE noted_at IS NOT NULL",
+            params![at, arrival.at, arrival.last],
+        )?;
+        if recorded == 0 {
+            return Ok(false);
+        }
+        let event = Event {
+            kind: "alert.sent",
+            document_id: None,
+            routing_id: None,
+            revision_id: None,
+            data: json!({"email": "arrival", "count": arrival.waiting}),
+        };
+        record(&transaction, ids, &at, &Actor::alerts(), &event)?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    /// Records that the mail server did not take the arrival email, which stays to send.
+    /// Only the row keeps the reason, as for the emails of the outbox.
+    pub fn record_arrival_failure(&self, failure: MailFailure) -> Result<(), Error> {
+        self.database().connection.execute(
+            "UPDATE arrivals SET last_failure = ?1, failed_at = ?2 WHERE noted_at IS NOT NULL",
+            params![failure.as_str(), now()],
+        )?;
+        Ok(())
+    }
+
+    /// Whether a digest is due for this digest time: none was handled for it, or for a
+    /// later one. A mark that cannot be read holds nothing back.
+    pub fn is_digest_due(&self, time: Timestamp) -> Result<bool, Error> {
+        let database = self.database();
+        let handled: String =
+            database
+                .connection
+                .query_row("SELECT handled_at FROM digests", [], |row| row.get(0))?;
+        Ok(handled
+            .parse::<Timestamp>()
+            .map_or(true, |handled| time > handled))
+    }
+
+    /// How many incidents are open, per kind.
+    pub fn open_incidents_by_kind(&self) -> Result<IncidentCounts, Error> {
+        let database = self.database();
+        let counts = database
+            .connection
+            .prepare_cached(
+                "SELECT kind, COUNT(*) FROM incidents WHERE closed_at IS NULL GROUP BY kind",
+            )?
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get::<_, i64>(1)?.unsigned_abs()))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(counts)
+    }
+
+    /// Records that the mail server accepted the digest of this digest time, with the event
+    /// that the journal keeps of it and the counts that the digest told. Returns `false`
+    /// when this time was handled meanwhile: the settings changed, or a snapshot came back.
+    pub fn record_digest_sent(&self, time: Timestamp, counts: Value) -> Result<bool, Error> {
+        let mut database = self.database();
+        let Database { connection, ids } = &mut *database;
+        let transaction = write(connection)?;
+        // Both are texts of one format, whose order is the order of the times.
+        let recorded = transaction.execute(
+            "UPDATE digests SET handled_at = ?1, last_failure = NULL, failed_at = NULL
+             WHERE handled_at < ?1",
+            [stored_time(time)],
+        )?;
+        if recorded == 0 {
+            return Ok(false);
+        }
+        let mut data = json!({"email": "digest"});
+        if let (Some(data), Value::Object(counts)) = (data.as_object_mut(), counts) {
+            data.extend(counts);
+        }
+        let event = Event {
+            kind: "alert.sent",
+            document_id: None,
+            routing_id: None,
+            revision_id: None,
+            data,
+        };
+        record(&transaction, ids, &now(), &Actor::alerts(), &event)?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    /// Records that the mail server did not take the digest of this digest time, which
+    /// stays to send. Only the row keeps the reason, as for the emails of the outbox.
+    pub fn record_digest_failure(
+        &self,
+        time: Timestamp,
+        failure: MailFailure,
+    ) -> Result<(), Error> {
+        self.database().connection.execute(
+            "UPDATE digests SET last_failure = ?2, failed_at = ?3 WHERE handled_at < ?1",
+            params![stored_time(time), failure.as_str(), now()],
+        )?;
+        Ok(())
     }
 }
 
@@ -266,5 +496,28 @@ pub(super) fn cancel(transaction: &Transaction, incident_id: &str) -> rusqlite::
 /// comes from a snapshot and its emails may have left already.
 pub(super) fn drop_waiting(transaction: &Transaction) -> rusqlite::Result<()> {
     transaction.execute("DELETE FROM outbox WHERE sent_at IS NULL", [])?;
+    drop_arrival(transaction)?;
+    drop_digest(transaction)
+}
+
+/// Marks the present as the last digest time that was handled: no digest leaves for a time
+/// before now. The days or the time of the digest changed, a mail server arrived or left,
+/// or the database comes from a snapshot.
+pub(super) fn drop_digest(connection: &rusqlite::Connection) -> rusqlite::Result<()> {
+    connection.execute(
+        "UPDATE digests SET handled_at = ?1, last_failure = NULL, failed_at = NULL",
+        [now()],
+    )?;
+    Ok(())
+}
+
+/// Drops the arrival email that may be due: the documents taken so far are never
+/// announced. The time of the last arrival email stays, and so does the pause.
+pub(super) fn drop_arrival(connection: &rusqlite::Connection) -> rusqlite::Result<()> {
+    connection.execute(
+        "UPDATE arrivals SET noted_at = NULL, last_failure = NULL, failed_at = NULL,
+             announced_after = (SELECT MAX(id) FROM journal_events)",
+        [],
+    )?;
     Ok(())
 }
