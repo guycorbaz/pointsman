@@ -524,7 +524,7 @@ fn a_destination_that_hangs_holds_nothing_else_up() {
     // The fake holds its plan only while it decides: the wait is in the operation.
     world.files.plan(move |op, path| {
         let hangs = op == Op::Size && is_in(path, "one") && !free.load(Ordering::SeqCst);
-        hangs.then_some(Fault::Slow(Duration::from_secs(2)))
+        hangs.then_some(Fault::Slow(TOO_LONG * 2))
     });
     let mut watch = world.executor.watch();
     for _ in 0..4 {
@@ -618,7 +618,7 @@ fn a_copy_whose_removal_did_not_answer_waits_for_it() {
     let (world, _, routing) = delivered(HOUR, "");
     look(&world);
     world.files.plan(|op, _| {
-        let slow = Fault::Slow(TIMING.page * 2);
+        let slow = Fault::Slow(PAST_A_PAGE);
         (op == Op::SetAside).then_some(slow)
     });
     let choices = [("one", CopyChoice::Remove), ("two", CopyChoice::Leave)];

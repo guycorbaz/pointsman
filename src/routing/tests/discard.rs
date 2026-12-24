@@ -258,7 +258,7 @@ fn nothing_is_discarded_while_a_copy_may_still_arrive_or_go() {
     let document = partly_deliver_then_allow(&mut world);
     world
         .files
-        .plan(|op, _| (op == Op::SetAside).then_some(Fault::Slow(Duration::from_millis(600))));
+        .plan(|op, _| (op == Op::SetAside).then_some(Fault::Slow(PAST_A_PAGE)));
     let answer = world.discard_with(&document, &[]);
     assert!(matches!(answer, DiscardAnswer::RemovalFailed(_)));
     let answer = world.discard_with(&document, &[]);
@@ -282,7 +282,7 @@ fn the_same_discard_from_two_pages_runs_once() {
     let document = partly_deliver_then_allow(&mut world);
     world
         .files
-        .plan(|op, _| (op == Op::SetAside).then_some(Fault::Slow(Duration::from_millis(150))));
+        .plan(|op, _| (op == Op::SetAside).then_some(Fault::Slow(A_WHILE)));
     let desk = world.executor.desk();
     let running = {
         let (desk, document) = (desk.clone(), document.clone());
