@@ -28,10 +28,10 @@ When new documents arrive in a queue, the administrator gets one email that says
 **Emails about new documents**
 
 - **E10-REQ-19 — Arrival email switched:** The configurator shall let the administrator turn the email about new documents on or off.
-- **E10-REQ-20 — Arrival email:** WHEN intake takes a new document into a queue, Pointsman shall send an email that states how many documents wait.
+- **E10-REQ-20 — Arrival email:** WHEN an intake cycle ends with new documents in a queue, Pointsman shall send an email that states how many documents wait.
 - **E10-REQ-21 — Pause between arrival emails:** Pointsman shall send at most one arrival email within the pause that the administrator sets.
 - **E10-REQ-22 — Arrivals during the pause:** WHEN the pause ends, Pointsman shall announce in one email the documents that arrived during it.
-- **E10-REQ-23 — Nothing left to announce:** IF no document waits when an arrival email is due, THEN Pointsman shall send none.
+- **E10-REQ-23 — Nothing left to announce:** IF none of the documents that arrived since the last arrival email still waits, THEN Pointsman shall send no arrival email.
 
 **Pages**
 

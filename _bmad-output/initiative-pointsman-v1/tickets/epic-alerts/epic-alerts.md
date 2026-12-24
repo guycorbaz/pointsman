@@ -43,10 +43,11 @@ The administrator learns by email of a failed route and of new documents to tria
 
 ### Mail server
 
-- **E10-REQ-01 — Mail settings in both forms:** The configurator and the TOML file shall carry the mail server, its port, its security, the user name, the sender and the recipient.
+- **E10-REQ-01 — Mail settings in both forms:** The configurator and the TOML file shall carry the mail server, its port, its security (TLS or STARTTLS), the user name, the sender and the recipient.
 - **E10-REQ-02 — Password kept apart:** Pointsman shall keep the mail password out of every configuration revision and every export.
 - **E10-REQ-03 — Password entered:** The web UI shall let the administrator set, replace or remove the mail password without showing the stored one.
-- **E10-REQ-04 — Test email:** WHEN the administrator asks for a test email, Pointsman shall send one to the recipient and show whether the mail server accepted it.
+- **E10-REQ-04 — Test email:** WHEN the administrator asks for a test email, Pointsman shall send one to the recipient.
+- **E10-REQ-36 — Test accepted:** WHEN the mail server accepts the test email, the web UI shall say so.
 - **E10-REQ-05 — Test refused:** IF the mail server refuses the test email or does not answer, THEN the web UI shall show the reason.
 - **E10-REQ-06 — No mail server:** WHERE no mail server is configured, Pointsman shall send no email.
 - **E10-REQ-07 (INV-13) — One outbound connection:** Pointsman shall open no outbound connection other than to the configured mail server.
@@ -62,33 +63,36 @@ The administrator learns by email of a failed route and of new documents to tria
 - **E10-REQ-14 — Sent again:** IF the mail server refuses an email or does not answer, THEN Pointsman shall try again every minute until the server accepts it.
 - **E10-REQ-15 — Kept over a restart:** IF Pointsman stops before an email is sent, THEN Pointsman shall send it after the next start.
 - **E10-REQ-16 — Incident closed meanwhile:** IF an incident closes before its email is sent, THEN Pointsman shall not send that email.
-- **E10-REQ-17 (OKR-4) — Sending recorded:** WHEN the mail server accepts an email, the journal shall record the kind of the email and the time.
-- **E10-REQ-18 — Trouble shown:** WHILE an email waits after a failed attempt, the web UI shall show the number of waiting emails and the reason of the last failure.
+- **E10-REQ-17 (OKR-4) — Sending recorded:** WHEN the mail server accepts an email, the journal shall record the time with the kind of the email and its incident.
+- **E10-REQ-18 — Waiting emails shown:** WHILE an email waits after a failed attempt, the web UI shall show the number of waiting emails.
+- **E10-REQ-37 — Failure told:** WHILE an email waits after a failed attempt, the web UI shall show the reason of the last failure.
 
 ### Link to Pointsman
 
 - **E10-REQ-31 — Address of Pointsman:** The configurator and the TOML file shall carry an optional address under which people open Pointsman.
 - **E10-REQ-32 — Link in the emails:** WHERE that address is set, each email shall hold one link to the page that shows what the email reports.
-- **E10-REQ-33 (INV-14) — Link without identifier:** The link shall lead to a page about all documents, and hold no identifier of a document or an incident.
-- **E10-REQ-34 — Address refused:** IF the address is not an http or https address without user name and password, THEN Pointsman shall refuse the configuration.
+- **E10-REQ-33 (INV-14) — Link without identifier:** The link shall hold no identifier of a document or an incident.
+- **E10-REQ-34 — Address refused:** IF the address is not an http or https address, THEN Pointsman shall refuse the configuration.
+- **E10-REQ-38 — No secret in the address:** IF the address holds a user name or a password, THEN Pointsman shall refuse the configuration.
 
 ### Emails about new documents
 
 - **E10-REQ-19 — Arrival email switched:** The configurator shall let the administrator turn the email about new documents on or off.
-- **E10-REQ-20 — Arrival email:** WHEN intake takes a new document into a queue, Pointsman shall send an email that states how many documents wait.
+- **E10-REQ-20 — Arrival email:** WHEN an intake cycle ends with new documents in a queue, Pointsman shall send an email that states how many documents wait.
 - **E10-REQ-21 — Pause between arrival emails:** Pointsman shall send at most one arrival email within the pause that the administrator sets.
 - **E10-REQ-22 — Arrivals during the pause:** WHEN the pause ends, Pointsman shall announce in one email the documents that arrived during it.
-- **E10-REQ-23 — Nothing left to announce:** IF no document waits when an arrival email is due, THEN Pointsman shall send none.
+- **E10-REQ-23 — Nothing left to announce:** IF none of the documents that arrived since the last arrival email still waits, THEN Pointsman shall send no arrival email.
 
 ### Digest
 
-- **E10-REQ-24 — Days and hour:** The configurator shall let the administrator choose the days of the week and the hour of the digest.
-- **E10-REQ-25 — Digest sent:** WHEN a chosen day reaches the chosen hour, Pointsman shall send one digest to the recipient.
-- **E10-REQ-26 (INV-14) — Digest content:** The digest shall state, for each kind, the number of waiting documents, of files present but not taken and of open incidents.
+- **E10-REQ-24 — Days and time:** The configurator shall let the administrator choose the days of the week and the time of the digest.
+- **E10-REQ-35 — No day chosen:** WHERE no day is chosen, Pointsman shall send no digest.
+- **E10-REQ-25 — Digest sent:** WHEN a chosen day reaches the chosen time, Pointsman shall send one digest to the recipient.
+- **E10-REQ-26 (INV-14) — Digest content:** The digest shall state the number of waiting documents, of files present but not taken, and of open incidents of each kind.
 - **E10-REQ-27 — Nothing waits:** WHEN a digest is due and nothing waits, Pointsman shall send a digest that says so.
 - **E10-REQ-28 (INV-14) — No age:** The digest shall carry no age of a waiting document.
 - **E10-REQ-29 — Missed digest:** IF Pointsman was stopped at the time of one or more digests, THEN Pointsman shall send one digest after the start.
-- **E10-REQ-30 — Alert settings in both forms:** The configurator and the TOML file shall carry the chosen kinds, the arrival email with its pause, the digest days and hour, and the language.
+- **E10-REQ-30 — Alert settings in both forms:** The configurator and the TOML file shall carry the chosen kinds, the arrival email with its pause, the digest days and time, and the language.
 
 ## Story Coverage Matrix
 

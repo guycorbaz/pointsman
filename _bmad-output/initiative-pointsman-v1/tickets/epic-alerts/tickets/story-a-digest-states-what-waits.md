@@ -27,13 +27,14 @@ On the days and at the hour that the administrator chose, one email states, per 
 
 **Digest**
 
-- **E10-REQ-24 — Days and hour:** The configurator shall let the administrator choose the days of the week and the hour of the digest.
-- **E10-REQ-25 — Digest sent:** WHEN a chosen day reaches the chosen hour, Pointsman shall send one digest to the recipient.
-- **E10-REQ-26 (INV-14) — Digest content:** The digest shall state, for each kind, the number of waiting documents, of files present but not taken and of open incidents.
+- **E10-REQ-24 — Days and time:** The configurator shall let the administrator choose the days of the week and the time of the digest.
+- **E10-REQ-35 — No day chosen:** WHERE no day is chosen, Pointsman shall send no digest.
+- **E10-REQ-25 — Digest sent:** WHEN a chosen day reaches the chosen time, Pointsman shall send one digest to the recipient.
+- **E10-REQ-26 (INV-14) — Digest content:** The digest shall state the number of waiting documents, of files present but not taken, and of open incidents of each kind.
 - **E10-REQ-27 — Nothing waits:** WHEN a digest is due and nothing waits, Pointsman shall send a digest that says so.
 - **E10-REQ-28 (INV-14) — No age:** The digest shall carry no age of a waiting document.
 - **E10-REQ-29 — Missed digest:** IF Pointsman was stopped at the time of one or more digests, THEN Pointsman shall send one digest after the start.
-- **E10-REQ-30 — Alert settings in both forms:** The configurator and the TOML file shall carry the chosen kinds, the arrival email with its pause, the digest days and hour, and the language.
+- **E10-REQ-30 — Alert settings in both forms:** The configurator and the TOML file shall carry the chosen kinds, the arrival email with its pause, the digest days and time, and the language.
 
 **Pages**
 
