@@ -1,10 +1,10 @@
 ---
 title: "Pointsman v1 — Initiative PRD"
 template: prd
-version: 1.8.0
+version: 1.9.0
 status: final
 created: "2026-12-11"
-updated: "2026-12-12"
+updated: "2026-12-24"
 sources:
   - README.md
   - _bmad-output/party-mode/memories/product-team/memory.md
@@ -247,7 +247,7 @@ flowchart TD
 | **CAP-6 — Triage UI** | Queue view with preview, entries with descriptions, history, error page | E02, E04, E06 | OKR-1, OKR-3 |
 | **CAP-7 — Configuration** | Configuration revisions in the database; web configurator with validation and TOML import and export (E02), extended by each epic's settings; dry run on a document, revision history with rollback, removal rules (E05) | E02, E05 | OKR-3, OKR-5 |
 | **CAP-8 — Access** | Configurable users, login, two roles, two triagers at once, per-queue access rights, security events | E06 | OKR-1 |
-| **CAP-9 — Alerts** | Content-free error emails and digest of pending work; kind and count only, no age (INV-14, OQ-18) | E10 | OKR-4 |
+| **CAP-9 — Alerts** | Content-free emails about errors and about new documents to triage, and a digest of pending work; kind and count only, no age (INV-14, OQ-18) | E10 | OKR-4 |
 | **CAP-10 — Languages** | UI in English and French | E06 | OKR-5 |
 | **CAP-11 — Agent access** (v2, parked) | MCP, one key per agent, local OCR, proposals of routes and file names that a person accepts | parked (E08) | OKR-3 |
 | **CAP-12 — Mailbox input** (v2, parked) | Forward-to mailbox as an input | parked (E09) | OKR-1 |
@@ -257,7 +257,7 @@ flowchart TD
 
 ## Epic map
 
-E01 to E07 and E10 make v1. E01 to E07 build in one linear chain, E01 → E02 → … → E07: E03 to E06 share the queue model, the configuration schema and the UI. Each epic that adds settings extends the web configurator and its validation in the same change, from E02 on. E08 and E09 (v2) are parked out of this initiative, with CAP-11, CAP-12 and the OKR-1 Excellent band, until a v2 initiative is created. **First epic: E01**: it needs nothing else, and every later epic ships through its pipeline. E02 then proves the promise on the real NAS, with real documents: routings before E06 are real, so E02 also carries the minimal duplicate guard and the nightly snapshot with its restore procedure. The epic the administrator is least sure of: **E05**. E06 was the heaviest and was split on 2026-12-12 (OQ-14): E06 keeps users, roles, per-queue access rights, security events and the journal export; **E10: Alerts** takes the alert emails, the digest and OKR-4, after E06. E10's place in the chain relative to E07, the epic tickets and `tickets.toml` follow at Sofia's next replan.
+E01 to E07 and E10 make v1. They build in one linear chain, E01 → E02 → E03 → E04 → E10 → E05 → E06 → E07 (2026-12-24: E10 moved before E05, after ten days of use of version 0.9.0): E03 to E06 share the queue model, the configuration schema and the UI. Each epic that adds settings extends the web configurator and its validation in the same change, from E02 on. E08 and E09 (v2) are parked out of this initiative, with CAP-11, CAP-12 and the OKR-1 Excellent band, until a v2 initiative is created. **First epic: E01**: it needs nothing else, and every later epic ships through its pipeline. E02 then proves the promise on the real NAS, with real documents: routings before E06 are real, so E02 also carries the minimal duplicate guard and the nightly snapshot with its restore procedure. The epic the administrator is least sure of: **E05**. E06 was the heaviest and was split on 2026-12-12 (OQ-14): E06 keeps users, roles, per-queue access rights, security events and the journal export; **E10: Alerts** takes the alert emails, the digest and OKR-4, after E06. E10's place in the chain relative to E07, the epic tickets and `tickets.toml` follow at Sofia's next replan.
 
 ### E01: Pipeline and skeleton
 - Owns CAP-13 (first cut).
@@ -336,11 +336,12 @@ Saved for this epic:
 - Split from E06 on 2026-12-12 (OQ-14).
 - Owns CAP-9.
 - Delivers content-free error emails and a digest of pending work that state only the kind and count of pending work (INV-14); the age of waiting documents shows in the interface only (OQ-18).
+- Delivers also, since 2026-12-24, an email that tells how many documents wait when new ones arrived, a test email, a choice of the kinds of incident that send an email, and an optional link to Pointsman in each email.
 - Done when a failed route while nobody watches reaches the administrator by email within the OKR-4 band.
-- Moves OKR-4. Needs E03 (incidents), E06.
+- Moves OKR-4. Needs E03 (incidents). Built before E05 and E06 (2026-12-24): until E06 brings users, the emails go to one recipient address of the configuration.
 
 Saved for this epic:
-- One email per incident, not one per scan cycle; the digest frequency is configurable.
+- One email per incident, not one per scan cycle; the digest goes out on chosen days of the week, also when nothing waits; at most one email about new documents per pause.
 - The digest carries no age of waiting documents; INV-14 stays as written (OQ-18).
 
 ### E07: Install for others
