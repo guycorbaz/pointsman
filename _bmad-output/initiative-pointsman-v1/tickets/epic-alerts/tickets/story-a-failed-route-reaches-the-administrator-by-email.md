@@ -12,7 +12,7 @@ context:
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md
 after: [3.3]
-refined: false
+refined: true
 hitl: true
 risk: medium
 ---
@@ -110,8 +110,9 @@ Verify: On the NAS, set the mail server, the password and the address of Pointsm
 
 - Assumption: the person enters the password on the NAS trial; that is the step done by hand.
 - Assumption: the automated tests send to a mail server that runs inside the test, never to a real one.
-- Assumption: a refused test email opens no incident.
+- Decision (2026-12-24): a refused test email opens no incident.
 - Assumption: this story amends `contract.yaml` in the same change: the shape of `[smtp]` and `[alerts]`, and the event `alert.sent`.
 - Assumption: Pointsman sends no email without encryption.
-- Decision (2026-12-24): without another choice, the kinds "route not completed" and "undo incomplete" send an email.
+- Decision (2026-12-24): without another choice, the kinds "route not completed", "undo incomplete", "snapshot failed" and "copy not taken" send an email.
+- Decision (2026-12-24): no mock-up of the mail settings; the plan of this story places the fields in the settings form of E02.
 - Assumption: the link of an incident email leads to the incident page, and the one of a test email to the overview.

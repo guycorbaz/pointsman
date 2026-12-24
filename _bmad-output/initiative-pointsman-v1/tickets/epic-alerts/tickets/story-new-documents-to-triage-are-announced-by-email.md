@@ -12,7 +12,7 @@ context:
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md
 after: [1]
-refined: false
+refined: true
 hitl: false
 risk: low
 ---
@@ -50,8 +50,9 @@ When new documents arrive in a queue, the administrator gets one email that says
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E10-REQ-19 | Arrival email off, a file arrives | No email | Automated test |
+| E10-REQ-19 | Arrival email off, a file arrives; a configuration that does not name the setting | No email; the arrival email is on | Automated test |
 | E10-REQ-20 | Arrival email on, one file arrives | One email with the count of waiting documents and no name | Automated test |
+| Held and returned | A duplicate is held; a routed document returns after an undo | One email for the held one; none for the returned one | Automated test |
 | E10-REQ-21, 22 | Five files arrive during the pause | No email during the pause, one at its end | Automated test |
 | E10-REQ-23 | The new documents are routed before the email is due, while older ones wait | No email | Automated test |
 | Restart | Pointsman restarts during the pause | The email leaves at the end of the pause | Automated test |
@@ -73,3 +74,5 @@ Verify: Turn the arrival email on with a short pause and drop one file: one emai
 - Decision (2026-12-24): a held document counts as a document that waits, and a document that returns to its queue after an undo is not a new document.
 - Assumption: the arrival email is built when it is sent, so it shows the count of that moment; an email that is due survives a restart.
 - Decision (2026-12-24): the pause is 60 minutes unless the administrator sets another one.
+- Decision (2026-12-24): the arrival email is on unless the administrator turns it off.
+- Decision (2026-12-24): a document held as a duplicate is announced as a new document, because it asks for a decision; a document that returns to its queue after a discard is undone is not new.

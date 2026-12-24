@@ -13,7 +13,7 @@ companions:
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml
-refined: false
+refined: true
 risk: medium
 ---
 
@@ -137,7 +137,7 @@ The administrator learns by email of a failed route and of new documents to tria
 - Decision (2026-12-24): the mail settings page has a button that sends a test email.
 - Decision (2026-12-24): the language of the emails is a setting, English or French.
 - Decision (2026-12-24): the administrator approves a split into stories in the order S1, S2, S3; S2 was added the same day.
-- Decision (2026-12-24): without another choice, an incident sends an email when a route did not complete or an undo is incomplete; the other five kinds are off until the administrator turns them on.
+- Decision (2026-12-24): without another choice, an incident sends an email when a route did not complete, an undo is incomplete, the nightly snapshot failed or a copy was not taken in time; the other three kinds are off until the administrator turns them on.
 - Decision (2026-12-24): the pause between two arrival emails is 60 minutes unless the administrator sets another one.
 - Decision (2026-12-24): the digest goes out on Monday and Thursday at 07:00 unless the administrator chooses other days or another hour.
 - Decision (2026-12-24): an optional setting holds the address of Pointsman; with it, each email holds a link to the incident page or to the overview, never to one document. A link names nothing, so INV-14 holds. The address itself leaves the network inside the email.
@@ -145,8 +145,12 @@ The administrator learns by email of a failed route and of new documents to tria
 - Decision (2026-12-24): the administrator confirms that the digest also counts the open incidents, per kind (E10-REQ-26); S3 amends spine AD-16 in the same change.
 - Decision (2026-12-24): the administrator confirms one digest after a stop, for all the missed times (E10-REQ-29).
 - Decision (2026-12-24): a held document counts as waiting, and a document that returns after an undo is not new.
-- Assumption: no epic PRD, UX or architecture run for E10; the initiative PRD, the spine (AD-3, AD-5, AD-16) and E02's settings form settle the behaviour, and each story's plan settles its screens and its migration.
-- Assumption: the time of the digest is read in the time zone of the nightly snapshot.
+- Decision (2026-12-24): a document held as a duplicate is announced as a new document, because it asks for a decision; a document that returns to its queue after a discard is undone is not new.
+- Decision (2026-12-24): the email about new documents is on unless the administrator turns it off; without a mail server it sends nothing (E10-REQ-06).
+- Decision (2026-12-24): a refused test email opens no incident; the page shows the reason (E10-REQ-05).
+- Decision (2026-12-24): the administrator approves the requirements and the three stories; the build of S1 waits for a separate agreement.
+- Decision (2026-12-24): no epic PRD, UX or architecture run for E10, and no mock-up of the mail settings; the initiative PRD, the spine (AD-3, AD-5, AD-16) and E02's settings form settle the behaviour, and each story's plan settles its screens and its migration.
+- Decision (2026-12-24): the time of the digest is read in the time zone of the nightly snapshot, the one of the system.
 - Assumption: Pointsman sends no email without encryption; the security is TLS or STARTTLS (E10-REQ-01).
 - Assumption: an arrival email goes out at the end of an intake cycle, so that a scanned batch taken in one cycle is announced once (E10-REQ-20).
 - Assumption: several stories carry E10-REQ-30, each for its own settings.

@@ -12,7 +12,7 @@ context:
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md
   - _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md
 after: [1, 2]
-refined: false
+refined: true
 hitl: false
 risk: low
 ---
@@ -75,4 +75,5 @@ Verify: Choose today and the next minute: the digest arrives, with the counts th
 ## Notes
 
 - Decision (2026-12-24): the digest goes out on Monday and Thursday at 07:00 unless the administrator chooses otherwise.
+- Decision (2026-12-24): the time of the digest is read in the time zone of the system, as the nightly snapshot does.
 - Assumption: the digest is built at the time it is sent, so a late one shows the present counts.
