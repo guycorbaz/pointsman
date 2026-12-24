@@ -1,0 +1,117 @@
+/* The page of the project on GitHub Pages. It loads nothing from elsewhere. */
+:root {
+  --surface: #f6f6f3;
+  --surface-raised: #ffffff;
+  --ink: #1c1f23;
+  --ink-muted: #55606e;
+  --border: #d5d9de;
+  --primary: #1f5fad;
+  --primary-ink: #ffffff;
+  --primary-surface: #e7eff9;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font: 1.0625rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+a { color: var(--primary); }
+a:focus-visible, .button:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+.bar { background: var(--ink); color: var(--surface-raised); }
+.bar-inner, main, footer {
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 0 1.25rem;
+}
+.bar-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.5rem;
+  min-height: 3.25rem;
+}
+.bar a { color: inherit; text-decoration: none; padding: 0.5rem 0; }
+.bar a:hover { text-decoration: underline; }
+.bar .name { font-weight: 700; margin-right: auto; }
+
+.hero { padding: 3rem 0 1.5rem; }
+.hero h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.15; margin: 0 0 0.75rem; }
+.hero .lead { font-size: 1.25rem; max-width: 42rem; margin: 0 0 0.5rem; }
+.hero .origin { color: var(--ink-muted); font-style: italic; margin: 0 0 1.5rem; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.5rem 0; }
+.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.5rem 1.1rem;
+  border: 1px solid var(--primary);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+.button.primary { background: var(--primary); color: var(--primary-ink); }
+.button:hover { text-decoration: underline; }
+
+figure { margin: 2rem 0; }
+figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+figcaption { color: var(--ink-muted); font-size: 0.95rem; margin-top: 0.5rem; }
+
+h2 { font-size: 1.6rem; margin: 3rem 0 1rem; }
+
+.features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 1rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.features li {
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+.features strong { display: block; margin-bottom: 0.25rem; }
+
+pre {
+  overflow-x: auto;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  font: 0.95rem/1.5 var(--mono);
+}
+code { font-family: var(--mono); font-size: 0.95em; }
+
+.note {
+  padding: 0.9rem 1.15rem;
+  border-left: 4px solid var(--primary);
+  border-radius: 4px;
+  background: var(--primary-surface);
+}
+
+footer {
+  margin-top: 4rem;
+  padding-top: 1.5rem;
+  padding-bottom: 2.5rem;
+  border-top: 1px solid var(--border);
+  color: var(--ink-muted);
+  font-size: 0.95rem;
+}

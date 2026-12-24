@@ -39,7 +39,7 @@ The release workflow runs two more checks, which also run locally on any image:
 
 Pushing a tag `v0.Y.Z` or `v0.Y.Z-suffix` runs `.github/workflows/release.yml`: it builds the image, scans it, smoke-tests it, then pushes that same image to Docker Hub as `gcorbaz/pointsman:<tag without v>` and creates a GitHub pre-release.
 
-- Update the chapters of `docs/manual/` that the release changes, and attach the PDF to the GitHub release as `pointsman-manual-<version>.pdf`. `README.md` links to that PDF twice: set the new version there.
+- Update the chapters of `docs/manual/` that the release changes, and attach the PDF to the GitHub release as `pointsman-manual-<version>.pdf`. `README.md` links to that PDF twice: set the new version there. The site (`site/index.html`, `site/fr/index.html`) links to it twice in each language: set the version there too; `.github/workflows/pages.yml` publishes `site/` to GitHub Pages on each push to `main`.
 - `version` in `Cargo.toml` must equal the tag without its suffix, or the smoke test fails and nothing is pushed.
 - Only `0.x` versions are released, and `latest` is never pushed.
 - A pushed tag publishes publicly: push one only with the administrator's agreement.

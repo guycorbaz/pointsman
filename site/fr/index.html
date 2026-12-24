@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pointsman — aiguiller chaque fichier entrant d'un seul choix</title>
+<meta name="description" content="Pointsman surveille un dossier d'arrivée et envoie chaque fichier entrant vers un ou plusieurs dossiers de destination, d'un seul choix, depuis le navigateur.">
+<link rel="stylesheet" href="../style.css">
+<link rel="alternate" hreflang="en" href="../">
+</head>
+<body>
+<header class="bar">
+  <nav class="bar-inner" aria-label="Site">
+    <a class="name" href="./">Pointsman</a>
+    <a href="#features">Ce qu'il fait</a>
+    <a href="#install">Installer</a>
+    <a href="#documentation">Documentation</a>
+    <a href="https://github.com/guycorbaz/pointsman">GitHub</a>
+    <a href="../" lang="en" hreflang="en">English</a>
+  </nav>
+</header>
+<main>
+  <section class="hero">
+    <h1>Aiguiller chaque fichier entrant d'un seul choix</h1>
+    <p class="lead">Pointsman surveille un dossier d'arrivée, montre chaque document avec un aperçu, et le copie dans tous les dossiers de l'itinéraire que vous choisissez.</p>
+    <p class="origin">Un « pointsman » est l'aiguilleur : le cheminot qui manœuvre les aiguilles et envoie chaque train sur sa voie.</p>
+    <div class="actions">
+      <a class="button primary" href="#install">Installer avec Docker</a>
+      <a class="button" href="https://github.com/guycorbaz/pointsman/releases/download/v0.10.0/pointsman-manual-0.10.0.pdf">Manuel d'utilisation (PDF, en anglais)</a>
+      <a class="button" href="https://github.com/guycorbaz/pointsman">Code source</a>
+    </div>
+    <figure>
+      <img src="../images/queue.png" width="2200" height="1520" alt="Une file de Pointsman : l'aperçu d'un document numérisé à gauche, et les entrées à choisir à droite.">
+      <figcaption>Un document, un choix : chaque entrée est un itinéraire vers une ou plusieurs destinations. Les pages de Pointsman existent aussi en français.</figcaption>
+    </figure>
+  </section>
+
+  <section id="features">
+    <h2>Ce qu'il fait</h2>
+    <ul class="features">
+      <li><strong>Files et entrées</strong>Les fichiers des dossiers d'arrivée attendent dans des files. Choisir une entrée copie le document dans chaque destination de son itinéraire ; une entrée peut aussi ouvrir une autre file, pour un second choix.</li>
+      <li><strong>Dossiers choisis sur le disque</strong>Une destination peut contenir un dossier par projet ou par client. Vous choisissez le dossier de chaque document parmi ceux qui existent à ce moment.</li>
+      <li><strong>Copies vérifiées</strong>Chaque copie est vérifiée avant de recevoir son nom, et aucun fichier n'est jamais écrasé. Un envoi qui échoue se termine plus tard, sans seconde livraison.</li>
+      <li><strong>Pas de doublon silencieux</strong>Un document dont le contenu a déjà été pris est retenu jusqu'à ce qu'une personne confirme.</li>
+      <li><strong>Rien n'est définitif</strong>Un envoi erroné s'annule depuis l'historique, et un document écarté peut revenir.</li>
+      <li><strong>Les problèmes sont signalés</strong>Les envois ratés et les copies que personne n'a prises à temps attendent sur une page jusqu'à ce que quelqu'un les règle.</li>
+      <li><strong>Alertes par courriel</strong>Pointsman peut envoyer un courriel quand un envoi échoue ou quand de nouveaux documents attendent, et un résumé les jours que vous choisissez. Un courriel ne nomme jamais un document.</li>
+      <li><strong>Sauvegarde et conservation</strong>Chaque nuit, Pointsman écrit un instantané cohérent de ses données. Il peut ensuite supprimer les originaux passé le délai que vous fixez ; c'est désactivé au départ.</li>
+      <li><strong>Vos données restent chez vous</strong>Pointsman tourne sur votre machine ou votre NAS. Sa seule connexion sortante va au serveur de courriel que vous configurez.</li>
+      <li><strong>Deux langues</strong>Les pages sont en français et en anglais, avec une aide pour chaque réglage.</li>
+    </ul>
+    <figure>
+      <img src="../images/incidents.png" width="1600" height="649" alt="La page des incidents de Pointsman, qui liste ce qui s'est mal passé et ce qu'il faut faire.">
+      <figcaption>Ce qui s'est mal passé attend sur une seule page.</figcaption>
+    </figure>
+  </section>
+
+  <section id="install">
+    <h2>Installer</h2>
+    <p>Pointsman tourne dans un conteneur Docker, <code>gcorbaz/pointsman</code> sur Docker Hub. Il se configure dans le navigateur, ou avec un fichier TOML.</p>
+    <ol>
+      <li>Copiez <a href="https://github.com/guycorbaz/pointsman/blob/main/compose.yaml"><code>compose.yaml</code></a> et <a href="https://github.com/guycorbaz/pointsman/blob/main/.env.example"><code>.env.example</code></a> dans un dossier.</li>
+      <li>Renommez <code>.env.example</code> en <code>.env</code> et remplissez-le : la version, le compte propriétaire des dossiers, le dossier des données et le dossier partagé qui contient vos documents.</li>
+      <li>Démarrez le conteneur :
+<pre><code>docker compose up -d</code></pre></li>
+      <li>Ouvrez <code>http://&lt;serveur&gt;:8080</code> dans un navigateur.</li>
+    </ol>
+    <p>Le manuel explique chaque réglage, les droits des dossiers et la première configuration.</p>
+    <p class="note"><strong>État : début de développement, en service.</strong> Il n'y a pas encore de connexion par mot de passe : quiconque atteint la page peut tout faire. Gardez Pointsman sur un réseau de confiance.</p>
+  </section>
+
+  <section id="documentation">
+    <h2>Documentation</h2>
+    <p>La documentation est en anglais.</p>
+    <ul>
+      <li><a href="https://github.com/guycorbaz/pointsman/releases/download/v0.10.0/pointsman-manual-0.10.0.pdf">Manuel d'utilisation (PDF)</a> : installation, configuration, usage quotidien, administration et dépannage.</li>
+      <li><a href="https://github.com/guycorbaz/pointsman/blob/main/docs/configuration.md">Référence de la configuration</a></li>
+      <li><a href="https://github.com/guycorbaz/pointsman/blob/main/docs/destination-contract.md">Contrat des destinations</a>, pour les applications qui reçoivent des fichiers</li>
+      <li><a href="https://github.com/guycorbaz/pointsman/blob/main/docs/backup-and-restore.md">Sauvegarde et restauration</a></li>
+      <li><a href="https://github.com/guycorbaz/pointsman/blob/main/docs/journal.md">Journal</a></li>
+      <li><a href="https://github.com/guycorbaz/pointsman/releases">Versions</a> et <a href="https://hub.docker.com/r/gcorbaz/pointsman">Docker Hub</a></li>
+    </ul>
+  </section>
+</main>
+<footer>
+  <p>Pointsman est un logiciel libre, sous licence MIT ou Apache 2.0, à votre choix. Cette page ne charge rien depuis d'autres sites et ne dépose aucun cookie.</p>
+</footer>
+</body>
+</html>
