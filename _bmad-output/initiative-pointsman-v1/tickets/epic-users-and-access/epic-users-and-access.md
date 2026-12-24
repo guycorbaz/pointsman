@@ -57,3 +57,4 @@ Each user triages under their own login, sees only the queues the administrator 
 
 - Decision (2026-12-11): per-queue access rights are in v1 (OQ-7 settled).
 - Decision (2026-12-12): E06 is split; it keeps users, roles, per-queue rights, security events and the journal export, and E10 takes alerts (OQ-14, OQ-15). The Done when is John's proposal, adopted at Sofia's replan.
+- Decision (2026-12-24): E10 is built before this epic, with one recipient address in the configuration; this epic decides who receives the alert emails once users exist.
