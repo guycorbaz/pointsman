@@ -1,7 +1,11 @@
 //! The whole configuration with one change, as a text for the one validator.
 
 use super::canonical::{self, Writer};
-use super::{Config, Destination, Entry, Fields, Finding, Input, Queue};
+use super::{AlertSettings, Config, Destination, Entry, Fields, Finding, Input, Queue};
+
+/// The field of the settings form that holds the kinds of incident: one value for each box
+/// that is ticked, and an empty one that tells that the form shows the boxes.
+pub const KINDS: &str = "alerts.kinds";
 
 /// The kinds of configured objects, in the order of the text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,9 +46,15 @@ pub fn locate(path: &str) -> Option<(Kind, usize, &str)> {
 /// A configuration being changed. The objects that a change leaves alone keep their
 /// canonical text, so they keep their values and their order.
 pub struct Draft {
+    /// The line of the address of Pointsman, when there is one.
+    address: String,
     store: String,
     snapshot: String,
     journal: String,
+    /// The table of the mail server, when there is one.
+    smtp: String,
+    /// The table of the alerts, unless it holds only defaults.
+    alerts: String,
     /// By kind, in the order of [`Kind::ALL`].
     objects: [Vec<Object>; 4],
 }
@@ -91,9 +101,12 @@ impl Draft {
             text: canonical::entry(entry),
         };
         Self {
+            address: canonical::address(config.address.as_deref()),
             store: canonical::store(&config.store),
             snapshot: canonical::snapshot(&config.snapshot),
             journal: canonical::journal(&config.journal),
+            smtp: canonical::smtp(config.smtp.as_ref()),
+            alerts: canonical::alerts(&config.alerts),
             objects: [
                 config.destinations.iter().map(destination).collect(),
                 config.queues.iter().map(queue).collect(),
@@ -105,7 +118,17 @@ impl Draft {
 
     pub fn to_toml(&self) -> String {
         let objects = self.objects.iter().flatten();
-        let mut text = canonical::schema() + &self.store + &self.snapshot + &self.journal;
+        let mut text = canonical::schema();
+        for part in [
+            &self.address,
+            &self.store,
+            &self.snapshot,
+            &self.journal,
+            &self.smtp,
+            &self.alerts,
+        ] {
+            text += part;
+        }
         text.extend(objects.map(|object| object.text.as_str()));
         text
     }
@@ -163,8 +186,40 @@ impl Draft {
         neighbour.is_some()
     }
 
-    /// Replaces `[store]`, `[snapshot]` and `[journal]`.
+    /// Replaces the address of Pointsman, `[store]`, `[snapshot]`, `[journal]`, `[smtp]` and
+    /// `[alerts]`.
     pub fn set_settings(&mut self, fields: &Fields) {
+        let mut address = Writer(String::new());
+        fields.optional(&mut address, "address", "address");
+        self.address = address.0;
+        // Nothing filled in means no mail server. The security always has a choice.
+        let of_server = ["host", "port", "user", "sender", "recipient"];
+        let is_filled = |key: &&str| !fields.get(&format!("smtp.{key}")).trim().is_empty();
+        self.smtp = String::new();
+        if of_server.iter().any(is_filled) {
+            let mut smtp = Writer::table("[smtp]");
+            fields.optional(&mut smtp, "host", "smtp.host");
+            fields.number(&mut smtp, "port", "smtp.port");
+            fields.optional(&mut smtp, "security", "smtp.security");
+            fields.optional(&mut smtp, "user", "smtp.user");
+            fields.optional(&mut smtp, "sender", "smtp.sender");
+            fields.optional(&mut smtp, "recipient", "smtp.recipient");
+            self.smtp = smtp.0;
+        }
+        let mut alerts = Writer::table("[alerts]");
+        // A form that shows the kinds always sends the field, also with no box ticked.
+        if fields.has(KINDS) {
+            let kinds = fields.every(KINDS).filter(|kind| !kind.is_empty());
+            alerts.strings("kinds", kinds);
+        }
+        fields.optional(&mut alerts, "language", "alerts.language");
+        // As the canonical text: nothing while every value is the default one.
+        let default = canonical::alerts(&AlertSettings::default());
+        let written = super::parse_toml(&format!("schema = 1{}", alerts.0), &[]);
+        self.alerts = match written {
+            Ok(checked) if canonical::alerts(&checked.config.alerts) == default => String::new(),
+            _ => alerts.0,
+        };
         let mut store = Writer::table("[store]");
         fields.number(&mut store, "min_free_mb", "store.min_free_mb");
         fields.flag(&mut store, "purge", "store.purge");
@@ -276,7 +331,28 @@ mod tests {
             )
             .replace("[\"*.tmp\"]", "[\"*.tmp\", \" a b\", \"\\\"q\\\"\"]")
             .replace("Scanned documents", "« Scans » \\\"x\\\" \\\\ '''");
-        let config = parse(&text).unwrap();
+        let mail = "\n[smtp]\nhost = \"mail.example.org\"\nport = 465\nsecurity = \"tls\"\n\
+                    user = \"mailer \\\"x\\\"\"\nsender = \"pointsman@example.org\"\n\
+                    recipient = \"admin@example.org\"\n\n[alerts]\nkinds = [\"purge_failed\"]\n\
+                    language = \"fr\"\n";
+        let with_mail = text
+            .replace(
+                "schema = 1\n",
+                "schema = 1\naddress = \"https://pointsman.example.org\"\n",
+            )
+            .replacen(
+                "\n\n[[destination]]",
+                &format!("\n{mail}\n[[destination]]"),
+                1,
+            );
+        assert_ne!(with_mail, text);
+        for text in [text, with_mail] {
+            a_form_changes_nothing(&text);
+        }
+    }
+
+    fn a_form_changes_nothing(text: &str) {
+        let config = parse(text).unwrap();
         let mut draft = Draft::new(&config);
         draft.set_settings(&Fields::of_settings(&config));
         for (index, destination) in config.destinations.iter().enumerate() {
@@ -287,6 +363,106 @@ mod tests {
         draft.replace(Kind::Entry, 0, &Fields::from(&config.entries[0]));
         assert_eq!(parse(&draft.to_toml()).unwrap(), config);
         assert_eq!(draft.to_toml(), to_canonical_toml(&config));
+    }
+
+    /// What the settings form sends for the emails, and the configuration that it gives.
+    #[test]
+    fn the_settings_form_sets_and_removes_the_mail_server_and_the_kinds() {
+        let saved = |config: &Config, typed: &[(&str, &str)]| {
+            let mut draft = Draft::new(config);
+            draft.set_settings(&fields(typed));
+            parse(&draft.to_toml())
+        };
+        let server = [
+            ("smtp.host", " mail.example.org "),
+            ("smtp.security", "starttls"),
+            ("smtp.sender", "pointsman@example.org"),
+            ("smtp.recipient", "admin@example.org"),
+        ];
+        let config = saved(&Config::default(), &server).unwrap();
+        let smtp = config.smtp.clone().unwrap();
+        assert_eq!((smtp.host.as_str(), smtp.port), ("mail.example.org", 587));
+        // A form that does not show the kinds leaves the defaults.
+        assert_eq!(config.alerts, AlertSettings::default());
+        assert!(!to_canonical_toml(&config).contains("[alerts]"));
+
+        // One empty value tells that the boxes were shown, and none ticked.
+        let none = saved(&config, &[(KINDS, "")]).unwrap();
+        assert!(none.alerts.kinds.is_empty());
+        // Nothing of the mail server filled in: there is none any more.
+        assert_eq!(none.smtp, None);
+        let two = [
+            (KINDS, ""),
+            (KINDS, "purge_failed"),
+            (KINDS, "snapshot_failed"),
+        ];
+        let chosen = saved(&config, &two).unwrap().alerts;
+        assert_eq!(chosen.kinds, ["snapshot_failed", "purge_failed"]);
+
+        // The security alone, which always has a choice, makes no mail server.
+        let only_choice = saved(&config, &[("smtp.security", "tls")]).unwrap();
+        assert_eq!(only_choice.smtp, None);
+
+        for (typed, expected) in [
+            (
+                vec![("smtp.host", "mail.example.org")],
+                vec![
+                    (Code::KeyMissing, "smtp.recipient"),
+                    (Code::KeyMissing, "smtp.sender"),
+                ],
+            ),
+            (
+                vec![("smtp.sender", "a@example.org")],
+                vec![
+                    (Code::KeyMissing, "smtp.host"),
+                    (Code::KeyMissing, "smtp.recipient"),
+                ],
+            ),
+            (
+                vec![("smtp.port", "25")],
+                vec![
+                    (Code::KeyMissing, "smtp.host"),
+                    (Code::KeyMissing, "smtp.recipient"),
+                    (Code::KeyMissing, "smtp.sender"),
+                ],
+            ),
+            (
+                [&server[..], &[("smtp.recipient", "nobody")]].concat(),
+                vec![(Code::EmailInvalid, "smtp.recipient")],
+            ),
+            (
+                vec![("address", "pointsman.example.org")],
+                vec![(Code::AddressInvalid, "address")],
+            ),
+            (
+                vec![("address", "https://a:b@pointsman.example.org")],
+                vec![(Code::AddressCredentials, "address")],
+            ),
+            (
+                vec![(KINDS, "everything")],
+                vec![(Code::ValueAllowed, "alerts.kinds[0]")],
+            ),
+            (
+                vec![("alerts.language", "de")],
+                vec![(Code::ValueAllowed, "alerts.language")],
+            ),
+        ] {
+            // The later value of a field given twice is the one of the form.
+            let typed: Vec<_> = typed
+                .iter()
+                .enumerate()
+                .filter(|(index, (name, _))| {
+                    name == &KINDS || !typed[index + 1..].iter().any(|(later, _)| later == name)
+                })
+                .map(|(_, field)| *field)
+                .collect();
+            let findings = saved(&Config::default(), &typed).unwrap_err();
+            let found: Vec<_> = findings
+                .iter()
+                .map(|it| (it.code, it.path.as_str()))
+                .collect();
+            assert_eq!(found, expected, "{typed:?}");
+        }
     }
 
     #[test]

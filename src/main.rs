@@ -1,3 +1,4 @@
+mod alerts;
 mod auth;
 mod cli;
 mod config;
@@ -25,6 +26,7 @@ use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 
+use alerts::Alerts;
 use intake::Intake;
 use jobs::Jobs;
 use routing::Executor;
@@ -139,8 +141,10 @@ async fn serve(
 
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?;
     tracing::info!(port, version = env!("CARGO_PKG_VERSION"), "listening");
+    let alerts = Alerts::new(store.clone());
     let router = web::router(store, intake.monitor(), executor.desk());
     let tasks = [
+        Task::start(alerts)?,
         Task::start(intake)?,
         Task::start(jobs)?,
         Task::start(executor.watch())?,

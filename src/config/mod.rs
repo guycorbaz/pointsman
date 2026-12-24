@@ -18,9 +18,10 @@ use sha2::{Digest, Sha256};
 use toml::de::DeTable;
 
 use crate::files::hex;
+use crate::i18n::Language;
 
 pub use canonical::to_canonical_toml;
-pub use draft::{Draft, Kind, locate};
+pub use draft::{Draft, KINDS, Kind, locate};
 pub use finding::{Code, Finding, Severity, quote};
 pub use folders::{check_folders, mount_id};
 pub use form::{DOES, Fields, OPENS, ROUTES};
@@ -34,9 +35,14 @@ pub const IMPORT_LIMIT: usize = 1024 * 1024;
 /// The default is the empty configuration, which a file holding only `schema` gives.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
+    /// The address under which people open Pointsman, for the links of the emails.
+    pub address: Option<String>,
     pub store: StoreSettings,
     pub snapshot: SnapshotSettings,
     pub journal: JournalSettings,
+    /// The mail server; without one, Pointsman sends no email.
+    pub smtp: Option<SmtpSettings>,
+    pub alerts: AlertSettings,
     pub destinations: Vec<Destination>,
     pub queues: Vec<Queue>,
     pub inputs: Vec<Input>,
@@ -137,6 +143,80 @@ impl Default for JournalSettings {
         Self {
             retention_days: 365,
         }
+    }
+}
+
+/// How the connection to the mail server is encrypted: it always is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Security {
+    /// The connection starts in clear and is encrypted before anything else is said.
+    Starttls,
+    /// The connection is encrypted from its first byte.
+    Tls,
+}
+
+impl Security {
+    const ALL: [(&str, Self); 2] = [("starttls", Self::Starttls), ("tls", Self::Tls)];
+
+    pub fn as_str(self) -> &'static str {
+        name(&Self::ALL, self)
+    }
+}
+
+/// The mail server and the two addresses of every email. The password is not here: no
+/// configuration holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SmtpSettings {
+    pub host: String,
+    pub port: i64,
+    pub security: Security,
+    pub user: Option<String>,
+    pub sender: String,
+    pub recipient: String,
+}
+
+impl SmtpSettings {
+    pub const PORT: i64 = 587;
+}
+
+/// The kinds of incident, as the store names them, in the order in which they are written.
+pub const INCIDENT_KINDS: [&str; 7] = [
+    "route_not_completed",
+    "undo_incomplete",
+    "snapshot_failed",
+    "copy_not_taken",
+    "correction_needed",
+    "routing_overdue",
+    "purge_failed",
+];
+
+/// How many of them send an email unless the administrator chooses otherwise: the first ones.
+const DEFAULT_KINDS: usize = 4;
+
+/// The languages of the emails, by their codes.
+const LANGUAGES: [(&str, Language); 2] = [("en", Language::English), ("fr", Language::French)];
+
+/// What Pointsman sends an email about, and in which language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlertSettings {
+    /// The kinds of incident that send an email, in the order of [`INCIDENT_KINDS`], each once.
+    pub kinds: Vec<&'static str>,
+    pub language: Language,
+}
+
+impl Default for AlertSettings {
+    fn default() -> Self {
+        Self {
+            kinds: INCIDENT_KINDS[..DEFAULT_KINDS].to_vec(),
+            language: Language::English,
+        }
+    }
+}
+
+impl AlertSettings {
+    /// Whether an incident of this kind sends an email.
+    pub fn sends(&self, kind: &str) -> bool {
+        self.kinds.contains(&kind)
     }
 }
 

@@ -39,6 +39,9 @@
     {% if let Some(notice) = page.snapshot_failed() %}
     <p class="box box-warning"><span aria-hidden="true">⚠</span> {{ notice }}</p>
     {% endif %}
+    {% if let Some(notice) = page.mail_waiting() %}
+    <p class="box box-warning"><span aria-hidden="true">⚠</span> {{ notice }}</p>
+    {% endif %}
     {% if let Some(notice) = page.restore_held() %}
     <p class="box box-warning"><span aria-hidden="true">⚠</span> {{ notice }}</p>
     {% endif %}

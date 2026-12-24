@@ -1,0 +1,28 @@
+        <section class="panel" id="mail-password">
+          <h2>{{ page.language.text("configurator-mail-password") }}</h2>
+          <p class="muted">{{ page.language.text("configurator-mail-password-help") }}</p>
+          {% if page.context.mail.has_password %}
+          <p><span aria-hidden="true">✓</span> {{ page.language.text("configurator-mail-password-stored") }}</p>
+          {% else %}
+          <p>{{ page.language.text("configurator-mail-password-none") }}</p>
+          {% endif %}
+          <form method="post" action="/config/mail/password" autocomplete="off">
+            <p>
+              <label for="mail-password-new">{{ page.language.text("configurator-mail-password-new") }}</label>
+              <input type="password" id="mail-password-new" name="password" autocomplete="new-password">
+            </p>
+            <div class="form-actions">
+              <button class="button button-primary" name="change" value="set">{{ page.language.text("configurator-mail-password-set") }}</button>
+              {% if page.context.mail.has_password %}
+              <button class="button button-danger" name="change" value="remove">{{ page.language.text("configurator-mail-password-remove") }}</button>
+              {% endif %}
+            </div>
+          </form>
+        </section>
+        <section class="panel" id="mail-test">
+          <h2>{{ page.language.text("configurator-mail-test") }}</h2>
+          <p class="muted">{{ page.language.text("configurator-mail-test-help") }}</p>
+          <form method="post" action="/config/mail/test">
+            <p><button class="button">{{ page.language.text("configurator-mail-test-send") }}</button></p>
+          </form>
+        </section>

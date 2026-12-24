@@ -336,6 +336,23 @@ fn import_command_reports_every_error_and_stores_only_a_valid_file() {
         assert!(refused.stderr.contains(text), "{text}: {}", refused.stderr);
     }
 
+    // A mail server without its sender and recipient, and an address with a password, which
+    // is not repeated.
+    let mail = b"schema = 1\naddress = \"https://someone:hunter2@pointsman.example.org\"\n\
+                 [smtp]\nhost = \"mail.example.org\"\n";
+    let refused = import(data.path(), mail);
+    assert!(!refused.success);
+    for text in [
+        "line 2, address: error address.credentials: The address must not hold a user name",
+        "line 3, smtp.recipient: error key.missing",
+        "line 3, smtp.sender: error key.missing",
+        "The file has 3 errors. Nothing was imported.",
+    ] {
+        assert!(refused.stderr.contains(text), "{text}: {}", refused.stderr);
+    }
+    let message = refused.stderr.lines().next().unwrap();
+    assert!(!message.contains("hunter2"), "{message}");
+
     let example = include_bytes!("../examples/pointsman.toml");
     let added = import(data.path(), example);
     assert!(added.success, "{}", added.stderr);

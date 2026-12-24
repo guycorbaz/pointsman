@@ -18,7 +18,7 @@ use crate::config::{Config, quote};
 use crate::i18n::{FluentValue, Language};
 use crate::intake::{InputStatus, Reason, Space};
 use crate::routing::{Activity, Health};
-use crate::store::{Error, Revision, SnapshotFailure, Spot, Waiting};
+use crate::store::{Error, MailBacklog, Revision, SnapshotFailure, Spot, Waiting};
 
 /// The state of Pointsman that a request runs with.
 pub struct Context {
@@ -36,6 +36,16 @@ pub struct Context {
     pub routing: Option<Health>,
     /// How many incidents are open, in the queues the actor may see and about Pointsman.
     pub incidents: u64,
+    pub mail: MailState,
+}
+
+/// What the pages tell about the emails. Never the password itself.
+#[derive(Clone, Copy, Default)]
+pub struct MailState {
+    /// Whether a password of the mail server is stored.
+    pub has_password: bool,
+    /// The emails that wait since the mail server failed to take one.
+    backlog: Option<MailBacklog>,
 }
 
 #[derive(Clone, Copy)]
@@ -76,6 +86,7 @@ impl Context {
             snapshot: None,
             routing: None,
             incidents: 0,
+            mail: MailState::default(),
         }
     }
 
@@ -141,6 +152,10 @@ impl Context {
             snapshot,
             routing: Some(server.desk.health()),
             incidents,
+            mail: MailState {
+                has_password: server.store.has_mail_password()?,
+                backlog: server.store.mail_backlog()?,
+            },
         })
     }
 
@@ -282,6 +297,18 @@ impl Page {
                 .language
                 .text_with("snapshot-failed-none-yet", [("reason", reason)]),
         })
+    }
+
+    /// The warning that emails wait because the mail server did not take one, with the reason.
+    pub fn mail_waiting(&self) -> Option<String> {
+        let MailBacklog { waiting, failure } = self.context.mail.backlog?;
+        let reason = failure.as_str().replace('_', "-");
+        let reason = self.language.text(&format!("mail-failure-{reason}"));
+        let args = [
+            ("count", FluentValue::from(waiting)),
+            ("reason", reason.into()),
+        ];
+        Some(self.language.text_with("mail-waiting", args))
     }
 
     /// The notice that documents are held since a restore.

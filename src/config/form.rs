@@ -1,6 +1,7 @@
 //! What a form submits, and the configuration text it stands for.
 
 use super::canonical::Writer;
+use super::draft::KINDS;
 use super::{Action, Config, Consumer, Destination, Entry, Input, Kind, OnNameTaken, Queue};
 
 /// The field of an entry, with no key of its own, that says which of its two groups counts.
@@ -45,6 +46,20 @@ impl Fields {
         fields.set("journal.retention_days", config.journal.retention_days);
         fields.set("snapshot.enabled", config.snapshot.enabled);
         fields.set("snapshot.at", &config.snapshot.at);
+        fields.set("address", config.address.as_deref().unwrap_or_default());
+        if let Some(smtp) = &config.smtp {
+            fields.set("smtp.host", &smtp.host);
+            fields.set("smtp.port", smtp.port);
+            fields.set("smtp.security", smtp.security.as_str());
+            fields.set("smtp.user", smtp.user.as_deref().unwrap_or_default());
+            fields.set("smtp.sender", &smtp.sender);
+            fields.set("smtp.recipient", &smtp.recipient);
+        }
+        fields.set(KINDS, "");
+        for kind in &config.alerts.kinds {
+            fields.set(KINDS, kind);
+        }
+        fields.set("alerts.language", config.alerts.language.code());
         fields
     }
 
@@ -76,6 +91,12 @@ impl Fields {
             .iter()
             .find(|(field, _)| field == name)
             .map_or("", |(_, value)| value)
+    }
+
+    /// Every value of a field that a form sends several times.
+    pub fn every<'f>(&'f self, name: &'f str) -> impl Iterator<Item = &'f str> {
+        let values = self.0.iter().filter(move |(field, _)| field == name);
+        values.map(|(_, value)| value.as_str())
     }
 
     /// Whether a box is ticked, or the choice `true` made.

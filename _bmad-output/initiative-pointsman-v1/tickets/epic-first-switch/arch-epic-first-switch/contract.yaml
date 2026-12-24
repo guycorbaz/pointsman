@@ -12,6 +12,7 @@
 # 2026-12-14: E04 (a folder chosen from the disk) adds the keys destination.choose_folder, destination.subfolder and destination.exclude in place of the reserved [[option_list]], the codes subfolder.invalid, subfolder.needs_choose_folder, exclude.needs_choose_folder and route.choose_folder_repeated, the outcomes folder_missing, subfolder_unusable, not_readable and folder_undecided, the route /documents/{id}/folders, and the chosen folder in the data of the events.
 # 2026-12-14: review of E04 adds the codes path.choose_folder_overlap and path.choose_folder_overlap_now, the outcome copy_unconfirmed with the field unconfirmed of a routing and a discard, what the pages answer to a part of a page that is out of date, and words of its own for consumer = keeps.
 # 2026-12-14: second review of E04 adds the outcome copy_going, the reason unchecked of a copy that stays, the notice copy-unchecked, and the key unconfirmed in routing.started and document.discarded.
+# 2026-12-24: E10 (a failed route reaches the administrator by email) adds the key address and the tables [smtp] and [alerts] in place of their reserved names, the codes address.invalid, address.credentials, host.invalid and email.invalid, the kind alert.sent in place of its reserved name, the notice mail-waiting, the routes /config/mail/password and /config/mail/test, and tells that a snapshot holds the mail password.
 # extend it in the change that adds a key, a kind or a route (spine AD-6). Ids, codes and kinds
 # listed here are stable once released. Every example value is a placeholder (INV-12).
 
@@ -25,10 +26,11 @@ configuration:
   schema: 1
   exchange_format: TOML 1.0, UTF-8, LF line ends
   canonical_form:
-    - "Top-level order: schema, [store], [snapshot], [journal], then [[destination]], [[queue]], [[input]], [[entry]] (dependency order)."
+    - "Top-level order: schema, address, [store], [snapshot], [journal], [smtp], [alerts], then [[destination]], [[queue]], [[input]], [[entry]] (dependency order)."
     - "Within a table, keys in the order listed below; arrays keep their configured order."
     - "Every optional key with a default is written with its effective value, so [store], [snapshot] and [journal] are always written."
-    - "Optional keys without default (label on input and destination, marker, staging, file_mode, file_group, expect_taken_within, subfolder) are omitted when unset."
+    - "Optional keys without default (label on input and destination, marker, staging, file_mode, file_group, expect_taken_within, subfolder, address, smtp.user) are omitted when unset."
+    - "E10: [smtp] is omitted when there is no mail server, and [alerts] while it holds only defaults, so that a configuration written before E10 keeps its text. alerts.kinds is written in the order of its allowed values, each kind once."
     - "Route actions are inline tables, one per line, inside a multi-line array."
     - "No comments. An export starts with no header; the file name carries the revision number."
   id_rule:
@@ -45,6 +47,7 @@ configuration:
     - "compared component by component; '/nas/a' is not inside '/nas/ab'"
   top_level:
     schema: { type: integer, required: true, allowed: [1] }
+    address: { type: string, required: false, since: E10, req: "E10-REQ-31, E10-REQ-34, E10-REQ-38", rule: "http:// or https://, then a host; at most 200 characters; no user name, password, space, question mark, hash or backslash", note: "the address under which people open Pointsman; with it, an incident email links to <address>/incidents and a test email to <address>/; a link holds no identifier (INV-14)" }
   tables:
     store:
       kind: table
@@ -62,6 +65,23 @@ configuration:
       kind: table
       keys:
         retention_days: { type: integer, required: false, default: 365, range: "7..=36500", unit: days, req: E03-REQ-52, rule: "at least store.retention_days" }
+    smtp:
+      kind: "table, optional as a whole: without it there is no mail server, Pointsman sends no email, and the emails that wait are dropped when it leaves (E10-REQ-06)"
+      since: E10
+      keys:
+        host:      { type: string, required: true, rule: "a host name or an IP address alone: letters, digits, '.', '-' and ':', at most 253 characters" }
+        port:      { type: integer, required: false, default: 587, range: "1..=65535" }
+        security:  { type: string, required: false, default: starttls, allowed: [starttls, tls], note: "starttls: in clear until the server offers the encryption; tls: encrypted from the first byte. There is no value without encryption, and no key to skip the check of the certificate, which is made against the authorities known to the system (INV-13)" }
+        user:      { type: string, required: false, rule: "1..=200 characters after trimming, on one line", note: "the password is in no configuration: table mail_password, set on the settings page (spine AD-5, INV-12)" }
+        sender:    { type: string, required: true, rule: "one email address", req: E10-REQ-09 }
+        recipient: { type: string, required: true, rule: "one email address", req: E10-REQ-09, note: "the one recipient until E06 brings users" }
+    alerts:
+      kind: table
+      since: E10
+      keys:
+        kinds:    { type: array of strings, required: false, default: [route_not_completed, undo_incomplete, snapshot_failed, copy_not_taken], allowed: [route_not_completed, undo_incomplete, snapshot_failed, copy_not_taken, correction_needed, routing_overdue, purge_failed], req: E10-REQ-10, note: "the kinds of incident that send an email; a set: order and repetition mean nothing. The settings in force when an incident opens decide for it" }
+        language: { type: string, required: false, default: en, allowed: [en, fr], req: E10-REQ-08 }
+        later: "S2 and S3 of E10 add the arrival email with its pause, and the days and time of the digest"
     destination:
       kind: array of tables
       keys:
@@ -122,8 +142,7 @@ configuration:
     execution_note: "copies are staged and verified in route order; they are published with consumer = takes first, then keeps and unknown, each group in route order (spine AD-11, E02-REQ-125)"
   reserved_keys:
     note: "Not accepted in schema 1 as shipped by E02 (unknown-key rule). Named here only so later epics do not pick a different name; each owner settles the shape."
-    "[smtp]": E10 (alerts epic, split from E06 on 2026-12-12)
-    "[alerts]": E10
+    taken: "[smtp] and [alerts] were reserved for E10, which defines them above (2026-12-24)"
 
 # ---------------------------------------------------------------------------
 # 2. Validation findings (AD-22). Message = Fluent key config-<code with '.' and '_' as '-'>.
@@ -174,6 +193,10 @@ validation:
     retention.fingerprints_shorter: "The fingerprints must be kept longer than the originals, and {days} days is not longer than {originals} days. Keep the fingerprints longer, or the originals for less time."   # E03-REQ-49
     retention.journal_shorter: "The journal must be kept at least as long as the originals, and {days} days is shorter than {originals} days. Keep the journal longer, or the originals for less time."   # E03-REQ-53
     glob.invalid:           "The pattern {pattern} is not valid: {detail}. Correct it, or remove it."
+    address.invalid:        "The address {address} must start with http:// or https:// and name a host, without a space, a question mark or a hash. Correct it, for example to https://pointsman.example.org."   # E10-REQ-34
+    address.credentials:    "The address must not hold a user name or a password: every email shows it. Remove what stands before the @ sign."   # E10-REQ-38; the address is not quoted
+    host.invalid:           "The mail server {host} must be a host name or an IP address alone, without a port, a slash or a space. Correct it, for example to mail.example.org."   # E10
+    email.invalid:          "{key} must be one email address, and {value} is not one. Correct it, for example to pointsman@example.org."   # E10; a missing sender or recipient is key.missing (E10-REQ-09)
     entry.both:             "An entry follows a route or opens a queue, never both. Remove its route, or the queue that it opens."   # at opens; E04-REQ-01
     entry.neither:          "An entry must follow a route or open a queue. Add a route, or the queue that it opens."   # at route; in place of key.missing for a missing route
     entry.opens_own_queue:  "An entry cannot open the queue that offers it. Choose another queue."   # at opens; an unknown queue there is ref.queue
@@ -348,10 +371,15 @@ journal:
       when: Pointsman starts on a database marked restored (AD-42)
       actor: "system:startup"
       data: { snapshot_at: str, held: int }
+    alert.sent:
+      when: the mail server accepts an email (E10-REQ-17, OKR-4); the same transaction sets outbox.sent_at
+      actor: "system:alerts"
+      refs: [document_id, routing_id]   # those of the incident, when it has any
+      data: { email: "incident", incident_id: str, kind: "the kind of the incident" }
+      note: "no event for a failed attempt, a test email, or a change of the mail password; the event holds no address and no name (INV-12, INV-14)"
   reserved_names:
     note: "Names only; the owning epic settles data and may rename before first use."
     E06: [user.created, user.role_changed, user.password_reset, session.opened, session.refused, original.opened]
-    E10: [alert.sent]
     v2: [proposal.created, proposal.accepted, proposal.rejected]
 
 # ---------------------------------------------------------------------------
@@ -407,6 +435,7 @@ routing_outcomes:
   page_notices:                           # shown on every page while the condition lasts
     snapshot_failed:    snapshot-failed                    # last snapshot failed or was skipped, until one succeeds (E02-REQ-101, AD-42); args: time, reason
     restore_held:       restore-held-notice                # documents held after a restore remain (E02-REQ-103, AD-42); args: count
+    mail_waiting:       mail-waiting                       # emails wait after a failed attempt, until the mail server takes them (E10-REQ-18, E10-REQ-37); args: count, reason = mail-failure-<no-answer|connection-refused|encryption-refused|sign-in-refused|message-refused|other>, never the words of the server
 
 # ---------------------------------------------------------------------------
 # 4. Web routes for E02 (AD-30). HTML only; htmx requests get fragments (HX-Request header).
@@ -441,8 +470,10 @@ web:
     - { method: GET,  path: /config,                        story: S4, does: "configurator page: active revision line, errors of an invalid active revision, export and import (S4); sections and first-run checklist added by S1" }
     - { method: GET,  path: "/config/{kind}/new",           story: S1, kinds: [destination, queue, input, entry], does: "the /config page with an empty object form open; with ?existing, the form of the object whose id is new" }
     - { method: GET,  path: "/config/{kind}/{id}",          story: S1, does: "the /config page with the form of the object open, filled from the active revision; 404 for an unknown id" }
-    - { method: GET,  path: "/config/settings",             story: S1, does: "the /config page with the form for [store], [snapshot] and [journal] open" }
-    - { method: POST, path: "/config/settings",             story: S1, form: "store, snapshot and journal fields + base_revision, confirm_purge", does: "replace [store], [snapshot] and [journal]; validate; ask when the purges delete earlier than before and confirm_purge is not yes; activate" }
+    - { method: GET,  path: "/config/settings",             story: S1, query: { notice: "E10: what a change of the mail password or a test email led to" }, does: "the /config page with the form for address, [store], [snapshot], [journal], [smtp] and [alerts] open; under it (E10) the form of the mail password, which tells only whether one is stored, and the button of the test email" }
+    - { method: POST, path: "/config/settings",             story: S1, form: "address, store, snapshot, journal, smtp and alerts fields (alerts.kinds once per ticked kind, and once empty) + base_revision, confirm_purge", does: "replace address, [store], [snapshot], [journal], [smtp] and [alerts]; validate; ask when the purges delete earlier than before and confirm_purge is not yes; activate" }
+    - { method: POST, path: /config/mail/password,           story: "E10 a failed route reaches the administrator by email", form: { password: "the new password, 1 to 1024 bytes", change: "set|remove" }, does: "store, replace or remove the password of the mail server, in no revision and no event (INV-12); 303 to /config/settings?notice=password-set|password-removed|password-empty|password-too-long" }
+    - { method: POST, path: /config/mail/test,               story: "E10 a failed route reaches the administrator by email", does: "send one test email with the saved settings, outside the outbox, within the time limit of a sending; no incident and no event; 303 to /config/settings?notice=test-sent|test-no-server|test-<reason>" }
     - { method: POST, path: "/config/{kind}",               story: S1, form: "object fields + base_revision", does: "add the object; validate the whole result; activate (AD-23)" }
     - { method: POST, path: "/config/{kind}/{id}",          story: S1, form: "object fields + base_revision", does: "replace the object; validate; activate" }
     - { method: POST, path: "/config/{kind}/{id}/remove",   story: S1, form: "base_revision, and the object fields, shown again after a refusal", does: "remove the object; validate; activate" }
@@ -488,7 +519,7 @@ snapshot:
   previous: "<data>/snapshot.previous/"
   building: "<data>/snapshot.new/ (deleted at start if present)"
   content:
-    - "pointsman.db — written by VACUUM INTO; meta row restored_mark = the snapshot time"
+    - "pointsman.db — written by VACUUM INTO; meta row restored_mark = the snapshot time; it holds the mail password in clear text, as the database does (administrator, 2026-12-24)"
     - "documents/<uuid> — hard links to every non-expired document file the snapshot references"
   restore: "stop; replace the content of <data> with the content of a snapshot folder; start (docs/backup-and-restore.md)"
-  on_start_with_mark: "recover running routings (AD-29), then hold every queued document with reason restored, journal system.restored, clear the mark — one transaction"
+  on_start_with_mark: "recover running routings (AD-29), then hold every queued document with reason restored, drop the emails that wait in the outbox (E10: they may have left already), journal system.restored, clear the mark — one transaction"

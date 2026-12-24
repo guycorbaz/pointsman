@@ -44,7 +44,9 @@ These are up to you:
 - **When**: after the snapshot, with a margin, for example at 04:00. A backup that runs while
   the snapshot is replaced can mix two of them.
 - **Destination**: another device, and better still another building.
-- **Encryption**: the snapshot holds all your waiting documents, unencrypted.
+- **Encryption**: the snapshot holds all your waiting documents, unencrypted. It also holds
+  the password of the mail server, in clear text, when you set one: a restore then needs
+  nothing more to send emails. Whoever can read a snapshot can read this password.
 - **History**: keep several days. The snapshot of last night may already hold the mistake you
   want to undo.
 
@@ -60,6 +62,9 @@ lost:
 A document routed after the snapshot waits again. Pointsman cannot know that it was routed:
 it therefore **holds every document that was waiting**, and shows "Verify before routing".
 Check in the destinations whether the document is there already.
+
+An email that was waiting at the time of the snapshot is not sent after the restore: it may
+have left since. The incidents are still open, and the incidents page shows them.
 
 A document that was discarded at the time of the snapshot is discarded after the restore,
 with its original. It may have been returned and routed since: when you return it, it is held

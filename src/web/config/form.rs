@@ -2,8 +2,8 @@
 
 use super::{FindingLink, message};
 use crate::config::{
-    Config, DOES, Destination, Fields, Finding, Input, JournalSettings, Kind, OPENS, OnNameTaken,
-    ROUTES, Severity, StoreSettings, locate,
+    Config, DOES, Destination, Fields, Finding, INCIDENT_KINDS, Input, JournalSettings, KINDS,
+    Kind, OPENS, OnNameTaken, ROUTES, Security, Severity, SmtpSettings, StoreSettings, locate,
 };
 use crate::i18n::Language;
 
@@ -118,6 +118,8 @@ pub struct ObjectForm {
 }
 
 pub struct Field {
+    /// The title of the group of fields that starts here.
+    pub heading: Option<String>,
     pub name: String,
     pub id: String,
     pub label: String,
@@ -180,6 +182,8 @@ pub enum Control {
     FixedId(String),
     Lines(String),
     Checkbox(bool),
+    /// Boxes that send one value each under the name of the field.
+    Checks(Vec<Choice>),
     Radios(Vec<Choice>),
     /// The folder of the marker, with the place it gives.
     MarkerPlace {
@@ -214,6 +218,12 @@ pub struct Step {
 }
 
 impl Field {
+    /// Starts a group of fields under this title.
+    fn under(mut self, heading: String) -> Self {
+        self.heading = Some(heading);
+        self
+    }
+
     pub fn has_notes(&self) -> bool {
         !self.errors.is_empty() || !self.warnings.is_empty()
     }
@@ -611,7 +621,49 @@ impl Builder<'_> {
                 "settings-journal",
                 Some(JournalSettings::default().retention_days),
             ),
+            self.mono("smtp.host", "settings-mail-host")
+                .under(self.language.text("configurator-settings-mail")),
+            self.number("smtp.port", "settings-mail-port", Some(SmtpSettings::PORT)),
+            self.radios(
+                "smtp.security",
+                "settings-mail-security",
+                &[
+                    (
+                        Security::Starttls.as_str(),
+                        "settings-mail-security-starttls",
+                    ),
+                    (Security::Tls.as_str(), "settings-mail-security-tls"),
+                ],
+                Security::Starttls.as_str(),
+            ),
+            self.mono("smtp.user", "settings-mail-user"),
+            self.mono("smtp.sender", "settings-mail-sender"),
+            self.mono("smtp.recipient", "settings-mail-recipient"),
+            self.kinds()
+                .under(self.language.text("configurator-settings-alerts")),
+            self.radios(
+                "alerts.language",
+                "settings-alert-language",
+                &[
+                    ("en", "settings-alert-language-en"),
+                    ("fr", "settings-alert-language-fr"),
+                ],
+                "en",
+            ),
+            self.mono("address", "settings-address"),
         ]
+    }
+
+    /// One box for each kind of incident, named as the incidents page names it.
+    fn kinds(&self) -> Field {
+        let chosen: Vec<&str> = self.values.every(KINDS).collect();
+        let choice = |kind: &str| Choice {
+            value: kind.to_owned(),
+            label: (self.language).text(&format!("incident-{}", kind.replace('_', "-"))),
+            is_selected: chosen.contains(&kind),
+        };
+        let choices = INCIDENT_KINDS.into_iter().map(choice).collect();
+        self.field(KINDS, "settings-alert-kinds", Control::Checks(choices))
     }
 
     // ---- controls ----
@@ -627,6 +679,7 @@ impl Builder<'_> {
         };
         let label = self.language.text(&format!("configurator-{key}"));
         Field {
+            heading: None,
             name: name.to_owned(),
             id: dom_id(name),
             more: self.more(key, &label, &control),

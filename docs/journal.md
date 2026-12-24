@@ -33,6 +33,7 @@ are absent.
 | `system:jobs` | The task that writes the nightly snapshot, then deletes what was kept long enough |
 | `system:watch` | The task that looks at the copies to be taken and at the running routing |
 | `system:startup` | What Pointsman does at its start, before anything else |
+| `system:alerts` | The task that sends the emails |
 
 ## Kinds
 
@@ -349,6 +350,20 @@ also when it failed on the way, with what it did.
 | --- | --- |
 | `kind` | `originals`, `fingerprints` or `journal` |
 | `removed` | How many files, fingerprints or events were deleted |
+
+### `alert.sent`
+
+The mail server accepted the email about an incident. Refers to the `document_id` and the
+`routing_id` of the incident, when it has them.
+
+| Key | Content |
+| --- | --- |
+| `email` | `incident` |
+| `incident_id` | The incident that the email is about |
+| `kind` | Kind of the incident, as in `incident.opened` |
+
+An attempt that fails writes no event: every page tells that emails wait. A test email and a
+change of the password of the mail server write none either. The event holds no address.
 
 ### `system.restored`
 

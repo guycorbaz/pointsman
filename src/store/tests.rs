@@ -91,7 +91,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap()
     };
-    assert_eq!(version(), 9);
+    assert_eq!(version(), 10);
 
     let store = Store::open(folder.path()).unwrap();
     store
@@ -99,7 +99,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
         .unwrap();
     drop(store);
     let store = Store::open(folder.path()).unwrap();
-    assert_eq!(version(), 9);
+    assert_eq!(version(), 10);
     assert_eq!(store.active().unwrap().unwrap().number, 1);
 }
 
@@ -127,15 +127,15 @@ fn a_database_of_a_newer_version_is_left_alone() {
     let (folder, store) = open();
     drop(store);
     raw(folder.path())
-        .pragma_update(None, "user_version", 10)
+        .pragma_update(None, "user_version", 11)
         .unwrap();
     let error = Store::open(folder.path()).err().unwrap();
     assert!(
         matches!(
             error,
             Error::NewerDatabase {
-                found: 10,
-                supported: 9
+                found: 11,
+                supported: 10
             }
         ),
         "{error}"
@@ -546,6 +546,77 @@ fn a_database_of_version_0_8_0_keeps_its_incidents_and_gets_none() {
              closed_actor_id = 'jobs' WHERE id = 'k'";
     raw(folder.path()).execute(close, []).unwrap();
     open("l", "snapshot_failed").unwrap();
+}
+
+/// The incidents that were open before the emails existed send none, whatever is set later.
+#[test]
+fn a_database_of_version_0_9_0_keeps_every_row_and_sends_no_email_for_what_was_open() {
+    let folder = database_0_7_0();
+    let mut connection = raw(folder.path());
+    connection
+        .pragma_update(None, "foreign_keys", false)
+        .unwrap();
+    migrations::run_all(&mut connection, &migrations::MIGRATIONS[..9]).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO incidents (id, kind, opened_at) VALUES ('n', 'snapshot_failed', 'T');
+             INSERT INTO incidents (id, document_id, routing_id, kind, opened_at)
+                 VALUES ('j', 'd4', 'r', 'undo_incomplete', 'T');",
+        )
+        .unwrap();
+    drop(connection);
+    let before = all_rows(folder.path());
+    let store = Store::open(folder.path()).unwrap();
+    assert_eq!(all_rows(folder.path()), before);
+    let count = |sql: &str| -> i64 {
+        let database = raw(folder.path());
+        database.pragma_update(None, "foreign_keys", true).unwrap();
+        database.query_row(sql, [], |row| row.get(0)).unwrap()
+    };
+    assert_eq!(count("SELECT COUNT(*) FROM outbox"), 0);
+    assert_eq!(count("SELECT COUNT(*) FROM mail_password"), 0);
+    assert!(!store.has_mail_password().unwrap());
+    assert_eq!(store.mail_backlog().unwrap(), None);
+    // Its configuration has no mail server, and stays as it was written.
+    let active = store.active().unwrap().unwrap();
+    assert_eq!(active.toml, "schema = 1");
+    assert_eq!(active.config.as_ref().unwrap().smtp, None);
+
+    // A mail server now, with every kind chosen: what is open stays without email.
+    let text = "schema = 1\n[smtp]\nhost = \"mail.example.org\"\n\
+                sender = \"pointsman@example.org\"\nrecipient = \"admin@example.org\"\n\
+                [alerts]\nkinds = [\"snapshot_failed\", \"undo_incomplete\", \
+                \"correction_needed\"]\n";
+    store
+        .activate_revision(text, Source::Import, None, &local())
+        .unwrap();
+    let failed = SnapshotOutcome::Failed(SnapshotFailure::IoError);
+    store.record_snapshot(failed, Timestamp::now()).unwrap();
+    assert_eq!(store.open_incidents().unwrap().len(), 3);
+    assert_eq!(count("SELECT COUNT(*) FROM outbox"), 0);
+
+    // The next incident has its email, which goes with the incident when it is deleted.
+    let written = SnapshotOutcome::Written {
+        documents: 0,
+        seconds: 1,
+    };
+    store.record_snapshot(written, Timestamp::now()).unwrap();
+    store.record_snapshot(failed, Timestamp::now()).unwrap();
+    assert_eq!(
+        count("SELECT COUNT(*) FROM outbox WHERE kind = 'snapshot_failed'"),
+        1
+    );
+    assert_eq!(
+        count("SELECT COUNT(*) FROM outbox WHERE incident_id = 'n'"),
+        0
+    );
+    let database = raw(folder.path());
+    database.pragma_update(None, "foreign_keys", true).unwrap();
+    let deleted = database
+        .execute("DELETE FROM incidents WHERE kind = 'snapshot_failed'", [])
+        .unwrap();
+    assert_eq!(deleted, 2);
+    assert_eq!(count("SELECT COUNT(*) FROM outbox"), 0);
 }
 
 #[test]

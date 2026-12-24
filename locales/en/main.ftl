@@ -69,3 +69,14 @@ restore-held-notice =
         [one] 1 document is held after a restore. It needs a check before routing.
        *[other] { $count } documents are held after a restore. Each needs a check before routing.
     }
+mail-waiting =
+    { $count ->
+        [one] 1 email waits to be sent: { $reason }. Pointsman tries again every minute.
+       *[other] { $count } emails wait to be sent: { $reason }. Pointsman tries again every minute.
+    }
+mail-failure-no-answer = the mail server did not answer in time
+mail-failure-connection-refused = Pointsman could not connect to the mail server
+mail-failure-encryption-refused = the connection could not be encrypted, or the certificate of the mail server was not accepted
+mail-failure-sign-in-refused = the mail server refused the user name or the password, or no password is stored
+mail-failure-message-refused = the mail server refused the sender, the recipient or the email
+mail-failure-other = internal error

@@ -111,6 +111,8 @@ pub fn router(store: Arc<Store>, monitor: Monitor, desk: Desk) -> Router {
             "/config/settings",
             get(config::open_settings).post(config::save_settings),
         )
+        .route("/config/mail/password", post(config::set_password))
+        .route("/config/mail/test", post(config::send_test))
         .route("/config/{kind}", get(config::leave).post(config::add))
         // `GET /config/{kind}/new` too: see `config::open`.
         .route(

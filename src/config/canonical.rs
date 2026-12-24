@@ -3,8 +3,8 @@
 use std::fmt::Write;
 
 use super::{
-    Action, Config, Destination, Draft, Entry, Input, JournalSettings, Queue, SCHEMA,
-    SnapshotSettings, StoreSettings,
+    Action, AlertSettings, Config, Destination, Draft, Entry, Input, JournalSettings, Queue,
+    SCHEMA, SmtpSettings, SnapshotSettings, StoreSettings,
 };
 
 /// Writes a configuration with every default, in a fixed order, so that equal
@@ -16,6 +16,40 @@ pub fn to_canonical_toml(config: &Config) -> String {
 /// The first line of every configuration text.
 pub fn schema() -> String {
     format!("schema = {SCHEMA}\n")
+}
+
+/// The line of the address of Pointsman; nothing without one.
+pub fn address(address: Option<&str>) -> String {
+    let mut text = Writer(String::new());
+    text.optional_string("address", address);
+    text.0
+}
+
+/// The table of the mail server; nothing without one.
+pub fn smtp(smtp: Option<&SmtpSettings>) -> String {
+    let Some(smtp) = smtp else {
+        return String::new();
+    };
+    let mut text = Writer::table("[smtp]");
+    text.string("host", &smtp.host);
+    text.value("port", smtp.port);
+    text.string("security", smtp.security.as_str());
+    text.optional_string("user", smtp.user.as_deref());
+    text.string("sender", &smtp.sender);
+    text.string("recipient", &smtp.recipient);
+    text.0
+}
+
+/// The table of the alerts; nothing while it holds only defaults, so that a configuration
+/// written before this table existed keeps its text.
+pub fn alerts(alerts: &AlertSettings) -> String {
+    if *alerts == AlertSettings::default() {
+        return String::new();
+    }
+    let mut text = Writer::table("[alerts]");
+    text.strings("kinds", alerts.kinds.iter().copied());
+    text.string("language", alerts.language.code());
+    text.0
 }
 
 pub fn store(store: &StoreSettings) -> String {

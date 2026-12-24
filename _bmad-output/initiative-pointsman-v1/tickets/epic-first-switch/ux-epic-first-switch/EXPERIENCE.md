@@ -270,6 +270,25 @@ One form for the values that belong to the whole installation (contract `[store]
 | Period of the fingerprints (E03) | Number of days, 7–36500, more than the originals | 365 | `configurator-settings-fingerprints-help` |
 | Period of the journal (E03) | Number of days, 7–36500, at least that of the originals | 365 | `configurator-settings-journal-help` |
 
+**Emails (2026-12-24, E10):** the same form goes on with two groups, each under a heading, and one last field. Contract `[smtp]`, `[alerts]` and `address`.
+
+| Field | Control | Default | Help key |
+| --- | --- | --- | --- |
+| Mail server: Name of the mail server | Text | Empty | `configurator-settings-mail-host-help` |
+| Port | Number, 1–65535 | 587 | `configurator-settings-mail-port-help` |
+| Encryption | Radios "STARTTLS: encrypted before anything is sent", "TLS from the start"; no choice without encryption | STARTTLS | `configurator-settings-mail-security-help` |
+| User name | Text | Empty | `configurator-settings-mail-user-help` |
+| Sender address | Text | Empty | `configurator-settings-mail-sender-help` |
+| Recipient address | Text | Empty | `configurator-settings-mail-recipient-help` |
+| Emails: Incidents that send an email | One checkbox for each kind of incident, labelled as on the incidents page | The four kinds decided for E10 | `configurator-settings-alert-kinds-help` |
+| Language of the emails | Radios English, Français | English | `configurator-settings-alert-language-help` |
+| Address of Pointsman | Text | Empty | `configurator-settings-address-help` |
+
+- WHEN every field of the mail server is empty, the save removes the mail server. WHEN some are filled in, the missing ones are refused at their field.
+- Under the form, a panel "Password of the mail server" tells only "A password is stored." or "No password is stored.", with one password field that is always empty, the button "Set or replace the password" and, when one is stored, "Remove the password". It is a form of its own (`POST /config/mail/password`): the password is in no revision.
+- Under it, a panel "Test email" with the button "Send a test email" (`POST /config/mail/test`). The page then shows, in the place of the outcome of a save, that the mail server accepted the email, or one reason of the closed list. It never shows the words of the server.
+- Every page shows the warning `mail-waiting` (count and reason of the last attempt) between the notice of the failed snapshot and the notice of the restore, from the first failed attempt until nothing waits.
+
 WHEN the administrator turns the snapshot off, the warning `configurator-settings-snapshot-off` shows under it and the save is allowed [ASSUMPTION: warning only; no requirement covers it]. E03 adds retention settings to this form.
 
 **Deletions to confirm (2026-12-14, E03):** WHEN a save turns the nightly deletions on, or shortens a period while they are on, the page shows a warning box instead of the form: the new periods, how many originals the next night would delete, that nothing brings them back, and that nothing is saved yet. "Save, and delete each night" (danger button) saves; "Cancel" leads back to the form. The import says the same in its second step, above "Replace the active configuration, and delete each night".
