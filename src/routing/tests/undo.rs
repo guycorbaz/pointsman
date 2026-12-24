@@ -323,9 +323,9 @@ fn a_destination_that_is_not_ready_refuses_the_undo() {
     let mut world = World::with(ALLOWED, &settings, "");
     fs::write(world.path("two/.mounted"), "").unwrap();
     let (_, routing) = world.routed("both");
-    // Long enough for a slow machine: only the folder that hangs may pass it.
+    // Shorter than what hangs below, and long enough for a slow disk.
     let timing = Timing {
-        page: Duration::from_secs(1),
+        page: Duration::from_secs(2),
         ..TIMING
     };
     let files = Arc::new(world.files.clone());
@@ -709,7 +709,7 @@ fn a_removal_that_did_not_answer_is_settled_by_the_next_undo() {
     let (document, routing) = world.routed("both");
     world.files.plan(|op, path| {
         let hangs = op == Op::SetAside && is_in(path, "one");
-        hangs.then_some(Fault::Slow(Duration::from_millis(600)))
+        hangs.then_some(Fault::Slow(PAST_A_PAGE))
     });
     world.undo(&routing, &[]);
     assert_eq!(world.state(&document), "routed");
@@ -735,7 +735,7 @@ fn the_same_undo_from_two_pages_runs_once() {
     let other = add_file(&world.store, NAME, b"another document");
     world.files.plan(|op, path| {
         let is_slow = op == Op::SetAside && is_in(path, "one");
-        is_slow.then_some(Fault::Slow(Duration::from_millis(150)))
+        is_slow.then_some(Fault::Slow(A_WHILE))
     });
     let desk = world.executor.desk();
     let running = {
