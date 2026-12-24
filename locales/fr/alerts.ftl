@@ -14,6 +14,13 @@ alert-kind-routing-overdue = un envoi dure trop longtemps
 alert-kind-copy-not-taken = une copie n'a pas été prise à temps
 alert-kind-snapshot-failed = l'instantané de la nuit a échoué
 alert-kind-purge-failed = les suppressions de la nuit ont échoué
+alert-arrival-subject = Pointsman : de nouveaux documents attendent
+alert-arrival =
+    { $count ->
+        [one] De nouveaux documents sont arrivés. Un document attend dans Pointsman.
+       *[other] De nouveaux documents sont arrivés. { $count } documents attendent dans Pointsman.
+    }
+alert-arrival-link = Ouvrir Pointsman : { $link }
 alert-test-subject = Pointsman : courriel d'essai
 alert-test = Voici le courriel d'essai que vous avez demandé. Le serveur de messagerie l'a accepté : les courriels de Pointsman peuvent donc vous parvenir.
 alert-test-link = Ouvrir Pointsman : { $link }

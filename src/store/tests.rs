@@ -91,7 +91,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap()
     };
-    assert_eq!(version(), 10);
+    assert_eq!(version(), 11);
 
     let store = Store::open(folder.path()).unwrap();
     store
@@ -99,7 +99,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
         .unwrap();
     drop(store);
     let store = Store::open(folder.path()).unwrap();
-    assert_eq!(version(), 10);
+    assert_eq!(version(), 11);
     assert_eq!(store.active().unwrap().unwrap().number, 1);
 }
 
@@ -127,15 +127,15 @@ fn a_database_of_a_newer_version_is_left_alone() {
     let (folder, store) = open();
     drop(store);
     raw(folder.path())
-        .pragma_update(None, "user_version", 11)
+        .pragma_update(None, "user_version", 12)
         .unwrap();
     let error = Store::open(folder.path()).err().unwrap();
     assert!(
         matches!(
             error,
             Error::NewerDatabase {
-                found: 11,
-                supported: 10
+                found: 12,
+                supported: 11
             }
         ),
         "{error}"
@@ -617,6 +617,65 @@ fn a_database_of_version_0_9_0_keeps_every_row_and_sends_no_email_for_what_was_o
         .unwrap();
     assert_eq!(deleted, 2);
     assert_eq!(count("SELECT COUNT(*) FROM outbox"), 0);
+}
+
+/// The email about new documents tells of what arrives after the upgrade only.
+#[test]
+fn the_documents_that_waited_before_the_upgrade_are_never_announced() {
+    let (folder, store, _waiting) = with_documents(2);
+    drop(store);
+    // As the version before left it: no table of the arrivals yet.
+    let database = raw(folder.path());
+    database.execute_batch("DROP TABLE arrivals").unwrap();
+    database.pragma_update(None, "user_version", 10).unwrap();
+    drop(database);
+
+    let store = Store::open(folder.path()).unwrap();
+    type State = (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let (noted_at, sent_at, announced_after, last_failure): State = raw(folder.path())
+        .query_row(
+            "SELECT noted_at, sent_at, announced_after, last_failure FROM arrivals",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!((noted_at, sent_at, last_failure), (None, None, None));
+    // The mark is the last document of before: none is past it.
+    assert!(announced_after.is_some());
+    assert_eq!(
+        count_where(
+            folder.path(),
+            "documents, arrivals, journal_events AS taken
+             WHERE taken.document_id = documents.id AND taken.id > announced_after"
+        ),
+        0
+    );
+
+    // Nothing is due, whatever notes an arrival: none of the two documents is new.
+    assert_eq!(store.due_arrival(Some(60)).unwrap(), None);
+    store.note_arrival(true).unwrap();
+    assert_eq!(store.due_arrival(Some(60)).unwrap(), None);
+    assert!(!store.is_arrival_noted().unwrap());
+    // A document that arrives now is new, and the email counts the three that wait.
+    add_document(&store, "scan.pdf", b"x");
+    store.note_arrival(true).unwrap();
+    let due = store.due_arrival(Some(60)).unwrap().unwrap();
+    assert_eq!(due.waiting, 3);
+    // Asking changes nothing: the email is due until it left.
+    assert!(store.is_arrival_noted().unwrap());
+}
+
+fn count_where(folder: &Path, from: &str) -> i64 {
+    raw(folder)
+        .query_row(&format!("SELECT COUNT(*) FROM {from}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
 }
 
 #[test]

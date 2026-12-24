@@ -124,6 +124,15 @@ async fn the_settings_form_shows_and_saves_the_mail_server_the_kinds_and_the_add
         assert!(page.contains(&format!("name=\"alerts.kinds\" value=\"{kind}\"")));
     }
     assert!(page.contains("name=\"alerts.language\" value=\"en\" checked"));
+    // The arrival email is on at first, with a pause of one hour.
+    contains_all(
+        &page,
+        &[
+            "name=\"alerts.arrival\" value=\"true\" checked",
+            "name=\"alerts.arrival_pause\" value=\"60\"",
+            "Send an email when new documents arrive",
+        ],
+    );
 
     // Saved as shown, nothing changes.
     let shown = [
@@ -138,6 +147,8 @@ async fn the_settings_form_shows_and_saves_the_mail_server_the_kinds_and_the_add
         ("alerts.kinds", "snapshot_failed"),
         ("alerts.kinds", "copy_not_taken"),
         ("alerts.language", "en"),
+        ("alerts.arrival", "true"),
+        ("alerts.arrival_pause", "60"),
     ];
     let before = app.toml();
     let page = app.save("/config/settings", &shown).await;
@@ -160,6 +171,8 @@ async fn the_settings_form_shows_and_saves_the_mail_server_the_kinds_and_the_add
         ("alerts.kinds", "purge_failed"),
         ("alerts.kinds", "snapshot_failed"),
         ("alerts.language", "fr"),
+        // The box of the arrival email is not ticked: a browser sends nothing for it.
+        ("alerts.arrival_pause", "15"),
     ];
     let page = app.save("/config/settings", &typed).await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
@@ -171,7 +184,8 @@ async fn the_settings_form_shows_and_saves_the_mail_server_the_kinds_and_the_add
             "[smtp]\nhost = \"mail.example.org\"\nport = 465\nsecurity = \"tls\"\n\
              user = \"mailer\"\nsender = \"pointsman@example.org\"\n\
              recipient = \"admin@example.org\"\n",
-            "[alerts]\nkinds = [\"snapshot_failed\", \"purge_failed\"]\nlanguage = \"fr\"\n",
+            "[alerts]\nkinds = [\"snapshot_failed\", \"purge_failed\"]\nlanguage = \"fr\"\n\
+             arrival = false\narrival_pause = 15\n",
         ],
     );
     // The form shows what is saved, in French as well.
@@ -185,11 +199,15 @@ async fn the_settings_form_shows_and_saves_the_mail_server_the_kinds_and_the_add
             "value=\"https://pointsman.example.org\"",
             "name=\"alerts.kinds\" value=\"purge_failed\" checked",
             "name=\"alerts.language\" value=\"fr\" checked",
+            "name=\"alerts.arrival_pause\" value=\"15\"",
+            "Envoyer un courriel à l&#39;arrivée de nouveaux documents",
             "Serveur de messagerie",
             "Aucun mot de passe n&#39;est enregistré.",
         ],
     );
     assert!(!page.contains("name=\"alerts.kinds\" value=\"route_not_completed\" checked"));
+    assert!(!page.contains("name=\"alerts.arrival\" value=\"true\" checked"));
+    assert!(page.contains("name=\"alerts.arrival\" value=\"true\""));
 
     // Every field of the mail server emptied: there is none any more.
     let emptied: Vec<_> = typed
@@ -518,7 +536,10 @@ async fn an_email_about_a_document_names_nothing_that_a_person_named() {
     assert_eq!(app.count("SELECT COUNT(*) FROM outbox"), 1);
 
     server.set(Mode::RefuseMessage);
-    // Tests that run beside this one, without a log, may have turned these lines off.
+    // A first refusal makes every line of the task known. Tests that run beside this one,
+    // without a log, may have turned these lines off as they met them first: once they
+    // are all known, they are turned on again for the log of this test.
+    app.send_emails();
     tracing::callsite::rebuild_interest_cache();
     app.send_emails();
     server.set(Mode::Accept);
@@ -597,4 +618,153 @@ async fn the_pages_and_the_database_go_on_while_the_mail_server_does_not_answer(
     sending.join().unwrap();
     let page = app.get("/").await.body;
     contains_all(&page, &["the mail server did not answer in time"]);
+}
+
+/// Every name that a person gave holds `secret`; the copies may be removed without asking.
+const ARRIVALS: &str = r#"
+[[destination]]
+id = "secret-archive"
+label = "Secret archive"
+path = "$/secret-one"
+allow_delete = true
+[[queue]]
+id = "inbox"
+label = "Secret inbox"
+[[input]]
+id = "secret-scans"
+label = "Secret scans"
+path = "$/secret-in"
+queue = "inbox"
+[[entry]]
+id = "secret-keep"
+queue = "inbox"
+label = "Secret entry"
+description = "Secret description"
+route = [{ copy = "secret-archive" }, { release = true }]
+"#;
+
+impl App {
+    /// What intake does at the end of a cycle that took documents, with the arrival email on.
+    fn end_cycle(&self) {
+        self.store.note_arrival(true).unwrap();
+    }
+
+    /// Lets the pause between two arrival emails be over.
+    fn end_pause(&self) {
+        raw(self.folder.path())
+            .execute(
+                "UPDATE arrivals SET sent_at = '2000-01-01T00:00:00.000Z'",
+                [],
+            )
+            .unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_arrival_email_names_nothing_and_a_document_that_returns_is_not_new() {
+    let server = FakeServer::start(Security::Starttls);
+    let app = App::empty();
+    for folder in ["secret-one", "secret-in"] {
+        fs::create_dir(app.path(folder)).unwrap();
+    }
+    let root = app.shares.path().to_str().unwrap();
+    let text = format!(
+        "schema = 1\naddress = \"https://pointsman.example.org/\"\n{}{}",
+        smtp(&server),
+        ARRIVALS.replace('$', root)
+    );
+    app.activate(&text);
+    app.start();
+    let add = |name: &str| crate::store::tests::add_file(&app.store, name, name.as_bytes());
+
+    // Two documents arrive in one cycle: one email, which tells a number and nothing else.
+    let (routed, discarded) = (add("secret scan.pdf"), add("secret letter.pdf"));
+    app.end_cycle();
+    app.send_emails();
+    let received = server.received();
+    assert_eq!(received.len(), 1);
+    let email = &received[0].data;
+    contains_all(
+        email,
+        &[
+            "Subject: Pointsman: new documents wait",
+            "New documents arrived. 2 documents wait in Pointsman.",
+            "Open Pointsman: https://pointsman.example.org/\n",
+            "It names no document on purpose.",
+        ],
+    );
+    let event: String = raw(app.folder.path())
+        .query_row(
+            "SELECT data FROM journal_events WHERE kind = 'alert.sent'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(event, r#"{"count":2,"email":"arrival"}"#);
+    for text in [email.as_str(), &server.heard_in_clear().join("\n")] {
+        assert!(!text.to_lowercase().contains("secret"), "{text}");
+        assert!(!text.contains(root), "{text}");
+        for id in [&routed, &discarded] {
+            assert!(!text.contains(id.as_str()), "{text}");
+        }
+    }
+    // One link, to the overview, without an identifier.
+    assert_eq!(email.matches("http").count(), 1, "{email}");
+
+    // One is routed and the other discarded. A third one arrives, and is discarded for good.
+    app.choose(&routed, &[("entry", "secret-keep")]).await;
+    let confirmed = [("confirm", "yes")];
+    app.leads(&format!("/documents/{discarded}/discard"), &confirmed)
+        .await;
+    let third = add("secret third.pdf");
+    app.end_cycle();
+    app.leads(&format!("/documents/{third}/discard"), &confirmed)
+        .await;
+    assert_eq!(
+        app.count("SELECT COUNT(*) FROM arrivals WHERE noted_at IS NOT NULL"),
+        1
+    );
+    let waiting = "SELECT COUNT(*) FROM documents WHERE state IN ('queued', 'held', 'routing')";
+    assert_eq!(app.count(waiting), 0);
+
+    // The routing is undone and the discard taken back: both documents wait again.
+    let routing = app.last(&routed).id;
+    let copy = app.copy_id(&routed, "secret-archive");
+    let undo = [("confirm", "yes"), ("announced", copy.as_str())];
+    app.leads(&format!("/routings/{routing}/undo"), &undo).await;
+    let discard = app.leads_to(&format!("/documents/{discarded}")).await;
+    assert!(discard.starts_with("/discards/"), "{discard}");
+    app.leads(&format!("{discard}/return"), &[]).await;
+    assert_eq!(app.count(waiting), 2);
+
+    // The pause ends. Two documents wait, and none of them is new: no email.
+    app.end_pause();
+    app.send_emails();
+    assert_eq!(server.received().len(), 1);
+    assert_eq!(
+        app.count("SELECT COUNT(*) FROM arrivals WHERE noted_at IS NOT NULL"),
+        0
+    );
+    assert_eq!(
+        app.count("SELECT COUNT(*) FROM journal_events WHERE kind = 'alert.sent'"),
+        1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_arrival_email_that_waits_shows_in_the_notice_of_every_page() {
+    let server = FakeServer::start(Security::Starttls);
+    let app = App::with_mail(&server, "[[queue]]\nid = \"inbox\"\nlabel = \"Inbox\"\n");
+    crate::store::tests::add_file(&app.store, "scan.pdf", b"content");
+    app.end_cycle();
+    // Noted, and not yet tried: nothing is late.
+    assert!(!app.get("/history").await.body.contains("to be sent"));
+    server.set(Mode::Down);
+    app.send_emails();
+    let page = app.get("/history").await.body;
+    contains_all(&page, &["1 email waits to be sent: "]);
+    server.set(Mode::Accept);
+    app.send_emails();
+    assert_eq!(server.received().len(), 1);
+    assert!(!app.get("/history").await.body.contains("to be sent"));
 }

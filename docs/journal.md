@@ -353,14 +353,23 @@ also when it failed on the way, with what it did.
 
 ### `alert.sent`
 
-The mail server accepted the email about an incident. Refers to the `document_id` and the
-`routing_id` of the incident, when it has them.
+The mail server accepted an email. The key `email` tells which one.
+
+For the email about an incident, the event refers to the `document_id` and the `routing_id`
+of the incident, when it has them.
 
 | Key | Content |
 | --- | --- |
 | `email` | `incident` |
 | `incident_id` | The incident that the email is about |
 | `kind` | Kind of the incident, as in `incident.opened` |
+
+For the email about new documents, the event refers to no document.
+
+| Key | Content |
+| --- | --- |
+| `email` | `arrival` |
+| `count` | How many documents waited when the email left: the number that it told |
 
 An attempt that fails writes no event: every page tells that emails wait. A test email and a
 change of the password of the mail server write none either. The event holds no address.

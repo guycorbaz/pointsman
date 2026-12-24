@@ -1,6 +1,8 @@
-//! The emails: one for each incident of a kind that the administrator chose. An email waits
-//! in the outbox of the database from the opening of its incident, and this task sends what
-//! waits, again every minute, until the mail server accepts it.
+//! The emails: one for each incident of a kind that the administrator chose, and one that
+//! tells how many documents wait when new ones arrived. An email about an incident waits in
+//! the outbox of the database from the opening of its incident; the one about new documents
+//! is written when it leaves, at most once per pause. This task sends what is due, again
+//! every minute, until the mail server accepts it.
 
 mod message;
 mod send;
@@ -13,7 +15,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::store::{Error, MailFailure, Store};
+use crate::config::{Config, SmtpSettings};
+use crate::store::{Error, MailFailure, MailPassword, Store};
 use crate::task::Work;
 use message::{Content, Subject};
 
@@ -72,7 +75,7 @@ impl Alerts {
     fn send_waiting(&mut self) -> Result<(), Error> {
         self.failed = None;
         let waiting = self.store.waiting_emails()?;
-        if waiting.is_empty() {
+        if waiting.is_empty() && !self.store.is_arrival_noted()? {
             return Ok(());
         }
         let active = self.store.active()?;
@@ -117,6 +120,52 @@ impl Alerts {
                     self.failed = Some(Instant::now());
                     break;
                 }
+            }
+        }
+        // After the incidents, and not behind a server that just failed.
+        if self.failed.is_none() && !self.stopping.load(Ordering::Relaxed) {
+            self.send_arrival(config, smtp, password.as_ref())?;
+        }
+        Ok(())
+    }
+
+    /// Sends the email about new documents when one is due: new documents were noted, the
+    /// pause since the last such email is over, and one of them still waits. The email
+    /// tells how many documents wait at this moment, the older ones included.
+    fn send_arrival(
+        &mut self,
+        config: &Config,
+        smtp: &SmtpSettings,
+        password: Option<&MailPassword>,
+    ) -> Result<(), Error> {
+        let alerts = &config.alerts;
+        let pause = alerts.arrival.then_some(alerts.arrival_pause);
+        let Some(arrival) = self.store.due_arrival(pause)? else {
+            return Ok(());
+        };
+        let text = message::write(&Content {
+            subject: Subject::Arrival,
+            count: arrival.waiting,
+            language: alerts.language,
+            address: config.address.as_deref(),
+        });
+        match send::send(smtp, password, &text) {
+            Ok(()) => {
+                // At once, as for an incident.
+                if self.store.record_arrival_sent(&arrival)? {
+                    tracing::info!(waiting = arrival.waiting, "an arrival email was sent");
+                } else {
+                    // The mail server or the arrival email left the configuration meanwhile.
+                    tracing::warn!("an arrival email left without a record");
+                }
+            }
+            Err(failure) => {
+                self.store.record_arrival_failure(failure)?;
+                tracing::warn!(
+                    reason = failure.as_str(),
+                    "the mail server did not take the arrival email"
+                );
+                self.failed = Some(Instant::now());
             }
         }
         Ok(())

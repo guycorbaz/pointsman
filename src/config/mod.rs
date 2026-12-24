@@ -202,6 +202,10 @@ pub struct AlertSettings {
     /// The kinds of incident that send an email, in the order of [`INCIDENT_KINDS`], each once.
     pub kinds: Vec<&'static str>,
     pub language: Language,
+    /// Whether an email tells that new documents wait.
+    pub arrival: bool,
+    /// The least time between two such emails, in minutes.
+    pub arrival_pause: i64,
 }
 
 impl Default for AlertSettings {
@@ -209,11 +213,15 @@ impl Default for AlertSettings {
         Self {
             kinds: INCIDENT_KINDS[..DEFAULT_KINDS].to_vec(),
             language: Language::English,
+            arrival: true,
+            arrival_pause: Self::ARRIVAL_PAUSE,
         }
     }
 }
 
 impl AlertSettings {
+    pub const ARRIVAL_PAUSE: i64 = 60;
+
     /// Whether an incident of this kind sends an email.
     pub fn sends(&self, kind: &str) -> bool {
         self.kinds.contains(&kind)

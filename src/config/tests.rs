@@ -1004,6 +1004,85 @@ fn the_mail_settings_are_written_only_when_they_are_set() {
     }
 }
 
+/// The arrival email is on with a pause of one hour unless the configuration says otherwise,
+/// and a configuration written before these two keys keeps its text.
+#[test]
+fn the_arrival_email_and_its_pause_are_written_only_when_they_are_set() {
+    let plain = parse(VALID).unwrap().config;
+    assert!(plain.alerts.arrival);
+    assert_eq!(plain.alerts.arrival_pause, 60);
+    // Written out, the defaults are not written again.
+    let written = format!("{VALID}[alerts]\narrival = true\narrival_pause = 60\n");
+    let written = parse(&written).unwrap().config;
+    assert_eq!(written, plain);
+    assert!(!to_canonical_toml(&written).contains("alerts"));
+
+    // A table of the alerts written before the two keys existed keeps its text.
+    let earlier = "schema = 1\n[alerts]\nkinds = []\n";
+    let config = parse(earlier).unwrap().config;
+    assert!(config.alerts.arrival);
+    let canonical = to_canonical_toml(&config);
+    assert!(canonical.ends_with("\n[alerts]\nkinds = []\nlanguage = \"en\"\n"));
+
+    for (text, arrival, pause, end) in [
+        (
+            "arrival = false",
+            false,
+            60,
+            "language = \"en\"\narrival = false\n",
+        ),
+        (
+            "arrival_pause = 1",
+            true,
+            1,
+            "language = \"en\"\narrival_pause = 1\n",
+        ),
+        (
+            "arrival_pause = 10080\narrival = false",
+            false,
+            10_080,
+            "language = \"en\"\narrival = false\narrival_pause = 10080\n",
+        ),
+    ] {
+        let config = parse(&format!("schema = 1\n[alerts]\n{text}"))
+            .unwrap()
+            .config;
+        assert_eq!(config.alerts.arrival, arrival, "{text}");
+        assert_eq!(config.alerts.arrival_pause, pause, "{text}");
+        // The kinds and the language stay the default ones.
+        assert_eq!(config.alerts.kinds, AlertSettings::default().kinds);
+        let canonical = to_canonical_toml(&config);
+        assert!(canonical.ends_with(end), "{canonical}");
+        assert_eq!(parse(&canonical).unwrap().config, config);
+    }
+
+    for (text, code) in [
+        ("arrival_pause = 0", Code::NumberRange),
+        ("arrival_pause = 10081", Code::NumberRange),
+        ("arrival_pause = -5", Code::NumberRange),
+        ("arrival_pause = \"60\"", Code::ValueType),
+        ("arrival_pause = 1.5", Code::ValueType),
+        ("arrival = \"yes\"", Code::ValueType),
+        ("arrival = 1", Code::ValueType),
+    ] {
+        let findings = parse(&format!("schema = 1\n[alerts]\n{text}")).unwrap_err();
+        let key = text.split(' ').next().unwrap();
+        assert_eq!(findings.len(), 1, "{text}");
+        assert_eq!(findings[0].code, code, "{text}");
+        assert_eq!(findings[0].path, format!("alerts.{key}"), "{text}");
+        assert_eq!(findings[0].line, Some(3), "{text}");
+        // The message exists in both languages, and names the bounds of the pause.
+        for language in [Language::English, Language::French] {
+            let found = &findings[0];
+            let message = language.text_with(&found.message_key(), found.message_args());
+            assert!(!message.contains("Unknown localization"), "{message}");
+            if code == Code::NumberRange {
+                assert!(message.contains("10080"), "{message}");
+            }
+        }
+    }
+}
+
 /// The store names the kinds of incident; the configuration must know each of them.
 #[test]
 fn every_kind_of_incident_can_send_an_email() {

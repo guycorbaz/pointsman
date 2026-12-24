@@ -184,10 +184,14 @@ ever connects to. Without this table, Pointsman sends no email.
 | --- | --- | --- |
 | `kinds` | `["route_not_completed", "undo_incomplete", "snapshot_failed", "copy_not_taken"]` | The kinds of incident that send an email. The other kinds are `correction_needed`, `routing_overdue` and `purge_failed`. An empty list sends none |
 | `language` | `"en"` | Language of the emails, `en` or `fr`. The pages follow each browser; an email has none to follow |
+| `arrival` | `true` | Whether Pointsman sends an email when new documents arrive. The documents that arrive while it is `false` are never announced, also after it is `true` again |
+| `arrival_pause` | `60` | The least time between two emails about new documents, in minutes, from 1 to 10080, which is one week. The documents that arrive during the pause are announced together at its end |
 
-The table is written in an export only when it differs from these defaults.
+The table is written in an export only when it differs from these defaults, and each of
+`arrival` and `arrival_pause` only when it differs from its own default.
 
-[Emails about incidents](#emails-about-incidents) tells when an email leaves.
+[Emails about incidents](#emails-about-incidents) and
+[Emails about new documents](#emails-about-new-documents) tell when an email leaves.
 
 ### `[[destination]]`
 
@@ -465,6 +469,33 @@ in `[alerts]` opens.
 
 Pointsman does not know whether an email reached its mailbox: it knows that the mail server
 accepted it. Send a test email after each change of the mail server.
+
+## Emails about new documents
+
+With a mail server in `[smtp]`, and unless `arrival` in `[alerts]` is `false`, Pointsman sends
+an email when new documents arrived in a queue.
+
+- **One email for the files that arrive together.** Pointsman notes the arrival when it has
+  gone once through the inputs and has taken at least one file. A scanned batch is announced
+  by one email, not by one email for each file.
+- **The email tells one number:** how many documents wait at the moment it leaves, the older
+  ones included. It names no document, no queue and no input, and links to the overview when
+  `address` is set.
+- **At most one email per pause.** The first new documents are announced at once. After an
+  email, the next one waits for `arrival_pause` minutes, and then announces together what
+  arrived meanwhile. The pause holds over a restart.
+- **No email when nothing new is left.** When the documents that arrived since the last
+  email were all sent or discarded before the email was due, none leaves, even while older
+  documents wait.
+- **A document held as a duplicate is a new document:** it asks for a decision. A document
+  that returns to its queue, after an undo or after a discard is taken back, is not new.
+- **What is never announced:** the documents that waited before the update that brought this
+  email, and those that arrived while `arrival` was `false` or while there was no mail server.
+- **An email waits until the server takes it,** as the emails about incidents do: Pointsman
+  tries again every minute, also after a restart, and every page counts it among the emails
+  that wait. When you remove the mail server, or set `arrival` to `false`, the email that was
+  due is dropped.
+- The [journal](journal.md#alertsent) tells when each email left, and the number that it told.
 
 ## How long things are kept
 

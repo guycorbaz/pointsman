@@ -1561,3 +1561,53 @@ fn a_kept_source_is_recorded_once_the_database_works_again() {
     assert_eq!(world.status("one").source_kept, kept);
     assert_eq!(world.documents().len(), 1);
 }
+
+/// A mail server that no test talks to.
+const MAIL: &str = "[smtp]\nhost = \"mail.example.org\"\nsender = \"pointsman@example.org\"\n\
+                    recipient = \"admin@example.org\"\n";
+
+#[test]
+fn a_cycle_that_took_documents_notes_their_arrival_once_at_its_end() {
+    let mut world = World::new();
+    let noted = |world: &World| world.query::<Option<String>>("SELECT noted_at FROM arrivals");
+    // How many documents an arrival email would still announce.
+    let new = |world: &World| -> i64 {
+        world.query(
+            "SELECT COUNT(*) FROM documents, arrivals WHERE EXISTS (SELECT 1 FROM journal_events AS taken WHERE taken.document_id = documents.id AND taken.kind = 'document.taken' 
+             AND (announced_after IS NULL OR taken.id > announced_after))",
+        )[0]
+    };
+    // Without a mail server nothing is noted, and what was taken is never announced.
+    world.drop_file("a", "a");
+    world.pass(0);
+    assert_eq!(world.documents().len(), 1);
+    assert_eq!((noted(&world), new(&world)), (vec![None], 0));
+
+    // With one, and no setting of the arrival email: one note for the two files of a cycle,
+    // written after the last of them was taken.
+    world.activate(&format!("{}{MAIL}", world.configuration()));
+    world.tick(20);
+    assert_eq!(noted(&world), [None]);
+    world.drop_file("b", "b");
+    world.drop_file("c", "c");
+    world.pass(30);
+    assert_eq!(world.documents().len(), 3);
+    assert_eq!(new(&world), 2);
+    let at = noted(&world).remove(0).unwrap();
+    let last: String = world.query("SELECT MAX(taken_at) FROM documents").remove(0);
+    assert!(at >= last, "{at} {last}");
+    // A cycle that takes nothing notes nothing.
+    world.tick(60);
+    assert_eq!(noted(&world), [Some(at)]);
+
+    // With the arrival email off, as without a mail server.
+    world.activate(&format!(
+        "{}{MAIL}[alerts]\narrival = false\n",
+        world.configuration()
+    ));
+    assert_eq!((noted(&world), new(&world)), (vec![None], 0));
+    world.drop_file("d", "d");
+    world.pass(70);
+    assert_eq!(world.documents().len(), 4);
+    assert_eq!((noted(&world), new(&world)), (vec![None], 0));
+}
