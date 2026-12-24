@@ -25,6 +25,22 @@ pub enum Reason {
     Unreadable,
 }
 
+impl Reason {
+    /// As the journal writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting",
+            Self::LowSpace => "low_space",
+            Self::PossiblyIncomplete => "possibly_incomplete",
+            Self::Empty => "zero_byte",
+            Self::Subfolder => "subfolder",
+            Self::Ignored => "ignored",
+            Self::UnreadableName => "unreadable_name",
+            Self::Unreadable => "unreadable",
+        }
+    }
+}
+
 /// Why an input cannot be listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unavailable {

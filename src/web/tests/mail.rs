@@ -60,7 +60,7 @@ impl App {
 
     /// What the task of the emails does at each look.
     fn send_emails(&self) {
-        Alerts::new(self.store.clone()).tick();
+        Alerts::without_digest(self.store.clone(), self.monitor.clone()).tick();
     }
 
     fn count(&self, sql: &str) -> i64 {
@@ -133,6 +133,36 @@ async fn the_settings_form_shows_and_saves_the_mail_server_the_kinds_and_the_add
             "Send an email when new documents arrive",
         ],
     );
+    // The digest leaves on Monday and Thursday at 07:00 at first.
+    assert_eq!(
+        page.matches("type=\"checkbox\" name=\"alerts.digest_days\"")
+            .count(),
+        7
+    );
+    assert_eq!(page.matches("name=\"alerts.digest_days\"").count(), 8);
+    for (day, is_ticked) in [
+        ("mon", true),
+        ("tue", false),
+        ("wed", false),
+        ("thu", true),
+        ("fri", false),
+        ("sat", false),
+        ("sun", false),
+    ] {
+        let ticked = format!("name=\"alerts.digest_days\" value=\"{day}\" checked");
+        assert_eq!(page.contains(&ticked), is_ticked, "{day}");
+        assert!(page.contains(&format!("name=\"alerts.digest_days\" value=\"{day}\"")));
+    }
+    contains_all(
+        &page,
+        &[
+            "name=\"alerts.digest_at\" value=\"07:00\"",
+            "Days of the digest",
+            "Time of the digest",
+            "Monday",
+            "Sunday",
+        ],
+    );
 
     // Saved as shown, nothing changes.
     let shown = [
@@ -149,6 +179,10 @@ async fn the_settings_form_shows_and_saves_the_mail_server_the_kinds_and_the_add
         ("alerts.language", "en"),
         ("alerts.arrival", "true"),
         ("alerts.arrival_pause", "60"),
+        ("alerts.digest_days", ""),
+        ("alerts.digest_days", "mon"),
+        ("alerts.digest_days", "thu"),
+        ("alerts.digest_at", "07:00"),
     ];
     let before = app.toml();
     let page = app.save("/config/settings", &shown).await;
@@ -173,6 +207,10 @@ async fn the_settings_form_shows_and_saves_the_mail_server_the_kinds_and_the_add
         ("alerts.language", "fr"),
         // The box of the arrival email is not ticked: a browser sends nothing for it.
         ("alerts.arrival_pause", "15"),
+        ("alerts.digest_days", ""),
+        ("alerts.digest_days", "sun"),
+        ("alerts.digest_days", "tue"),
+        ("alerts.digest_at", "16:30"),
     ];
     let page = app.save("/config/settings", &typed).await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
@@ -185,7 +223,8 @@ async fn the_settings_form_shows_and_saves_the_mail_server_the_kinds_and_the_add
              user = \"mailer\"\nsender = \"pointsman@example.org\"\n\
              recipient = \"admin@example.org\"\n",
             "[alerts]\nkinds = [\"snapshot_failed\", \"purge_failed\"]\nlanguage = \"fr\"\n\
-             arrival = false\narrival_pause = 15\n",
+             arrival = false\narrival_pause = 15\ndigest_days = [\"tue\", \"sun\"]\n\
+             digest_at = \"16:30\"\n",
         ],
     );
     // The form shows what is saved, in French as well.
@@ -200,6 +239,12 @@ async fn the_settings_form_shows_and_saves_the_mail_server_the_kinds_and_the_add
             "name=\"alerts.kinds\" value=\"purge_failed\" checked",
             "name=\"alerts.language\" value=\"fr\" checked",
             "name=\"alerts.arrival_pause\" value=\"15\"",
+            "name=\"alerts.digest_days\" value=\"tue\" checked",
+            "name=\"alerts.digest_days\" value=\"sun\" checked",
+            "name=\"alerts.digest_at\" value=\"16:30\"",
+            "Jours du récapitulatif",
+            "Heure du récapitulatif",
+            "Mardi",
             "Envoyer un courriel à l&#39;arrivée de nouveaux documents",
             "Serveur de messagerie",
             "Aucun mot de passe n&#39;est enregistré.",
@@ -208,6 +253,7 @@ async fn the_settings_form_shows_and_saves_the_mail_server_the_kinds_and_the_add
     assert!(!page.contains("name=\"alerts.kinds\" value=\"route_not_completed\" checked"));
     assert!(!page.contains("name=\"alerts.arrival\" value=\"true\" checked"));
     assert!(page.contains("name=\"alerts.arrival\" value=\"true\""));
+    assert!(!page.contains("name=\"alerts.digest_days\" value=\"mon\" checked"));
 
     // Every field of the mail server emptied: there is none any more.
     let emptied: Vec<_> = typed
@@ -598,7 +644,8 @@ async fn the_pages_and_the_database_go_on_while_the_mail_server_does_not_answer(
     app.fail_snapshot();
     server.set(Mode::Silent);
     let store = app.store.clone();
-    let sending = thread::spawn(move || Alerts::new(store).tick());
+    let monitor = app.monitor.clone();
+    let sending = thread::spawn(move || Alerts::without_digest(store, monitor).tick());
     while server.connections() == 0 {
         thread::sleep(Duration::from_millis(10));
     }
@@ -767,4 +814,115 @@ async fn an_arrival_email_that_waits_shows_in_the_notice_of_every_page() {
     app.send_emails();
     assert_eq!(server.received().len(), 1);
     assert!(!app.get("/history").await.body.contains("to be sent"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_digest_tells_the_counts_of_the_overview_and_names_nothing() {
+    let server = FakeServer::start(Security::Starttls);
+    let app = App::empty();
+    for folder in ["secret-one", "secret-in"] {
+        fs::create_dir(app.path(folder)).unwrap();
+    }
+    let root = app.shares.path().to_str().unwrap();
+    let text = format!(
+        "schema = 1\naddress = \"https://pointsman.example.org/\"\n{}[alerts]\nkinds = []\n{}",
+        smtp(&server),
+        ARRIVALS.replace('$', root)
+    );
+    app.activate(&text);
+    let add = |name: &str, content: &[u8]| crate::store::tests::add_file(&app.store, name, content);
+    // Three documents wait; the third has the content of the first, and is held.
+    let ids = [
+        add("secret scan.pdf", b"one"),
+        add("secret letter.pdf", b"two"),
+        add("secret copy.pdf", b"one"),
+    ];
+    let mut status = InputStatus::default();
+    status.count(Reason::Waiting, 2);
+    status.count(Reason::Subfolder, 1);
+    app.set_status("secret-scans", status);
+    app.fail_snapshot();
+
+    // What the overview shows.
+    let page = app.get("/").await.body;
+    contains_all(
+        &page,
+        &[
+            "3 documents",
+            "1 held",
+            "3 files present but not taken",
+            "2 waiting until unchanged for long enough",
+            "1 in a subfolder",
+        ],
+    );
+    assert_eq!(app.store.open_incidents().unwrap().len(), 1);
+
+    // A Monday or a Thursday at 07:00 lies within the next eight days.
+    let week = jiff::SignedDuration::from_hours(8 * 24);
+    let mut alerts = Alerts::later(app.store.clone(), app.monitor.clone(), week);
+    for _ in 0..3 {
+        alerts.tick();
+    }
+    let received = server.received();
+    assert_eq!(received.len(), 1);
+    let email = &received[0].data;
+    contains_all(
+        email,
+        &[
+            "Subject: Pointsman: what waits",
+            "This is what waits in Pointsman at this moment.",
+            "3 documents wait. One of them is held.",
+            "3 files are in the input folders and were not taken:",
+            "- 2 waiting until unchanged for long enough",
+            "- 1 in a subfolder",
+            "One incident is open:",
+            "- 1: the nightly snapshot failed",
+            "Open the overview of Pointsman: https://pointsman.example.org/\n",
+            "It names no document on purpose.",
+        ],
+    );
+    let event: String = raw(app.folder.path())
+        .query_row(
+            "SELECT data FROM journal_events WHERE kind = 'alert.sent'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        event,
+        r#"{"email":"digest","held":1,"incidents":{"snapshot_failed":1},"not_taken":{"subfolder":1,"waiting":2},"waiting":3}"#
+    );
+    for text in [email.as_str(), &server.heard_in_clear().join("\n")] {
+        assert!(!text.to_lowercase().contains("secret"), "{text}");
+        assert!(!text.contains(root), "{text}");
+        for id in &ids {
+            assert!(!text.contains(id.as_str()), "{text}");
+        }
+    }
+    // One link, to the overview, without an identifier; and no age of a document.
+    assert_eq!(email.matches("http").count(), 1, "{email}");
+    assert!(!email.contains("Oldest"), "{email}");
+
+    // Nothing waits any more: the next digest says so.
+    raw(app.folder.path())
+        .execute(
+            "UPDATE documents SET state = 'routed', held_reason = NULL",
+            [],
+        )
+        .unwrap();
+    app.set_status("secret-scans", InputStatus::default());
+    let written = SnapshotOutcome::Written {
+        documents: 0,
+        seconds: 1,
+    };
+    let now = jiff::Timestamp::now();
+    app.store.record_snapshot(written, now).unwrap();
+    let mut alerts = Alerts::later(app.store.clone(), app.monitor.clone(), week * 2);
+    alerts.tick();
+    let received = server.received();
+    assert_eq!(received.len(), 2);
+    contains_all(
+        &received[1].data,
+        &["Nothing waits in Pointsman: no document, no file left in an input folder"],
+    );
 }

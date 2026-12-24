@@ -36,13 +36,6 @@ impl Bench {
         self.store.note_arrival(announces).unwrap();
     }
 
-    /// Pointsman stops and starts again.
-    fn restart(&mut self) {
-        let store = Arc::new(Store::open(self.folder.path()).unwrap());
-        self.alerts = Alerts::new(store.clone());
-        self.store = store;
-    }
-
     /// Whether new documents are noted as to announce.
     fn is_noted(&self) -> bool {
         self.number("SELECT noted_at IS NOT NULL FROM arrivals") == 1

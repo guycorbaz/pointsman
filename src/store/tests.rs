@@ -91,7 +91,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap()
     };
-    assert_eq!(version(), 11);
+    assert_eq!(version(), 12);
 
     let store = Store::open(folder.path()).unwrap();
     store
@@ -99,7 +99,7 @@ fn an_empty_database_is_migrated_once_and_holds_no_revision() {
         .unwrap();
     drop(store);
     let store = Store::open(folder.path()).unwrap();
-    assert_eq!(version(), 11);
+    assert_eq!(version(), 12);
     assert_eq!(store.active().unwrap().unwrap().number, 1);
 }
 
@@ -127,15 +127,15 @@ fn a_database_of_a_newer_version_is_left_alone() {
     let (folder, store) = open();
     drop(store);
     raw(folder.path())
-        .pragma_update(None, "user_version", 12)
+        .pragma_update(None, "user_version", 13)
         .unwrap();
     let error = Store::open(folder.path()).err().unwrap();
     assert!(
         matches!(
             error,
             Error::NewerDatabase {
-                found: 12,
-                supported: 11
+                found: 13,
+                supported: 12
             }
         ),
         "{error}"
@@ -619,6 +619,40 @@ fn a_database_of_version_0_9_0_keeps_every_row_and_sends_no_email_for_what_was_o
     assert_eq!(count("SELECT COUNT(*) FROM outbox"), 0);
 }
 
+/// No digest leaves for a digest time before the upgrade.
+#[test]
+fn the_upgrade_handles_every_digest_time_before_it() {
+    let (folder, store, _waiting) = with_documents(2);
+    drop(store);
+    // As the version before left it: no table of the digests yet.
+    let database = raw(folder.path());
+    database.execute_batch("DROP TABLE digests").unwrap();
+    database.pragma_update(None, "user_version", 11).unwrap();
+    drop(database);
+
+    let before = Timestamp::now();
+    let store = Store::open(folder.path()).unwrap();
+    type State = (String, Option<String>, Option<String>);
+    let (handled_at, last_failure, failed_at): State = raw(folder.path())
+        .query_row(
+            "SELECT handled_at, last_failure, failed_at FROM digests",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!((last_failure, failed_at), (None, None));
+    // In the format of the stored times, which the later marks are compared with.
+    let handled: Timestamp = handled_at.parse().unwrap();
+    assert_eq!(stored_time(handled), handled_at);
+    let second = SignedDuration::from_secs(1);
+    assert!(handled > before - second && handled <= Timestamp::now());
+    assert_eq!(store.mail_backlog().unwrap(), None);
+    // Only a digest time after the upgrade is due.
+    assert!(!store.is_digest_due(before - second).unwrap());
+    assert!(!store.is_digest_due(handled).unwrap());
+    assert!(store.is_digest_due(handled + second).unwrap());
+}
+
 /// The email about new documents tells of what arrives after the upgrade only.
 #[test]
 fn the_documents_that_waited_before_the_upgrade_are_never_announced() {
@@ -626,7 +660,8 @@ fn the_documents_that_waited_before_the_upgrade_are_never_announced() {
     drop(store);
     // As the version before left it: no table of the arrivals yet.
     let database = raw(folder.path());
-    database.execute_batch("DROP TABLE arrivals").unwrap();
+    let dropped = "DROP TABLE arrivals; DROP TABLE digests";
+    database.execute_batch(dropped).unwrap();
     database.pragma_update(None, "user_version", 10).unwrap();
     drop(database);
 

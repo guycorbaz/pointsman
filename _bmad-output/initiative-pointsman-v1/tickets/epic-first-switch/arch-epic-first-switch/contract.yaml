@@ -14,6 +14,7 @@
 # 2026-12-14: second review of E04 adds the outcome copy_going, the reason unchecked of a copy that stays, the notice copy-unchecked, and the key unconfirmed in routing.started and document.discarded.
 # 2026-12-24: E10 (a failed route reaches the administrator by email) adds the key address and the tables [smtp] and [alerts] in place of their reserved names, the codes address.invalid, address.credentials, host.invalid and email.invalid, the kind alert.sent in place of its reserved name, the notice mail-waiting, the routes /config/mail/password and /config/mail/test, and tells that a snapshot holds the mail password.
 # 2026-12-24: E10 (new documents to triage are announced by email) adds the keys alerts.arrival and alerts.arrival_pause, and the arrival email in the data of alert.sent and in the notice mail-waiting.
+# 2026-12-24: E10 (a digest states what waits) adds the keys alerts.digest_days and alerts.digest_at, and the digest in the data of alert.sent and in the notice mail-waiting.
 # extend it in the change that adds a key, a kind or a route (spine AD-6). Ids, codes and kinds
 # listed here are stable once released. Every example value is a placeholder (INV-12).
 
@@ -31,7 +32,7 @@ configuration:
     - "Within a table, keys in the order listed below; arrays keep their configured order."
     - "Every optional key with a default is written with its effective value, so [store], [snapshot] and [journal] are always written."
     - "Optional keys without default (label on input and destination, marker, staging, file_mode, file_group, expect_taken_within, subfolder, address, smtp.user) are omitted when unset."
-    - "E10: [smtp] is omitted when there is no mail server, and [alerts] while it holds only defaults, so that a configuration written before E10 keeps its text. alerts.kinds is written in the order of its allowed values, each kind once. alerts.arrival and alerts.arrival_pause, which came after the first [alerts], are each written only with another value than their default, so that a table written before them keeps its text."
+    - "E10: [smtp] is omitted when there is no mail server, and [alerts] while it holds only defaults, so that a configuration written before E10 keeps its text. alerts.kinds is written in the order of its allowed values, each kind once. alerts.arrival and alerts.arrival_pause, which came after the first [alerts], are each written only with another value than their default, so that a table written before them keeps its text. So are alerts.digest_days, in the order of the week with each day once, and alerts.digest_at."
     - "Route actions are inline tables, one per line, inside a multi-line array."
     - "No comments. An export starts with no header; the file name carries the revision number."
   id_rule:
@@ -84,7 +85,8 @@ configuration:
         language: { type: string, required: false, default: en, allowed: [en, fr], req: E10-REQ-08 }
         arrival:       { type: boolean, required: false, default: true, req: E10-REQ-19, note: "whether an email tells that new documents wait; it needs [smtp]. The documents that arrive while it is false, or without a mail server, are never announced" }
         arrival_pause: { type: integer, required: false, default: 60, range: "1..=10080", unit: minutes, req: E10-REQ-21, note: "the least time between two arrival emails; what arrives meanwhile is announced by one email at its end (E10-REQ-22)" }
-        later: "S3 of E10 adds the days and time of the digest"
+        digest_days:   { type: array of strings, required: false, default: [mon, thu], allowed: [mon, tue, wed, thu, fri, sat, sun], req: [E10-REQ-24, E10-REQ-35], note: "the days of the week on which the digest leaves; a set: order and repetition mean nothing. An empty list sends no digest. It needs [smtp]" }
+        digest_at:     { type: string, required: false, default: "07:00", rule: "HH:MM, 24-hour", code: time.invalid, req: E10-REQ-24, note: "the time of the digest on each of these days, in the time zone of the system, as snapshot.at. No digest leaves for a time before the upgrade, before [smtp] was set, or before digest_days or digest_at last changed" }
     destination:
       kind: array of tables
       keys:
@@ -375,11 +377,12 @@ journal:
       actor: "system:startup"
       data: { snapshot_at: str, held: int }
     alert.sent:
-      when: the mail server accepts an email (E10-REQ-17, OKR-4); the same transaction sets outbox.sent_at, or arrivals.sent_at for an arrival email
+      when: the mail server accepts an email (E10-REQ-17, OKR-4); the same transaction sets outbox.sent_at, or arrivals.sent_at for an arrival email, or digests.handled_at for a digest
       actor: "system:alerts"
-      refs: [document_id, routing_id]   # those of the incident, when it has any; none for an arrival email
+      refs: [document_id, routing_id]   # those of the incident, when it has any; none for an arrival email or a digest
       data: { email: "incident", incident_id: str, kind: "the kind of the incident" }
       data_arrival: { email: "arrival", count: "int, how many documents waited when the email left: the number that it told (E10-REQ-20)" }
+      data_digest: { email: "digest", waiting: "int, the documents that waited when the digest left, the held ones included", held: "int, those of them that were held", not_taken: "table from the reason (waiting, low_space, possibly_incomplete, zero_byte, subfolder, ignored, unreadable_name, unreadable) to the number of files present in the inputs but not taken; a reason without file is absent", incidents: "table from the kind of incident to the number of open ones; a kind without incident is absent (E10-REQ-26)" }
       note: "no event for a failed attempt, a test email, or a change of the mail password; the event holds no address and no name (INV-12, INV-14)"
   reserved_names:
     note: "Names only; the owning epic settles data and may rename before first use."
@@ -439,7 +442,7 @@ routing_outcomes:
   page_notices:                           # shown on every page while the condition lasts
     snapshot_failed:    snapshot-failed                    # last snapshot failed or was skipped, until one succeeds (E02-REQ-101, AD-42); args: time, reason
     restore_held:       restore-held-notice                # documents held after a restore remain (E02-REQ-103, AD-42); args: count
-    mail_waiting:       mail-waiting                       # emails wait after a failed attempt, until the mail server takes them (E10-REQ-18, E10-REQ-37); args: count, reason = mail-failure-<no-answer|connection-refused|encryption-refused|sign-in-refused|message-refused|other>, never the words of the server
+    mail_waiting:       mail-waiting                       # emails wait after a failed attempt, until the mail server takes them (E10-REQ-18, E10-REQ-37); an arrival email and a digest each count once their own sending failed; args: count, reason = mail-failure-<no-answer|connection-refused|encryption-refused|sign-in-refused|message-refused|other>, never the words of the server
 
 # ---------------------------------------------------------------------------
 # 4. Web routes for E02 (AD-30). HTML only; htmx requests get fragments (HX-Request header).

@@ -41,9 +41,9 @@ pub fn smtp(smtp: Option<&SmtpSettings>) -> String {
 }
 
 /// The table of the alerts; nothing while it holds only defaults, so that a configuration
-/// written before this table existed keeps its text. The two keys of the arrival email came
-/// later: they are written only with another value than their default, so that a table
-/// written before them keeps its text too.
+/// written before this table existed keeps its text. The keys of the arrival email and of
+/// the digest came later: they are written only with another value than their default, so
+/// that a table written before them keeps its text too.
 pub fn alerts(alerts: &AlertSettings) -> String {
     let default = AlertSettings::default();
     if *alerts == default {
@@ -57,6 +57,13 @@ pub fn alerts(alerts: &AlertSettings) -> String {
     }
     if alerts.arrival_pause != default.arrival_pause {
         text.value("arrival_pause", alerts.arrival_pause);
+    }
+    if alerts.digest_days != default.digest_days {
+        let days = alerts.digest_days.iter().copied();
+        text.strings("digest_days", days.map(super::weekday_code));
+    }
+    if alerts.digest_at != default.digest_at {
+        text.string("digest_at", &alerts.digest_at);
     }
     text.0
 }

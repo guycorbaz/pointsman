@@ -21,6 +21,34 @@ alert-arrival =
        *[other] New documents arrived. { $count } documents wait in Pointsman.
     }
 alert-arrival-link = Open Pointsman: { $link }
+alert-digest-subject = Pointsman: what waits
+alert-digest-nothing = Nothing waits in Pointsman: no document, no file left in an input folder and no open incident.
+alert-digest-intro = This is what waits in Pointsman at this moment.
+alert-digest-documents =
+    { $count ->
+        [0] No document waits.
+        [one] One document waits.
+       *[other] { $count } documents wait.
+    }
+alert-digest-held =
+    { $count ->
+        [one] One of them is held.
+       *[other] { $count } of them are held.
+    }
+alert-digest-files =
+    { $count ->
+        [0] No file is left in an input folder.
+        [one] One file is in an input folder and was not taken:
+       *[other] { $count } files are in the input folders and were not taken:
+    }
+alert-digest-incidents =
+    { $count ->
+        [0] No incident is open.
+        [one] One incident is open:
+       *[other] { $count } incidents are open:
+    }
+alert-digest-incident = { $count }: { $kind }
+alert-digest-link = Open the overview of Pointsman: { $link }
 alert-test-subject = Pointsman: test email
 alert-test = This is the test email that you asked for. The mail server accepted it, so the emails of Pointsman can reach you.
 alert-test-link = Open Pointsman: { $link }

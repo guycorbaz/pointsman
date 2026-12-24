@@ -16,6 +16,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0009_chosen_folders.sql"),
     include_str!("../../migrations/0010_mail.sql"),
     include_str!("../../migrations/0011_arrivals.sql"),
+    include_str!("../../migrations/0012_digests.sql"),
 ];
 
 /// Brings the database up to date. Foreign keys must be off: a migration that builds a
