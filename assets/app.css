@@ -592,6 +592,7 @@ legend {
 }
 
 .field input[type="text"],
+input[type="password"],
 .field select,
 .field textarea {
   display: block;

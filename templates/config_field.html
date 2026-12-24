@@ -51,11 +51,12 @@
             <fieldset class="field" id="{{ field.id }}" tabindex="-1"{% call controls::described(field) %}{% endcall %}>
               <legend>{{ field.label }}</legend>
               {% call controls::help(field, page.language) %}{% endcall %}
-              {# Sent also when no box is ticked: without it, no box and no field look alike. #}
-              <input type="hidden" name="{{ field.name }}" value="">
               {% for choice in choices %}
               <label class="choice"><input type="checkbox" name="{{ field.name }}" value="{{ choice.value }}"{% if choice.is_selected %} checked{% endif %}> {{ choice.label }}</label>
               {% endfor %}
+              {# Sent also when no box is ticked: without it, no box and no field look alike. After
+                 the boxes: the first one must follow the help, to start on a line of its own. #}
+              <input type="hidden" name="{{ field.name }}" value="">
               {% call controls::notes(field) %}{% endcall %}
             </fieldset>
             {% when Control::Radios with (choices) %}
