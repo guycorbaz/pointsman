@@ -1,0 +1,50 @@
+# Stories of E10: Alerts, in build order.
+# next_id = 4
+
+[[entry]]
+id = 1
+type = "story"
+title = "A failed route reaches the administrator by email"
+description = "The administrator sets the mail server in the configurator, tries it with a test email, and then gets one email, without any name, for each incident of a kind that they chose; a mail server that is down delays the emails and loses none."
+verify = "On the NAS, set the mail server and the password, and send a test email: it arrives. Export the configuration: no password in it. Make a destination unreachable and route to it: one email arrives within 15 minutes, names nothing, and a second attempt sends no second email. Stop the mail server, cause another incident, start the server again: the email arrives."
+covers = ["E10-REQ-01", "E10-REQ-02", "E10-REQ-03", "E10-REQ-04", "E10-REQ-05", "E10-REQ-06", "E10-REQ-07", "E10-REQ-08", "E10-REQ-09", "E10-REQ-10", "E10-REQ-11", "E10-REQ-12", "E10-REQ-13", "E10-REQ-14", "E10-REQ-15", "E10-REQ-16", "E10-REQ-17", "E10-REQ-18"]
+okrs = ["OKR-4"]
+invariants = ["INV-12", "INV-13", "INV-14"]
+after = ["3.3"]
+hitl = true
+risk = "medium"
+context = ["_bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md"]
+references = ["design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#settings", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md", "architecture — _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "New documents to triage are announced by email"
+description = "When new documents arrive in a queue, the administrator gets one email that says how many documents wait, and not one email for each file of a scanned batch."
+verify = "Turn the arrival email on with a short pause and drop one file: one email states that one document waits. Drop five files within the pause: one more email at the end of the pause, with the count. Drop a file and route it before the pause ends: no email."
+covers = ["E10-REQ-19", "E10-REQ-20", "E10-REQ-21", "E10-REQ-22", "E10-REQ-23"]
+okrs = []
+invariants = ["INV-13", "INV-14"]
+after = [1]
+hitl = false
+risk = "low"
+context = ["_bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md"]
+references = ["design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#settings", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md", "architecture — _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "A digest states what waits"
+description = "On the days and at the hour that the administrator chose, one email states, per kind, how many documents, files and incidents wait, and says so when nothing waits."
+verify = "Choose today and the next minute: the digest arrives, with the counts that the overview shows and no name or age. Empty the queues and repeat: the digest says that nothing waits. Stop Pointsman over two digest times and start it: one digest arrives."
+covers = ["E10-REQ-24", "E10-REQ-25", "E10-REQ-26", "E10-REQ-27", "E10-REQ-28", "E10-REQ-29", "E10-REQ-30"]
+okrs = []
+invariants = ["INV-13", "INV-14"]
+after = [1, 2]
+hitl = false
+risk = "low"
+context = ["_bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md", "_bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md"]
+references = ["design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#settings", "design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md", "architecture — _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md", "architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml"]
+refine = true

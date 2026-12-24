@@ -1,5 +1,5 @@
 # Epics of Pointsman v1, verbatim from the PRD Epic map. E01..E07 and E10 make v1;
-# build order E01 -> ... -> E06 -> E10 -> E07. E08 and E09 (v2) are parked in the initiative's Notes.
+# build order E01 -> ... -> E04 -> E10 -> E05 -> E06 -> E07 (E10 moved up on 2026-12-24). E08 and E09 (v2) are parked in the initiative's Notes.
 
 [[epic]]
 id = 1
@@ -37,6 +37,15 @@ okrs = ["OKR-1", "OKR-3"]
 after = [{ epic = 2, needs = "the queue model, the triage UI and the configuration format" }, { epic = 3, needs = "the queue model with Held state and undo, which nested queues extend" }]
 
 [[epic]]
+id = 10
+slug = "epic-alerts"
+title = "E10: Alerts"
+description = "A failed route while nobody watches reaches the administrator by a content-free email within the OKR-4 band, and a digest states the kind and count of pending work."
+covers = ["E10", "CAP-9"]
+okrs = ["OKR-4"]
+after = [{ epic = 3, needs = "incidents in the journal" }]
+
+[[epic]]
 id = 5
 slug = "epic-configuration"
 title = "E05: Configuration"
@@ -52,16 +61,7 @@ title = "E06: Users and access"
 description = "Users log in under two roles, each sees and triages only the queues the administrator granted, two triagers work at once, logins are security events, the journal exports, and the UI speaks English and French."
 covers = ["E06", "CAP-6", "CAP-8", "CAP-10", "CAP-15"]
 okrs = ["OKR-1", "OKR-5"]
-after = [{ epic = 3, needs = "incidents and the journal of failed and refused routes" }, { epic = 5, needs = "the complete configurator, which roles gate" }]
-
-[[epic]]
-id = 10
-slug = "epic-alerts"
-title = "E10: Alerts"
-description = "A failed route while nobody watches reaches the administrator by a content-free email within the OKR-4 band, and a digest states the kind and count of pending work."
-covers = ["E10", "CAP-9"]
-okrs = ["OKR-4"]
-after = [{ epic = 3, needs = "incidents in the journal" }, { epic = 6, needs = "users and the administrator role who receives alerts" }]
+after = [{ epic = 3, needs = "incidents and the journal of failed and refused routes" }, { epic = 5, needs = "the complete configurator, which roles gate" }, { epic = 10, needs = "the alert emails, whose single recipient E06 replaces with users" }]
 
 [[epic]]
 id = 7

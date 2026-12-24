@@ -161,3 +161,5 @@ Epics of v1 (E01 to E07 and E10), in build order (detail and "saved for this epi
 - Decision (2026-12-11): the administrator's household is the first user, but Pointsman must also work in an SME environment; stakes are launch, not personal use, and every epic is judged against both.
 - Decision (2026-12-13): until E06 brings roles, any person may discard a waiting document, after a confirmation; it stays recoverable for the retention period (PRD OQ-17).
 - Decision (2026-12-13): E03 is refined and split into four stories: undo, discard, problems reported, retention ([epic](tickets/epic-safe-routing/epic-safe-routing.md)).
+- Decision (2026-12-24): E10 Alerts is built next, before E05 and E06, after ten days of use of version 0.9.0; until E06 the emails go to one recipient address set in the configuration. The build order becomes E01 → … → E04 → E10 → E05 → E06 → E07; the Epics table above, the Epic map of the PRD and the spine must catch up.
+- Decision (2026-12-24): E10 also sends an email when new documents wait to be triaged, with a count only (INV-14); this adds to CAP-9, and the PRD must catch up.
