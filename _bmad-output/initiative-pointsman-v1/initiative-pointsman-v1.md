@@ -48,7 +48,7 @@ Counter-metrics: median triage time per document stays ≤ 30 s, computed withou
 | CAP-6 | Triage UI — queue view with preview, entries with descriptions, history, error page | E02, E04, E06 | OKR-1, OKR-3 |
 | CAP-7 | Configuration — revisions in the database; web configurator with validation and TOML import and export (E02), extended by each epic's settings; dry run, revision history with rollback, removal rules (E05) | E02, E05 | OKR-3, OKR-5 |
 | CAP-8 | Access — configurable users, login, two roles, two triagers at once, per-queue access rights, security events | E06 | OKR-1 |
-| CAP-9 | Alerts — content-free error emails and digest of pending work; kind and count only, no age | E10 | OKR-4 |
+| CAP-9 | Alerts — content-free emails about errors and about new documents to triage, and a digest of pending work; kind and count only, no age | E10 | OKR-4 |
 | CAP-10 | Languages — UI in English and French | E06 | OKR-5 |
 | CAP-11 | Agent access (v2) — MCP, one key per agent, OCR, proposed routes and file names | parked (E08) | OKR-3 |
 | CAP-12 | Mailbox input (v2) — forward-to mailbox as an input | parked (E09) | OKR-1 |
@@ -64,9 +64,9 @@ Epics of v1 (E01 to E07 and E10), in build order (detail and "saved for this epi
 | E02 | First switch | A scanned invoice reaches Kesh and Paperless from one choice, copies verified, with inputs, destinations, queues, entries and routes set in the web configurator; a file dropped twice is held until a person confirms; a restore from the nightly snapshot holds every document not yet routed | E01 |
 | E03 | Safe routing | A routing undone from the history puts the document back in its queue, and a dropped duplicate is held through the fingerprint index | E02 |
 | E04 | Dynamic queues | A project created this morning can receive a document this afternoon without a configuration change | E02, E03 |
-| E05 | Configuration | A route is tried on a queued document without effect, an earlier configuration revision is made active again, and an entry holding documents cannot be removed | E02, E03, E04 |
-| E06 | Users and access | Two users log in, each sees and triages only the queues the administrator granted, their logins are recorded as security events, and the journal export carries their routings | E03, E05 |
-| E10 | Alerts | A failed route while nobody watches reaches the administrator by email within the OKR-4 band | E03, E06 |
+| E10 | Alerts | A failed route while nobody watches reaches the administrator by email within the OKR-4 band | E03 |
+| E05 | Configuration | A route is tried on a queued document without effect, an earlier configuration revision is made active again, and an entry holding documents cannot be removed | E02, E03, E04, E10 |
+| E06 | Users and access | Two users log in, each sees and triages only the queues the administrator granted, their logins are recorded as security events, and the journal export carries their routings | E03, E05, E10 |
 | E07 | Install for others | An outside person runs Pointsman from the published image and configures three routes, following the documentation alone | E01, E05, E06, E10 |
 
 ## Invariants
@@ -161,5 +161,5 @@ Epics of v1 (E01 to E07 and E10), in build order (detail and "saved for this epi
 - Decision (2026-12-11): the administrator's household is the first user, but Pointsman must also work in an SME environment; stakes are launch, not personal use, and every epic is judged against both.
 - Decision (2026-12-13): until E06 brings roles, any person may discard a waiting document, after a confirmation; it stays recoverable for the retention period (PRD OQ-17).
 - Decision (2026-12-13): E03 is refined and split into four stories: undo, discard, problems reported, retention ([epic](tickets/epic-safe-routing/epic-safe-routing.md)).
-- Decision (2026-12-24): E10 Alerts is built next, before E05 and E06, after ten days of use of version 0.9.0; until E06 the emails go to one recipient address set in the configuration. The build order becomes E01 → … → E04 → E10 → E05 → E06 → E07; the Epics table above, the Epic map of the PRD and the spine must catch up.
+- Decision (2026-12-24): E10 Alerts is built next, before E05 and E06, after ten days of use of version 0.9.0; until E06 the emails go to one recipient address set in the configuration. The build order becomes E01 → … → E04 → E10 → E05 → E06 → E07; the Epics table above, the Epic map of the PRD and the spine must catch up. Done on 2026-12-24 for the table and the PRD (1.9.0).
 - Decision (2026-12-24): E10 also sends an email when new documents wait to be triaged, with a count only (INV-14); this adds to CAP-9, and the PRD must catch up.
