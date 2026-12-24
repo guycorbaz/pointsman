@@ -371,6 +371,17 @@ For the email about new documents, the event refers to no document.
 | `email` | `arrival` |
 | `count` | How many documents waited when the email left: the number that it told |
 
+For the digest, the event refers to no document either. It holds the numbers that the digest
+told.
+
+| Key | Content |
+| --- | --- |
+| `email` | `digest` |
+| `waiting` | How many documents waited when the digest left, the held ones included |
+| `held` | How many of them were held |
+| `not_taken` | The files present in the inputs but not taken: a table from the reason to the number of files. The reasons are `waiting`, `low_space`, `possibly_incomplete`, `zero_byte`, `subfolder`, `ignored`, `unreadable_name` and `unreadable`; a reason without file is absent |
+| `incidents` | The open incidents: a table from the kind, as in `incident.opened`, to the number of incidents; a kind without incident is absent |
+
 An attempt that fails writes no event: every page tells that emails wait. A test email and a
 change of the password of the mail server write none either. The event holds no address.
 

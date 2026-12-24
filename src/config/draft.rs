@@ -7,6 +7,9 @@ use super::{Config, Destination, Entry, Fields, Finding, Input, Queue};
 /// that is ticked, and an empty one that tells that the form shows the boxes.
 pub const KINDS: &str = "alerts.kinds";
 
+/// The field of the days of the digest, sent as the one of the kinds is.
+pub const DAYS: &str = "alerts.digest_days";
+
 /// The kinds of configured objects, in the order of the text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -219,6 +222,13 @@ impl Draft {
             fields.flag(&mut alerts, "arrival", "alerts.arrival");
         }
         fields.number(&mut alerts, "arrival_pause", "alerts.arrival_pause");
+        // By its own field: a page shown before the digest existed sends none, and must
+        // not turn the digest off.
+        if fields.has(DAYS) {
+            let days = fields.every(DAYS).filter(|day| !day.is_empty());
+            alerts.strings("digest_days", days);
+        }
+        fields.optional(&mut alerts, "digest_at", "alerts.digest_at");
         // As the canonical text, which leaves out what is the default. What it cannot be
         // read from stays as typed, for the validator to refuse.
         let written = super::parse_toml(&format!("schema = 1{}", alerts.0), &[]);
@@ -419,6 +429,24 @@ mod tests {
         // An empty pause is the default one.
         assert_eq!((by_form.arrival, by_form.arrival_pause), (true, 60));
 
+        // The days and the time of the digest: the form gives what the same keys give in a
+        // file. A form that does not send the field of the days leaves them as they are.
+        assert_eq!(by_form.digest_days, AlertSettings::default().digest_days);
+        let days = [(DAYS, ""), (DAYS, "sun"), (DAYS, "tue")];
+        let typed = [&off[..2], &days[..], &[("alerts.digest_at", "16:30")]].concat();
+        let file = "schema = 1\n[alerts]\nkinds = [\"snapshot_failed\"]\narrival = false\n\
+                    digest_days = [\"tue\", \"sun\"]\ndigest_at = \"16:30\"\n";
+        let by_form = saved(&config, &typed).unwrap();
+        assert_eq!(by_form.alerts, parse(file).unwrap().alerts);
+        assert!(to_canonical_toml(&by_form).ends_with(
+            "arrival = false\ndigest_days = [\"tue\", \"sun\"]\ndigest_at = \"16:30\"\n"
+        ));
+        // No box ticked: no digest. An empty time is the default one.
+        let none = [&off[..2], &[(DAYS, "")]].concat();
+        let by_form = saved(&config, &none).unwrap().alerts;
+        assert!(by_form.digest_days.is_empty());
+        assert_eq!(by_form.digest_at, "07:00");
+
         // The security alone, which always has a choice, makes no mail server.
         let only_choice = saved(&config, &[("smtp.security", "tls")]).unwrap();
         assert_eq!(only_choice.smtp, None);
@@ -478,13 +506,22 @@ mod tests {
                 vec![("alerts.arrival_pause", "an hour")],
                 vec![(Code::ValueType, "alerts.arrival_pause")],
             ),
+            (
+                vec![(DAYS, ""), (DAYS, "mon"), (DAYS, "someday")],
+                vec![(Code::ValueAllowed, "alerts.digest_days[1]")],
+            ),
+            (
+                vec![("alerts.digest_at", "7 o'clock")],
+                vec![(Code::TimeInvalid, "alerts.digest_at")],
+            ),
         ] {
             // The later value of a field given twice is the one of the form.
             let typed: Vec<_> = typed
                 .iter()
                 .enumerate()
                 .filter(|(index, (name, _))| {
-                    name == &KINDS || !typed[index + 1..].iter().any(|(later, _)| later == name)
+                    [KINDS, DAYS].contains(name)
+                        || !typed[index + 1..].iter().any(|(later, _)| later == name)
                 })
                 .map(|(_, field)| *field)
                 .collect();

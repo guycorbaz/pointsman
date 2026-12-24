@@ -1301,3 +1301,160 @@ fn a_purge_that_starts_or_takes_more_is_told_from_one_that_does_not() {
     assert!(is_shorter(retention(true, 31, 39, 400), on));
     assert!(is_shorter(on, retention(true, 30, 40, 32)));
 }
+
+/// The digest leaves on Monday and Thursday at 07:00 unless the configuration says otherwise,
+/// and a configuration written before these two keys keeps its text.
+#[test]
+fn the_days_and_the_time_of_the_digest_are_written_only_when_they_are_set() {
+    use jiff::civil::Weekday;
+
+    let plain = parse(VALID).unwrap().config;
+    assert_eq!(
+        plain.alerts.digest_days,
+        [Weekday::Monday, Weekday::Thursday]
+    );
+    assert_eq!(plain.alerts.digest_at, "07:00");
+    // Written out, in any order and twice, the defaults are not written again.
+    let written = format!(
+        "{VALID}[alerts]\ndigest_days = [\"thu\", \"mon\", \"thu\"]\ndigest_at = \"07:00\"\n"
+    );
+    let written = parse(&written).unwrap().config;
+    assert_eq!(written, plain);
+    assert!(!to_canonical_toml(&written).contains("alerts"));
+
+    // A table of the alerts written before the two keys existed keeps its text.
+    let earlier = "schema = 1\n[alerts]\nkinds = []\narrival = false\n";
+    let config = parse(earlier).unwrap().config;
+    let canonical = to_canonical_toml(&config);
+    assert!(canonical.ends_with("\n[alerts]\nkinds = []\nlanguage = \"en\"\narrival = false\n"));
+
+    for (text, days, at, end) in [
+        (
+            "digest_days = []",
+            vec![],
+            "07:00",
+            "language = \"en\"\ndigest_days = []\n",
+        ),
+        (
+            "digest_days = [\"sun\", \"mon\", \"sat\"]",
+            vec![Weekday::Monday, Weekday::Saturday, Weekday::Sunday],
+            "07:00",
+            "language = \"en\"\ndigest_days = [\"mon\", \"sat\", \"sun\"]\n",
+        ),
+        (
+            "digest_at = \"23:59\"",
+            vec![Weekday::Monday, Weekday::Thursday],
+            "23:59",
+            "language = \"en\"\ndigest_at = \"23:59\"\n",
+        ),
+        (
+            "digest_at = \"00:00\"\ndigest_days = [\"tue\", \"wed\", \"fri\"]\narrival_pause = 5",
+            vec![Weekday::Tuesday, Weekday::Wednesday, Weekday::Friday],
+            "00:00",
+            "arrival_pause = 5\ndigest_days = [\"tue\", \"wed\", \"fri\"]\ndigest_at = \"00:00\"\n",
+        ),
+    ] {
+        let config = parse(&format!("schema = 1\n[alerts]\n{text}"))
+            .unwrap()
+            .config;
+        assert_eq!(config.alerts.digest_days, days, "{text}");
+        assert_eq!(config.alerts.digest_at, at, "{text}");
+        // The kinds and the language stay the default ones.
+        assert_eq!(config.alerts.kinds, AlertSettings::default().kinds);
+        let canonical = to_canonical_toml(&config);
+        assert!(canonical.ends_with(end), "{canonical}");
+        assert_eq!(parse(&canonical).unwrap().config, config);
+    }
+
+    for (text, code, path) in [
+        (
+            "digest_days = [\"monday\"]",
+            Code::ValueAllowed,
+            "digest_days[0]",
+        ),
+        (
+            "digest_days = [\"mon\", \"Thu\"]",
+            Code::ValueAllowed,
+            "digest_days[1]",
+        ),
+        ("digest_days = [1]", Code::ValueType, "digest_days[0]"),
+        ("digest_days = \"mon\"", Code::ValueType, "digest_days"),
+        ("digest_at = \"7:00\"", Code::TimeInvalid, "digest_at"),
+        ("digest_at = \"24:00\"", Code::TimeInvalid, "digest_at"),
+        ("digest_at = \"07:60\"", Code::TimeInvalid, "digest_at"),
+        ("digest_at = \"7 am\"", Code::TimeInvalid, "digest_at"),
+        ("digest_at = 7", Code::ValueType, "digest_at"),
+        ("digest_at = 07:00:00", Code::ValueType, "digest_at"),
+    ] {
+        let findings = parse(&format!("schema = 1\n[alerts]\n{text}")).unwrap_err();
+        assert_eq!(findings.len(), 1, "{text}");
+        assert_eq!(findings[0].code, code, "{text}");
+        assert_eq!(findings[0].path, format!("alerts.{path}"), "{text}");
+        assert_eq!(findings[0].line, Some(3), "{text}");
+        // The message exists in both languages, and names the days that are allowed.
+        for language in [Language::English, Language::French] {
+            let found = &findings[0];
+            let message = language.text_with(&found.message_key(), found.message_args());
+            assert!(!message.contains("Unknown localization"), "{message}");
+            assert!(
+                !message.contains("{$") && !message.contains("{ $"),
+                "{message}"
+            );
+            if code == Code::ValueAllowed {
+                assert!(
+                    message.contains("mon, tue, wed, thu, fri, sat, sun"),
+                    "{message}"
+                );
+            }
+        }
+    }
+}
+
+/// The last moment up to now when a chosen day showed the time of the digest.
+#[test]
+fn the_last_digest_time_follows_the_days_the_time_and_the_clocks() {
+    use jiff::tz::TimeZone;
+
+    let zone = TimeZone::get("Europe/Zurich").unwrap();
+    let last = |alerts: &str, now: &str| {
+        let config = parse(&format!("schema = 1\n[alerts]\n{alerts}"))
+            .unwrap()
+            .config;
+        let now: jiff::Timestamp = now.parse().unwrap();
+        let last = config.alerts.last_digest(now, &zone);
+        last.map(|time| time.to_string())
+    };
+    // 2026-12-21 is a Monday; Zurich is one hour ahead of UTC in winter.
+    for (alerts, now, expected) in [
+        ("", "2026-12-21T05:59:59Z", Some("2026-12-17T06:00:00Z")),
+        ("", "2026-12-21T06:00:00Z", Some("2026-12-21T06:00:00Z")),
+        ("", "2026-12-23T23:00:00Z", Some("2026-12-21T06:00:00Z")),
+        ("", "2026-12-24T06:00:01Z", Some("2026-12-24T06:00:00Z")),
+        // One day only: a week back when its time is still to come today.
+        (
+            "digest_days = [\"mon\"]\ndigest_at = \"12:00\"",
+            "2026-12-21T10:59:00Z",
+            Some("2026-12-14T11:00:00Z"),
+        ),
+        ("digest_days = []", "2026-12-21T10:59:00Z", None),
+        // A time that the clocks skip counts as much later as they skip.
+        (
+            "digest_days = [\"sun\"]\ndigest_at = \"02:30\"",
+            "2027-03-28T01:29:59Z",
+            Some("2027-03-21T01:30:00Z"),
+        ),
+        (
+            "digest_days = [\"sun\"]\ndigest_at = \"02:30\"",
+            "2027-03-28T01:30:00Z",
+            Some("2027-03-28T01:30:00Z"),
+        ),
+        // Of a time that they repeat, the first counts.
+        (
+            "digest_days = [\"sun\"]\ndigest_at = \"02:30\"",
+            "2027-10-31T01:45:00Z",
+            Some("2027-10-31T00:30:00Z"),
+        ),
+    ] {
+        assert_eq!(last(alerts, now).as_deref(), expected, "{alerts} at {now}");
+    }
+}

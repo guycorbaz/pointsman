@@ -11,17 +11,19 @@ use super::testing::{FakeServer, Mode, Received};
 use super::*;
 use crate::auth::{ConfigActor, PersonActor};
 use crate::config::Security;
-use crate::intake::tests::Log;
+use crate::intake::tests::{Fake, Log};
 use crate::store::tests::raw;
 use crate::store::{MailBacklog, SnapshotFailure, SnapshotOutcome, Source};
 
 mod arrival;
+mod digest;
 
 const PASSWORD: &str = "hunter2 & co";
 
 struct Bench {
     folder: TempDir,
     store: Arc<Store>,
+    monitor: Monitor,
     server: FakeServer,
     alerts: Alerts,
 }
@@ -42,8 +44,11 @@ impl Bench {
     fn without_server() -> Self {
         let folder = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(folder.path()).unwrap());
+        let files = Fake::with_free_space(1 << 40);
+        let monitor = Monitor::new(folder.path().to_owned(), files);
         let bench = Self {
-            alerts: Alerts::new(store.clone()),
+            alerts: Alerts::without_digest(store.clone(), monitor.clone()),
+            monitor,
             server: FakeServer::start(Security::Starttls),
             folder,
             store,
@@ -94,6 +99,13 @@ impl Bench {
         self.store
             .record_snapshot(written, Timestamp::now())
             .unwrap();
+    }
+
+    /// Pointsman stops and starts again.
+    fn restart(&mut self) {
+        let store = Arc::new(Store::open(self.folder.path()).unwrap());
+        self.alerts = Alerts::without_digest(store.clone(), self.monitor.clone());
+        self.store = store;
     }
 
     fn tick(&mut self) {
@@ -263,9 +275,7 @@ fn an_email_waits_while_the_server_is_down_and_leaves_once_after_a_restart() {
     assert!(bench.events("alert.sent").is_empty());
 
     // Pointsman stops and starts again: the email is still to send, and is tried at once.
-    let store = Arc::new(Store::open(bench.folder.path()).unwrap());
-    bench.alerts = Alerts::new(store.clone());
-    bench.store = store;
+    bench.restart();
     bench.server.set(Mode::Silent);
     bench.tick();
     let silent = MailBacklog {
@@ -555,9 +565,7 @@ fn the_look_for_emails_goes_on_while_the_configuration_cannot_be_used() {
     raw(bench.folder.path())
         .execute("UPDATE config_revisions SET toml = 'schema = 2'", [])
         .unwrap();
-    let store = Arc::new(Store::open(bench.folder.path()).unwrap());
-    bench.alerts = Alerts::new(store.clone());
-    bench.store = store;
+    bench.restart();
     bench.server.set(Mode::Accept);
     bench.tick();
     // Nothing can be sent, and nothing is lost.

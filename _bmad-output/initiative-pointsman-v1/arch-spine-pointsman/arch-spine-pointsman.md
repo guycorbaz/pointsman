@@ -1,7 +1,7 @@
 ---
 title: "Pointsman v1 — Architecture Spine"
 template: arch-spine
-version: 1.11.0
+version: 1.12.0
 status: final
 created: "2026-12-11"
 updated: "2026-12-24"
@@ -65,6 +65,8 @@ Stakes: launch. Pointsman runs in a household and must also run in an SME (initi
 
 **Revision 1.11.0 (2026-12-24)** records what the second story of E10 builds: the email about new documents, which has one row of state and no outbox row, is noted by intake at the end of a cycle and is written when it leaves (AD-16).
 
+**Revision 1.12.0 (2026-12-24)** records what the third story of E10 builds: the digest, sent by the `alerts` task on chosen days of the week at a chosen time, with one row of state that holds the last digest time handled, and with the open incidents per kind among its counts (AD-16).
+
 OKR bounds every AD is checked against:
 
 | OKR | Passable | Good | What it asks of the architecture |
@@ -121,11 +123,11 @@ Modules (one crate, modules under `src/`):
 | `intake` | Polling inputs, stability and completeness checks, moving files into the internal store | `store`, `config` |
 | `routing` | The route executor, destination checks, stage, verify and publish, copy removal, undo | `store`, `config` |
 | `queues` | Queue views, claims (2026-12-14, E04: the folders of a destination are read by `routing`, and searched by `web`) | `store`, `config`, `auth` |
-| `alerts` | The outbox, the mailer, the digest (E10) | `store`, `config` |
+| `alerts` | The outbox, the mailer, the digest (E10) | `store`, `config`, `intake` (2026-12-24: its view of the inputs, for the counts of the digest) |
 | `auth` | Actors, the access check `auth::may` (always allows until E06), users, sessions, roles (E06) | `store` |
 | `i18n` | Fluent bundles and the lookup helper | — |
 | `web` | axum router, handlers, askama templates, embedded assets | every module above except `store` directly |
-| `jobs` | Scheduler for the nightly snapshot (E02), retention purge, journal rotation, digest | `store`, `alerts` |
+| `jobs` | Scheduler for the nightly snapshot (E02), retention purge, journal rotation (2026-12-24: the digest is sent by the `alerts` task, AD-16) | `store`, `alerts` |
 
 ```mermaid
 flowchart TD
@@ -427,7 +429,9 @@ stateDiagram-v2
 - **Rule (2026-12-24, E10; INV-13):** the connection is encrypted before a name, a password or an email is sent (TLS, or STARTTLS that the server must offer), and the certificate is checked against the authorities of the system. No setting skips either (administrator, 2026-12-24).
 - **Rule (2026-12-24, E10, arrival email):** the email about new documents has no outbox row: at most one is ever due, and it is written when it leaves. One row of state (`arrivals`) holds when intake last noted new documents, when the last arrival email left, and a mark: the id of the last event of the journal when documents were last announced. Intake writes the note once, at the end of a cycle that took at least one document, when the active revision has a mail server and the arrival email on; otherwise it moves that mark to the last event, so that these documents are never announced. The migration sets the mark to the last event of the journal. A document is new when its event `document.taken` comes after the mark: the ids of the events follow the order of the writes and never repeat, while two times can be equal and the id of a document is made before its copy.
 - **Rule (2026-12-24, E10, arrival email):** the `alerts` task sends the arrival email after the incident emails of a pass, when a note exists and the pause since the last arrival email is over; the pause is measured on stored times and holds over a restart. It counts the documents past the mark that still wait (queued, held or being routed): with none, it drops the note and sends nothing; otherwise the email tells the number of all documents that wait. A document that returns to its queue is not taken again, and is not new. The acceptance sets the time of the email, moves the mark to the last event at the count and writes `alert.sent` in one transaction. A failure stays on the row with its reason, is tried again every minute, and counts among the emails that wait. The note is dropped when the mail server or the arrival email leaves the configuration, and by a restore (AD-42).
+- **Rule (2026-12-24, E10, digest):** the digest has no outbox row either: at most one is ever due, and it is written when it leaves. One row of state (`digests`) holds a mark, the last digest time that was handled, and the reason and time of a failed sending. A digest time is a moment of the schedule: a day of `alerts.digest_days` at `alerts.digest_at`, read in the time zone of the system as the night of the snapshot is (a time that the clocks skip counts as much later; of a repeated one, the first counts). After the incident emails and the arrival email of a pass, the `alerts` task (not `jobs`: it owns the sender and its retry) finds on its clock the last digest time up to now; when that time is later than the mark, it counts, sends, and in one transaction sets the mark to that digest time and writes `alert.sent`. The mark never depends on how long a sending took, and several digest times that passed during a stop or a failure give one digest, with the counts of the moment it leaves. A failure stays on the row with its reason, is tried again every minute, and counts among the emails that wait. The mark is set to the present by the migration, by an activation that changes the days or the time or brings a mail server, by the removal of the mail server, and by a restore (AD-42): no digest leaves for a time before any of them.
 - **Rule:** the mailer sends one email per incident, at most one arrival email per pause (2026-12-24) and one digest per configured period; it never sends one per file or per scan of an input.
+- **Rule (2026-12-24, E10-REQ-26, decided by the administrator):** the digest also carries the count of open incidents, per kind, and among the waiting documents the count of those that are held. Its counts are those that the overview shows at that moment: the queues and the inputs that the configuration names. It is also sent when nothing waits, and says so. Only numbers and members of closed lists (reasons, kinds) reach the code that writes it.
 - **Rule (WF-I6):** the digest carries, per kind, the count of waiting documents and the count of files present but not taken in inputs. It carries no age (OQ-18, decided 2026-12-12): INV-14 stays as written, and the age of the oldest waiting document shows on the overview only.
 - **Check:** retry every minute keeps incident-to-email under 15 minutes while SMTP answers, inside OKR-4 Good (< 1 h).
 
@@ -692,7 +696,7 @@ erDiagram
 | E04 Dynamic queues | CAP-5, 6 | `queues`, `routing` | AD-6, AD-10, AD-11, AD-15, AD-37 |
 | E05 Configuration (completes the configurator) | CAP-7 | `config`, `store`, `web` | AD-5, AD-6, AD-20, AD-34 |
 | E06 Users (split 2026-12-12: users, roles, per-queue rights, security events, journal export) | CAP-6, 8, 10 | `auth`, `i18n`, `web` | AD-4, AD-14, AD-15, AD-20, AD-37, AD-38, AD-39 |
-| E10 Alerts (new 2026-12-12; alert emails, digest, OKR-4) | CAP-9 | `alerts`, `jobs` (digest), `web` (SMTP settings) | AD-3, AD-5 (SMTP password), AD-16 |
+| E10 Alerts (new 2026-12-12; alert emails, digest, OKR-4) | CAP-9 | `alerts` (emails, digest), `web` (SMTP settings) | AD-3, AD-5 (SMTP password), AD-16 |
 | E07 Install for others | CAP-13 | docs, `compose.yaml` | AD-1, AD-17, AD-20, AD-34, AD-36 |
 
 E10 needs E03 (incidents) and E06 ([PRD Epic map](../prd-pointsman/prd-pointsman.md#epic-map), 2026-12-12); its place relative to E07, its ticket and `tickets.toml` follow at Sofia's next replan (initiative Notes, 2026-12-12).
@@ -708,7 +712,7 @@ E10 needs E03 (incidents) and E06 ([PRD Epic map](../prd-pointsman/prd-pointsman
 | An administrator-only "purge this document now" with a reason (RM-I8, PRD OQ-12) | Administrator; deferred after v1 (2026-12-12) | After v1 |
 | Settled 2026-12-13 (E03): a held document is discarded like any other (E02-OQ-24), a discard is a state and not a copy to a destination (WF-M1, RM-I4), and it exists before E06 for whoever may use the queue (PRD OQ-17). Open: which role may discard | E06 | E06 refinement |
 | `expect_taken_within` and the "copy not taken after delay" incident | E03 (AD-34) | Settled 2026-12-14 (AD-34) |
-| Digest schedule syntax and SMTP settings other than the password (AD-5) | E10 | E10 refinement |
+| Digest schedule syntax and SMTP settings other than the password (AD-5) | E10 | Settled 2026-12-24 (E10): `[smtp]`, and `[alerts] digest_days`, `digest_at` |
 | Translated labels for configured entries (`label.fr`) | E06 | An SME install asks for two languages |
 | Route action that copies into an option list folder and its `input` subfolder | E04 | Settled 2026-12-14: a setting of the destination, no new action (AD-6, AD-11) |
 | Reading of the OKR measures and the triage time (a page or an export) | Administrator with Sofia; then the owning epic | Before the first monthly reading after E06 |

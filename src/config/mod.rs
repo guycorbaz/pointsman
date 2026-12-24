@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use jiff::Timestamp;
-use jiff::civil::Time;
+use jiff::civil::{Time, Weekday};
 use jiff::tz::TimeZone;
 use sha2::{Digest, Sha256};
 use toml::de::DeTable;
@@ -21,7 +21,7 @@ use crate::files::hex;
 use crate::i18n::Language;
 
 pub use canonical::to_canonical_toml;
-pub use draft::{Draft, KINDS, Kind, locate};
+pub use draft::{DAYS, Draft, KINDS, Kind, locate};
 pub use finding::{Code, Finding, Severity, quote};
 pub use folders::{check_folders, mount_id};
 pub use form::{DOES, Fields, OPENS, ROUTES};
@@ -196,6 +196,22 @@ const DEFAULT_KINDS: usize = 4;
 /// The languages of the emails, by their codes.
 const LANGUAGES: [(&str, Language); 2] = [("en", Language::English), ("fr", Language::French)];
 
+/// The days of the week, by their codes, in the order in which they are written.
+pub const WEEKDAYS: [(&str, Weekday); 7] = [
+    ("mon", Weekday::Monday),
+    ("tue", Weekday::Tuesday),
+    ("wed", Weekday::Wednesday),
+    ("thu", Weekday::Thursday),
+    ("fri", Weekday::Friday),
+    ("sat", Weekday::Saturday),
+    ("sun", Weekday::Sunday),
+];
+
+/// The code of a day of the week.
+pub fn weekday_code(day: Weekday) -> &'static str {
+    name(&WEEKDAYS, day)
+}
+
 /// What Pointsman sends an email about, and in which language.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AlertSettings {
@@ -206,6 +222,11 @@ pub struct AlertSettings {
     pub arrival: bool,
     /// The least time between two such emails, in minutes.
     pub arrival_pause: i64,
+    /// The days on which the digest leaves, in the order of [`WEEKDAYS`], each once; none
+    /// means no digest.
+    pub digest_days: Vec<Weekday>,
+    /// `HH:MM`, local time.
+    pub digest_at: String,
 }
 
 impl Default for AlertSettings {
@@ -215,6 +236,8 @@ impl Default for AlertSettings {
             language: Language::English,
             arrival: true,
             arrival_pause: Self::ARRIVAL_PAUSE,
+            digest_days: vec![Weekday::Monday, Weekday::Thursday],
+            digest_at: Self::DIGEST_AT.to_owned(),
         }
     }
 }
@@ -222,9 +245,26 @@ impl Default for AlertSettings {
 impl AlertSettings {
     pub const ARRIVAL_PAUSE: i64 = 60;
 
+    pub const DIGEST_AT: &str = "07:00";
+
     /// Whether an incident of this kind sends an email.
     pub fn sends(&self, kind: &str) -> bool {
         self.kinds.contains(&kind)
+    }
+
+    /// The last moment, up to `now`, when the clocks of a chosen day showed the time of the
+    /// digest; `None` when no day is chosen. A time that the clocks skip or repeat counts
+    /// as it does for the night of the snapshot.
+    pub fn last_digest(&self, now: Timestamp, zone: &TimeZone) -> Option<Timestamp> {
+        // The validation refused every text that would fail here.
+        let at = Time::strptime("%H:%M", &self.digest_at).ok()?;
+        let today = zone.to_datetime(now).date();
+        // Today, then back to the same day of the week before.
+        std::iter::successors(Some(today), |day| day.yesterday().ok())
+            .take(8)
+            .filter(|day| self.digest_days.contains(&day.weekday()))
+            .filter_map(|day| zone.to_timestamp(day.to_datetime(at)).ok())
+            .find(|time| *time <= now)
     }
 }
 

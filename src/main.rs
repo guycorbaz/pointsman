@@ -141,7 +141,7 @@ async fn serve(
 
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?;
     tracing::info!(port, version = env!("CARGO_PKG_VERSION"), "listening");
-    let alerts = Alerts::new(store.clone());
+    let alerts = Alerts::new(store.clone(), intake.monitor());
     let router = web::router(store, intake.monitor(), executor.desk());
     let tasks = [
         Task::start(alerts)?,

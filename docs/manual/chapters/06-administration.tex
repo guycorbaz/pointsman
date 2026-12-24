@@ -71,6 +71,34 @@ Pointsman can send one email when new documents arrive in a queue. The email tel
   \item When the mail server refuses or does not answer, the email waits as in section~\ref{sec:emails}.
 \end{itemize}
 
+\section{The digest}
+\label{sec:digest}
+
+\concept
+On the days that you choose, Pointsman sends one email that tells what waits. This email is the digest. It tells numbers only, and names no document. It needs the mail server of section~\ref{sec:emails}.
+
+\howto
+\begin{steps}
+  \item Open \ui{Configuration} and click \ui{Change the settings}.
+  \item Under \ui{Days of the digest}, tick the days that you want.
+  \item Type a time in \ui{Time of the digest}, for example \texttt{07:00}.
+  \item Click \ui{Save}.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item Monday and Thursday are ticked at first, and the time is 07:00. With no day ticked, no digest is sent.
+  \item The digest tells how many documents wait, and how many of them are held.
+  \item It tells how many files are in the input folders and were not taken, and how many incidents are open.
+  \item These are the numbers of the overview when the digest leaves. The digest tells no age.
+  \item A digest also leaves when nothing waits, and says so.
+  \item The time follows the clock of the container, as the time of the snapshot does.
+  \item When Pointsman was stopped at the time of one or more digests, one digest leaves after the start.
+  \item No digest leaves for a time before you last changed the days or the time.
+  \item With \ui{Address of Pointsman} filled in, the digest links to the overview.
+  \item When the mail server refuses or does not answer, the digest waits as in section~\ref{sec:emails}.
+\end{itemize}
+
 \section{Your own backup}
 \label{sec:backup}
 

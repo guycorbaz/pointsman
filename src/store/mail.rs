@@ -1,13 +1,13 @@
 //! What the emails need of the database: the password of the mail server, which no
 //! configuration holds, the outbox, where an email waits from the opening of its incident
-//! until the mail server accepts it, and the one row that says whether new documents are to
-//! announce.
+//! until the mail server accepts it, the one row that says whether new documents are to
+//! announce, and the one row that says which digest time was last handled.
 
 use std::fmt;
 
 use jiff::{SignedDuration, Timestamp};
 use rusqlite::{OptionalExtension, Transaction, params};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::documents::IN_QUEUE;
 use super::ids::IdGenerator;
@@ -95,6 +95,9 @@ pub struct DueArrival {
     /// How many documents wait, the older ones included: all that the email tells.
     pub waiting: u64,
 }
+
+/// What a digest tells of the incidents: how many are open, per kind.
+pub type IncidentCounts = Vec<(IncidentKind, u64)>;
 
 impl Store {
     /// Stores the password of the mail server, in place of the one that was there.
@@ -215,8 +218,8 @@ impl Store {
     }
 
     /// How many emails wait since a sending failed, and why the last attempt failed; `None`
-    /// while no email waits after a failure. An arrival email counts once its own sending
-    /// failed: before that it is not late.
+    /// while no email waits after a failure. An arrival email and a digest each count once
+    /// their own sending failed: before that they are not late.
     pub fn mail_backlog(&self) -> Result<Option<MailBacklog>, Error> {
         let database = self.database();
         let backlog = database
@@ -228,10 +231,14 @@ impl Store {
                      UNION ALL
                      SELECT last_failure, failed_at, '' FROM arrivals
                      WHERE noted_at IS NOT NULL AND last_failure IS NOT NULL
+                     UNION ALL
+                     SELECT last_failure, failed_at, '' FROM digests
+                     WHERE last_failure IS NOT NULL
                  )
                  SELECT (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL)
                      + (SELECT COUNT(*) FROM arrivals
-                        WHERE noted_at IS NOT NULL AND last_failure IS NOT NULL),
+                        WHERE noted_at IS NOT NULL AND last_failure IS NOT NULL)
+                     + (SELECT COUNT(*) FROM digests WHERE last_failure IS NOT NULL),
                      last_failure
                  FROM failed ORDER BY failed_at DESC, id DESC LIMIT 1",
             )?
@@ -368,6 +375,80 @@ impl Store {
         )?;
         Ok(())
     }
+
+    /// Whether a digest is due for this digest time: none was handled for it, or for a
+    /// later one. A mark that cannot be read holds nothing back.
+    pub fn is_digest_due(&self, time: Timestamp) -> Result<bool, Error> {
+        let database = self.database();
+        let handled: String =
+            database
+                .connection
+                .query_row("SELECT handled_at FROM digests", [], |row| row.get(0))?;
+        Ok(handled
+            .parse::<Timestamp>()
+            .map_or(true, |handled| time > handled))
+    }
+
+    /// How many incidents are open, per kind.
+    pub fn open_incidents_by_kind(&self) -> Result<IncidentCounts, Error> {
+        let database = self.database();
+        let counts = database
+            .connection
+            .prepare_cached(
+                "SELECT kind, COUNT(*) FROM incidents WHERE closed_at IS NULL GROUP BY kind",
+            )?
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get::<_, i64>(1)?.unsigned_abs()))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(counts)
+    }
+
+    /// Records that the mail server accepted the digest of this digest time, with the event
+    /// that the journal keeps of it and the counts that the digest told. Returns `false`
+    /// when this time was handled meanwhile: the settings changed, or a snapshot came back.
+    pub fn record_digest_sent(&self, time: Timestamp, counts: Value) -> Result<bool, Error> {
+        let mut database = self.database();
+        let Database { connection, ids } = &mut *database;
+        let transaction = write(connection)?;
+        // Both are texts of one format, whose order is the order of the times.
+        let recorded = transaction.execute(
+            "UPDATE digests SET handled_at = ?1, last_failure = NULL, failed_at = NULL
+             WHERE handled_at < ?1",
+            [stored_time(time)],
+        )?;
+        if recorded == 0 {
+            return Ok(false);
+        }
+        let mut data = json!({"email": "digest"});
+        if let (Some(data), Value::Object(counts)) = (data.as_object_mut(), counts) {
+            data.extend(counts);
+        }
+        let event = Event {
+            kind: "alert.sent",
+            document_id: None,
+            routing_id: None,
+            revision_id: None,
+            data,
+        };
+        record(&transaction, ids, &now(), &Actor::alerts(), &event)?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    /// Records that the mail server did not take the digest of this digest time, which
+    /// stays to send. Only the row keeps the reason, as for the emails of the outbox.
+    pub fn record_digest_failure(
+        &self,
+        time: Timestamp,
+        failure: MailFailure,
+    ) -> Result<(), Error> {
+        self.database().connection.execute(
+            "UPDATE digests SET last_failure = ?2, failed_at = ?3 WHERE handled_at < ?1",
+            params![stored_time(time), failure.as_str(), now()],
+        )?;
+        Ok(())
+    }
 }
 
 /// Writes the email of an incident that opens, when the configuration active in this
@@ -415,7 +496,19 @@ pub(super) fn cancel(transaction: &Transaction, incident_id: &str) -> rusqlite::
 /// comes from a snapshot and its emails may have left already.
 pub(super) fn drop_waiting(transaction: &Transaction) -> rusqlite::Result<()> {
     transaction.execute("DELETE FROM outbox WHERE sent_at IS NULL", [])?;
-    drop_arrival(transaction)
+    drop_arrival(transaction)?;
+    drop_digest(transaction)
+}
+
+/// Marks the present as the last digest time that was handled: no digest leaves for a time
+/// before now. The days or the time of the digest changed, a mail server arrived or left,
+/// or the database comes from a snapshot.
+pub(super) fn drop_digest(connection: &rusqlite::Connection) -> rusqlite::Result<()> {
+    connection.execute(
+        "UPDATE digests SET handled_at = ?1, last_failure = NULL, failed_at = NULL",
+        [now()],
+    )?;
+    Ok(())
 }
 
 /// Drops the arrival email that may be due: the documents taken so far are never
