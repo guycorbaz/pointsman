@@ -37,6 +37,7 @@ On the days and at the hour that the administrator chose, one email states, per 
 
 **Pages**
 
+- **Link:** WHERE the address of Pointsman is set, the digest shall hold a link to the overview (E10-REQ-32, built in S1).
 - **Two languages:** The web UI shall show every new text in English and in French, with the help of each new setting.
 
 ## Invariants & Boundaries
@@ -66,4 +67,5 @@ Verify: Choose today and the next minute: the digest arrives, with the counts th
 
 ## Notes
 
+- Decision (2026-12-24): the digest goes out on Monday and Thursday at 07:00 unless the administrator chooses otherwise.
 - Assumption: the digest is built at the time it is sent, so a late one shows the present counts.

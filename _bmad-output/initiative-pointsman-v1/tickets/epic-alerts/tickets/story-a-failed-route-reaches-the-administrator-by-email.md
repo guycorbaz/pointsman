@@ -3,7 +3,7 @@ id: 1
 type: story
 title: "A failed route reaches the administrator by email"
 parent: epic-alerts
-covers: [E10-REQ-01, E10-REQ-02, E10-REQ-03, E10-REQ-04, E10-REQ-05, E10-REQ-06, E10-REQ-07, E10-REQ-08, E10-REQ-09, E10-REQ-10, E10-REQ-11, E10-REQ-12, E10-REQ-13, E10-REQ-14, E10-REQ-15, E10-REQ-16, E10-REQ-17, E10-REQ-18]
+covers: [E10-REQ-01, E10-REQ-02, E10-REQ-03, E10-REQ-04, E10-REQ-05, E10-REQ-06, E10-REQ-07, E10-REQ-08, E10-REQ-09, E10-REQ-10, E10-REQ-11, E10-REQ-12, E10-REQ-13, E10-REQ-14, E10-REQ-15, E10-REQ-16, E10-REQ-17, E10-REQ-18, E10-REQ-31, E10-REQ-32, E10-REQ-33, E10-REQ-34]
 okrs: [OKR-4]
 invariants: [INV-12, INV-13, INV-14]
 context:
@@ -49,6 +49,13 @@ The administrator sets the mail server in the configurator, tries it with a test
 - **E10-REQ-17 (OKR-4) — Sending recorded:** WHEN the mail server accepts an email, the journal shall record the kind of the email and the time.
 - **E10-REQ-18 — Trouble shown:** WHILE an email waits after a failed attempt, the web UI shall show the number of waiting emails and the reason of the last failure.
 
+**Link to Pointsman**
+
+- **E10-REQ-31 — Address of Pointsman:** The configurator and the TOML file shall carry an optional address under which people open Pointsman.
+- **E10-REQ-32 — Link in the emails:** WHERE that address is set, each email shall hold one link to the page that shows what the email reports.
+- **E10-REQ-33 (INV-14) — Link without identifier:** The link shall lead to a page about all documents, and hold no identifier of a document or an incident.
+- **E10-REQ-34 — Address refused:** IF the address is not an http or https address without user name and password, THEN Pointsman shall refuse the configuration.
+
 **Pages and upgrade**
 
 - **Two languages:** The web UI shall show every new text in English and in French, with the help of each new setting.
@@ -76,9 +83,11 @@ The administrator sets the mail server in the configurator, tries it with a test
 | E10-REQ-16 | Incident closed while the server is down | No email | Automated test |
 | E10-REQ-17 (OKR-4) | An incident, then its email | The journal holds both times; their difference is under 15 minutes on the NAS | Automated test, NAS trial |
 | E10-REQ-18 | Server down with two emails waiting | The count and the reason show, and leave once sent | Automated test, browser |
+| E10-REQ-31, 32, 33 | Address set, then removed; an incident email and a test email | A link to the incident page, without any identifier; no link without the address | Automated test, NAS trial |
+| E10-REQ-34 | An address with a password, one that is no http or https address | Refused at its field | Automated test, browser |
 | Upgrade | Database of 0.9.0 with open incidents | No email for them | Automated test, container trial |
 
-Verify: On the NAS, set the mail server and the password, and send a test email: it arrives. Export the configuration: no password in it. Make a destination unreachable and route to it: one email arrives within 15 minutes, names nothing, and a second attempt sends no second email. Stop the mail server, cause another incident, start the server again: the email arrives.
+Verify: On the NAS, set the mail server, the password and the address of Pointsman, and send a test email: it arrives, and its link opens Pointsman. Export the configuration: no password in it. Make a destination unreachable and route to it: one email arrives within 15 minutes, names nothing, and a second attempt sends no second email. Stop the mail server, cause another incident, start the server again: the email arrives.
 
 ## References
 
@@ -92,3 +101,5 @@ Verify: On the NAS, set the mail server and the password, and send a test email:
 - Assumption: the person enters the password on the NAS trial; that is the step done by hand.
 - Assumption: the automated tests send to a mail server that runs inside the test, never to a real one.
 - Assumption: a refused test email opens no incident.
+- Decision (2026-12-24): without another choice, the kinds "route not completed" and "undo incomplete" send an email.
+- Assumption: the link of an incident email leads to the incident page, and the one of a test email to the overview.

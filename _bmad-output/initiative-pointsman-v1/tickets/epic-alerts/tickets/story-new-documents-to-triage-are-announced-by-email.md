@@ -36,6 +36,7 @@ When new documents arrive in a queue, the administrator gets one email that says
 **Pages**
 
 - **Arrival settings in both forms:** The configurator and the TOML file shall carry the arrival email and its pause.
+- **Link:** WHERE the address of Pointsman is set, the arrival email shall hold a link to the overview (E10-REQ-32, built in S1).
 - **Two languages:** The web UI shall show every new text in English and in French, with the help of each new setting.
 
 ## Invariants & Boundaries
@@ -65,5 +66,5 @@ Verify: Turn the arrival email on with a short pause and drop one file: one emai
 
 ## Notes
 
-- Assumption: a held document counts as a document that waits.
-- Assumption: a document that returns to its queue after an undo is not a new document.
+- Decision (2026-12-24): a held document counts as a document that waits, and a document that returns to its queue after an undo is not a new document.
+- Decision (2026-12-24): the pause is 60 minutes unless the administrator sets another one.

@@ -65,6 +65,13 @@ The administrator learns by email of a failed route and of new documents to tria
 - **E10-REQ-17 (OKR-4) — Sending recorded:** WHEN the mail server accepts an email, the journal shall record the kind of the email and the time.
 - **E10-REQ-18 — Trouble shown:** WHILE an email waits after a failed attempt, the web UI shall show the number of waiting emails and the reason of the last failure.
 
+### Link to Pointsman
+
+- **E10-REQ-31 — Address of Pointsman:** The configurator and the TOML file shall carry an optional address under which people open Pointsman.
+- **E10-REQ-32 — Link in the emails:** WHERE that address is set, each email shall hold one link to the page that shows what the email reports.
+- **E10-REQ-33 (INV-14) — Link without identifier:** The link shall lead to a page about all documents, and hold no identifier of a document or an incident.
+- **E10-REQ-34 — Address refused:** IF the address is not an http or https address without user name and password, THEN Pointsman shall refuse the configuration.
+
 ### Emails about new documents
 
 - **E10-REQ-19 — Arrival email switched:** The configurator shall let the administrator turn the email about new documents on or off.
@@ -87,7 +94,7 @@ The administrator learns by email of a failed route and of new documents to tria
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | A failed route reaches the administrator by email | E10-REQ-01, E10-REQ-02, E10-REQ-03, E10-REQ-04, E10-REQ-05, E10-REQ-06, E10-REQ-07, E10-REQ-08, E10-REQ-09, E10-REQ-10, E10-REQ-11, E10-REQ-12, E10-REQ-13, E10-REQ-14, E10-REQ-15, E10-REQ-16, E10-REQ-17, E10-REQ-18 | INV-12, INV-13, INV-14 | OKR-4 |
+| **S1** | A failed route reaches the administrator by email | E10-REQ-01, E10-REQ-02, E10-REQ-03, E10-REQ-04, E10-REQ-05, E10-REQ-06, E10-REQ-07, E10-REQ-08, E10-REQ-09, E10-REQ-10, E10-REQ-11, E10-REQ-12, E10-REQ-13, E10-REQ-14, E10-REQ-15, E10-REQ-16, E10-REQ-17, E10-REQ-18, E10-REQ-31, E10-REQ-32, E10-REQ-33, E10-REQ-34 | INV-12, INV-13, INV-14 | OKR-4 |
 | **S2** | New documents to triage are announced by email | E10-REQ-19, E10-REQ-20, E10-REQ-21, E10-REQ-22, E10-REQ-23 | INV-13, INV-14 | — |
 | **S3** | A digest states what waits | E10-REQ-24, E10-REQ-25, E10-REQ-26, E10-REQ-27, E10-REQ-28, E10-REQ-29, E10-REQ-30 | INV-13, INV-14 | — |
 
@@ -96,6 +103,7 @@ The administrator learns by email of a failed route and of new documents to tria
 - A failed route while nobody watches reaches the administrator by email within the OKR-4 band.
 - A captured incident email, arrival email and digest name no document and carry no age (INV-14), and nothing else leaves the local network (INV-13).
 - One email goes out per incident, not one per scan cycle; the days and the hour of the digest are configurable.
+- With the address of Pointsman set, the link of an email opens the page that shows what the email reports.
 - The exported configuration and the journal hold no mail password (INV-12).
 - A mail server that is down delays the emails and loses none.
 
@@ -104,7 +112,7 @@ The administrator learns by email of a failed route and of new documents to tria
 - Non-goal: users, roles and access rights; E06 owns them, and gives the emails their recipients.
 - Non-goal: the age of waiting documents in emails; it shows in the interface only (OQ-18).
 - Non-goal: more than one recipient before E06.
-- Non-goal: a link to Pointsman or any name in an email.
+- Non-goal: a link to one document or one incident, or any name in an email.
 
 ## References
 
@@ -125,13 +133,14 @@ The administrator learns by email of a failed route and of new documents to tria
 - Decision (2026-12-24): the mail settings page has a button that sends a test email.
 - Decision (2026-12-24): the language of the emails is a setting, English or French.
 - Decision (2026-12-24): the administrator approves a split into stories in the order S1, S2, S3; S2 was added the same day.
-- Open question: which kinds of incident send an email when the administrator has chosen nothing. Owner: administrator; before S1 is approved.
-- Open question: the default pause between two arrival emails. Owner: administrator; before S2 is approved.
-- Open question: the default days and hour of the digest. Owner: administrator; before S3 is approved.
+- Decision (2026-12-24): without another choice, an incident sends an email when a route did not complete or an undo is incomplete; the other five kinds are off until the administrator turns them on.
+- Decision (2026-12-24): the pause between two arrival emails is 60 minutes unless the administrator sets another one.
+- Decision (2026-12-24): the digest goes out on Monday and Thursday at 07:00 unless the administrator chooses other days or another hour.
+- Decision (2026-12-24): an optional setting holds the address of Pointsman; with it, each email holds a link to the incident page or to the overview, never to one document. A link names nothing, so INV-14 holds. The address itself leaves the network inside the email.
+- Decision (2026-12-24): the administrator confirms that an incident closed before its email left sends nothing (E10-REQ-16).
+- Decision (2026-12-24): the administrator confirms that the digest also counts the open incidents, per kind (E10-REQ-26); S3 amends spine AD-16 in the same change.
+- Decision (2026-12-24): the administrator confirms one digest after a stop, for all the missed times (E10-REQ-29).
+- Decision (2026-12-24): a held document counts as waiting, and a document that returns after an undo is not new.
 - Assumption: no epic PRD, UX or architecture run for E10; the initiative PRD, the spine (AD-3, AD-5, AD-16) and E02's settings form settle the behaviour, and each story's plan settles its screens and its migration.
-- Assumption: an email holds no link, since Pointsman does not know the address under which people open it.
-- Assumption: an incident that closed before its email left sends nothing (E10-REQ-16).
-- Assumption: the digest also counts the open incidents, per kind (E10-REQ-26); the spine names only waiting documents and files not taken (AD-16).
-- Assumption: after a stop, one digest is sent for all the missed times (E10-REQ-29).
 - Assumption: the hour of the digest is read in the time zone of the nightly snapshot.
 - Assumption: S1 amends the spine in the same change: the recipient is a setting until E06 (AD-5, AD-16), and the mail builder also takes the count of an arrival email.
