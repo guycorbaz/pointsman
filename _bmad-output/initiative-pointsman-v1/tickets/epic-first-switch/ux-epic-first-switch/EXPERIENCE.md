@@ -2,7 +2,7 @@
 name: Pointsman — E02 First switch
 status: final
 created: "2026-12-11"
-updated: "2026-12-14"
+updated: "2026-12-24"
 sources:
   - ../epic-first-switch.md
   - ../../../initiative-pointsman-v1.md
@@ -282,6 +282,8 @@ One form for the values that belong to the whole installation (contract `[store]
 | Recipient address | Text | Empty | `configurator-settings-mail-recipient-help` |
 | Emails: Incidents that send an email | One checkbox for each kind of incident, labelled as on the incidents page | The four kinds decided for E10 | `configurator-settings-alert-kinds-help` |
 | Language of the emails | Radios English, Français | English | `configurator-settings-alert-language-help` |
+| Send an email when new documents arrive (2026-12-24, E10 story 2) | Checkbox | Ticked | `configurator-settings-alert-arrival-help` |
+| Pause between two emails about new documents (minutes) (2026-12-24, E10 story 2) | Number, 1–10080 | 60 | `configurator-settings-alert-arrival-pause-help` |
 | Address of Pointsman | Text | Empty | `configurator-settings-address-help` |
 
 - WHEN every field of the mail server is empty, the save removes the mail server. WHEN some are filled in, the missing ones are refused at their field.

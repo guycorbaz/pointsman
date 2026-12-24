@@ -15,6 +15,8 @@ use crate::intake::tests::Log;
 use crate::store::tests::raw;
 use crate::store::{MailBacklog, SnapshotFailure, SnapshotOutcome, Source};
 
+mod arrival;
+
 const PASSWORD: &str = "hunter2 & co";
 
 struct Bench {

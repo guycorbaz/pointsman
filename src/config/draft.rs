@@ -1,7 +1,7 @@
 //! The whole configuration with one change, as a text for the one validator.
 
 use super::canonical::{self, Writer};
-use super::{AlertSettings, Config, Destination, Entry, Fields, Finding, Input, Queue};
+use super::{Config, Destination, Entry, Fields, Finding, Input, Queue};
 
 /// The field of the settings form that holds the kinds of incident: one value for each box
 /// that is ticked, and an empty one that tells that the form shows the boxes.
@@ -207,18 +207,24 @@ impl Draft {
             self.smtp = smtp.0;
         }
         let mut alerts = Writer::table("[alerts]");
-        // A form that shows the kinds always sends the field, also with no box ticked.
-        if fields.has(KINDS) {
+        // A form that shows the kinds always sends the field, also with no box ticked. The
+        // box of the arrival email stands beside them: without them, it was not shown either.
+        let shows_boxes = fields.has(KINDS);
+        if shows_boxes {
             let kinds = fields.every(KINDS).filter(|kind| !kind.is_empty());
             alerts.strings("kinds", kinds);
         }
         fields.optional(&mut alerts, "language", "alerts.language");
-        // As the canonical text: nothing while every value is the default one.
-        let default = canonical::alerts(&AlertSettings::default());
+        if shows_boxes {
+            fields.flag(&mut alerts, "arrival", "alerts.arrival");
+        }
+        fields.number(&mut alerts, "arrival_pause", "alerts.arrival_pause");
+        // As the canonical text, which leaves out what is the default. What it cannot be
+        // read from stays as typed, for the validator to refuse.
         let written = super::parse_toml(&format!("schema = 1{}", alerts.0), &[]);
         self.alerts = match written {
-            Ok(checked) if canonical::alerts(&checked.config.alerts) == default => String::new(),
-            _ => alerts.0,
+            Ok(checked) => canonical::alerts(&checked.config.alerts),
+            Err(_) => alerts.0,
         };
         let mut store = Writer::table("[store]");
         fields.number(&mut store, "min_free_mb", "store.min_free_mb");
@@ -283,7 +289,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::config::{Code, parse_toml, to_canonical_toml};
+    use crate::config::{AlertSettings, Code, parse_toml, to_canonical_toml};
 
     const EXAMPLE: &str = include_str!("../../examples/pointsman.toml");
 
@@ -399,6 +405,20 @@ mod tests {
         let chosen = saved(&config, &two).unwrap().alerts;
         assert_eq!(chosen.kinds, ["snapshot_failed", "purge_failed"]);
 
+        // The arrival email and its pause: the form gives what the same keys give in a file.
+        // Its box stands beside the kinds, and a browser sends nothing for a box not ticked.
+        let off = [(KINDS, ""), (KINDS, "snapshot_failed")];
+        let off = [&off[..], &[("alerts.arrival_pause", " 015 ")]].concat();
+        let file = "schema = 1\n[alerts]\nkinds = [\"snapshot_failed\"]\narrival = false\n\
+                    arrival_pause = 15\n";
+        let by_form = saved(&config, &off).unwrap().alerts;
+        assert_eq!(by_form, parse(file).unwrap().alerts);
+        assert_eq!((by_form.arrival, by_form.arrival_pause), (false, 15));
+        let on = [&off[..2], &[("alerts.arrival", "true")]].concat();
+        let by_form = saved(&config, &on).unwrap().alerts;
+        // An empty pause is the default one.
+        assert_eq!((by_form.arrival, by_form.arrival_pause), (true, 60));
+
         // The security alone, which always has a choice, makes no mail server.
         let only_choice = saved(&config, &[("smtp.security", "tls")]).unwrap();
         assert_eq!(only_choice.smtp, None);
@@ -445,6 +465,18 @@ mod tests {
             (
                 vec![("alerts.language", "de")],
                 vec![(Code::ValueAllowed, "alerts.language")],
+            ),
+            (
+                vec![("alerts.arrival_pause", "0")],
+                vec![(Code::NumberRange, "alerts.arrival_pause")],
+            ),
+            (
+                vec![("alerts.arrival_pause", "10081")],
+                vec![(Code::NumberRange, "alerts.arrival_pause")],
+            ),
+            (
+                vec![("alerts.arrival_pause", "an hour")],
+                vec![(Code::ValueType, "alerts.arrival_pause")],
             ),
         ] {
             // The later value of a field given twice is the one of the form.

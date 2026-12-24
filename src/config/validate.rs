@@ -378,7 +378,8 @@ impl Check<'_> {
     fn alerts(&mut self, top: &Table) -> AlertSettings {
         let empty = DeTable::new();
         let table = self.section(top, "alerts", &empty);
-        self.known_keys(&table, &["kinds", "language"]);
+        let known = ["kinds", "language", "arrival", "arrival_pause"];
+        self.known_keys(&table, &known);
         let default = AlertSettings::default();
         let kinds = match self.kinds(&table) {
             None => default.kinds,
@@ -390,6 +391,9 @@ impl Check<'_> {
         AlertSettings {
             kinds,
             language: self.choice(&table, "language", &LANGUAGES, default.language),
+            arrival: self.boolean(&table, "arrival", default.arrival),
+            // From one minute to one week.
+            arrival_pause: self.integer(&table, "arrival_pause", default.arrival_pause, 1, 10_080),
         }
     }
 

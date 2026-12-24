@@ -1,7 +1,7 @@
 ---
 title: "Pointsman v1 — Architecture Spine"
 template: arch-spine
-version: 1.10.0
+version: 1.11.0
 status: final
 created: "2026-12-11"
 updated: "2026-12-24"
@@ -62,6 +62,8 @@ Stakes: launch. Pointsman runs in a household and must also run in an SME (initi
 **Revision 1.9.0 (2026-12-14)** records what the second story of E04 builds: a destination where a person chooses a folder for each document, with its keys in place of `[[option_list]]` (AD-6); the subfolder and what the executor checks first (AD-11); the recovery (AD-12); the rows (AD-13); the reading of the folders (AD-15); the marker and the late copies (AD-34); the place of a copy, which is the destination and the chosen folder together (AD-35). The review of that story added, on the same day: nothing else inside such a destination (AD-6), a copy that nothing tells of (AD-12), one file that is two copies (AD-35) and the words for files that stay (AD-34). A second review changed what an answer about a lost copy is worth (AD-12), the comparison of two copies, and what happens when a removal and a routing meet on one file (AD-35).
 
 **Revision 1.10.0 (2026-12-24)** records what the first story of E10 builds: the mail server, the kinds that send an email and the address of Pointsman as settings, with the recipient among them until E06 brings users, and the password in a table of its own that the snapshot keeps (AD-5); the outbox row decided at the opening of the incident, cancelled at its closing and dropped by a restore, the count in what the mail builder takes, and the closed list of failures (AD-16); the TLS library behind `lettre` (stack).
+
+**Revision 1.11.0 (2026-12-24)** records what the second story of E10 builds: the email about new documents, which has one row of state and no outbox row, is noted by intake at the end of a cycle and is written when it leaves (AD-16).
 
 OKR bounds every AD is checked against:
 
@@ -423,7 +425,9 @@ stateDiagram-v2
 - **Rule (2026-12-24, E10):** the row is written only when the active revision of that transaction has a mail server and lists the kind; an incident opened before, or while its kind was off, never gets one. Closing an incident deletes its unsent row in the closing transaction; a restore deletes every unsent row (AD-42). One row per incident (`UNIQUE`), deleted with it.
 - **Rule (2026-12-24, E10):** the task holds no lock of the database while it talks to the mail server, and every exchange has a time limit of 30 s. It stops a pass at the first failure and waits a minute. A failure is recorded as one of a closed list (`no_answer`, `connection_refused`, `encryption_refused`, `sign_in_refused`, `message_refused`, `other`); the words of the server go nowhere. An accepted email sets `sent_at` and writes `alert.sent` in one transaction. A stop between the acceptance and that transaction can send an email twice.
 - **Rule (2026-12-24, E10; INV-13):** the connection is encrypted before a name, a password or an email is sent (TLS, or STARTTLS that the server must offer), and the certificate is checked against the authorities of the system. No setting skips either (administrator, 2026-12-24).
-- **Rule:** the mailer sends one email per incident and one digest per configured period; it never sends one per scan cycle.
+- **Rule (2026-12-24, E10, arrival email):** the email about new documents has no outbox row: at most one is ever due, and it is written when it leaves. One row of state (`arrivals`) holds when intake last noted new documents, when the last arrival email left, and until when the documents are announced. Intake writes the note once, at the end of a cycle that took at least one document, when the active revision has a mail server and the arrival email on; otherwise it moves "announced until" to now, so that these documents are never announced. The migration sets "announced until" to its own time.
+- **Rule (2026-12-24, E10, arrival email):** the `alerts` task sends the arrival email after the incident emails of a pass, when a note exists and the pause since the last arrival email is over; the pause is measured on stored times and holds over a restart. It counts the documents taken since "announced until" that still wait (queued, held or being routed): with none, it drops the note and sends nothing; otherwise the email tells the number of all documents that wait. A document that returns to its queue keeps the time at which it was taken, and is not new. The acceptance sets the time of the email, moves "announced until" to the time of the count and writes `alert.sent` in one transaction. A failure stays on the row with its reason, is tried again every minute, and counts among the emails that wait. The note is dropped when the mail server or the arrival email leaves the configuration, and by a restore (AD-42).
+- **Rule:** the mailer sends one email per incident, at most one arrival email per pause (2026-12-24) and one digest per configured period; it never sends one per file or per scan of an input.
 - **Rule (WF-I6):** the digest carries, per kind, the count of waiting documents and the count of files present but not taken in inputs. It carries no age (OQ-18, decided 2026-12-12): INV-14 stays as written, and the age of the oldest waiting document shows on the overview only.
 - **Check:** retry every minute keeps incident-to-email under 15 minutes while SMTP answers, inside OKR-4 Good (< 1 h).
 

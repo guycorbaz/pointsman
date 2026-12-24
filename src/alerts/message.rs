@@ -10,6 +10,8 @@ use crate::store::IncidentKind;
 pub enum Subject {
     /// Incidents of this kind opened.
     Incident(IncidentKind),
+    /// New documents arrived; the count is the one of all the documents that wait.
+    Arrival,
     /// The administrator tries the mail settings.
     Test,
 }
@@ -56,6 +58,13 @@ pub fn write(content: &Content) -> Text {
             }
             language.text_with("alert-incident-subject", [("kind", kind)])
         }
+        Subject::Arrival => {
+            paragraphs.push(language.text_with("alert-arrival", [("count", content.count)]));
+            if let Some(link) = link("/") {
+                paragraphs.push(language.text_with("alert-arrival-link", [("link", link)]));
+            }
+            language.text("alert-arrival-subject")
+        }
         Subject::Test => {
             paragraphs.push(language.text("alert-test"));
             if let Some(link) = link("/") {
@@ -77,7 +86,7 @@ mod tests {
 
     fn every_email(language: Language, address: Option<&str>) -> Vec<Text> {
         let incidents = IncidentKind::ALL.into_iter().map(Subject::Incident);
-        let subjects = incidents.chain([Subject::Test]);
+        let subjects = incidents.chain([Subject::Arrival, Subject::Test]);
         let email = |subject| {
             let counts = [1, 3].into_iter();
             counts.map(move |count| {
@@ -96,7 +105,7 @@ mod tests {
     fn every_email_has_its_words_in_both_languages() {
         let english = every_email(Language::English, None);
         let french = every_email(Language::French, None);
-        assert_eq!(english.len(), 16);
+        assert_eq!(english.len(), 18);
         for (english, french) in english.iter().zip(&french) {
             for text in [english, french] {
                 for part in [&text.subject, &text.body] {
@@ -111,7 +120,7 @@ mod tests {
         }
         // Each kind has words of its own.
         let subjects: std::collections::HashSet<_> = english.iter().map(|it| &it.subject).collect();
-        assert_eq!(subjects.len(), 8);
+        assert_eq!(subjects.len(), 9);
     }
 
     #[test]
@@ -130,7 +139,11 @@ mod tests {
                         .split_whitespace()
                         .filter(|word| word.starts_with("http"))
                         .collect();
-                    let expected = if text.subject == language.text("alert-test-subject") {
+                    let of_overview = ["alert-test-subject", "alert-arrival-subject"];
+                    let expected = if of_overview
+                        .iter()
+                        .any(|it| text.subject == language.text(it))
+                    {
                         "https://pointsman.example.org/"
                     } else {
                         "https://pointsman.example.org/incidents"

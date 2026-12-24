@@ -371,7 +371,9 @@ impl Store {
             }
             // Without a mail server nothing can leave, and nothing waits for the next one.
             if config.smtp.is_none() {
-                mail::drop_waiting(&transaction)?;
+                mail::drop_waiting(&transaction, at)?;
+            } else if !config.alerts.arrival {
+                mail::drop_arrival(&transaction, at)?;
             }
         }
         transaction.commit()?;

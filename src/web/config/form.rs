@@ -2,8 +2,9 @@
 
 use super::{FindingLink, message};
 use crate::config::{
-    Config, DOES, Destination, Fields, Finding, INCIDENT_KINDS, Input, JournalSettings, KINDS,
-    Kind, OPENS, OnNameTaken, ROUTES, Security, Severity, SmtpSettings, StoreSettings, locate,
+    AlertSettings, Config, DOES, Destination, Fields, Finding, INCIDENT_KINDS, Input,
+    JournalSettings, KINDS, Kind, OPENS, OnNameTaken, ROUTES, Security, Severity, SmtpSettings,
+    StoreSettings, locate,
 };
 use crate::i18n::Language;
 
@@ -649,6 +650,12 @@ impl Builder<'_> {
                     ("fr", "settings-alert-language-fr"),
                 ],
                 "en",
+            ),
+            self.checkbox("alerts.arrival", "settings-alert-arrival"),
+            self.number(
+                "alerts.arrival_pause",
+                "settings-alert-arrival-pause",
+                Some(AlertSettings::ARRIVAL_PAUSE),
             ),
             self.mono("address", "settings-address"),
         ]

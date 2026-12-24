@@ -1,17 +1,20 @@
 //! What the emails need of the database: the password of the mail server, which no
-//! configuration holds, and the outbox, where an email waits from the opening of its incident
-//! until the mail server accepts it.
+//! configuration holds, the outbox, where an email waits from the opening of its incident
+//! until the mail server accepts it, and the one row that says whether new documents are to
+//! announce.
 
 use std::fmt;
 
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::json;
 
+use super::documents::IN_QUEUE;
 use super::ids::IdGenerator;
 use super::incidents::IncidentKind;
 use super::journal::{Event, record};
 use super::routings::states;
-use super::{Database, Error, Store, now, write};
+use super::{Database, Error, Store, clock, now, stored_time, write};
 use crate::auth::{Actor, ConfigActor};
 use crate::config;
 
@@ -79,6 +82,16 @@ pub struct MailBacklog {
     pub waiting: u64,
     /// Why the last attempt failed.
     pub failure: MailFailure,
+}
+
+/// An arrival email to send now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DueArrival {
+    /// When the documents were counted, as stored: the documents taken until then are
+    /// announced once the email left.
+    pub at: String,
+    /// How many documents wait, the older ones included: all that the email tells.
+    pub waiting: u64,
 }
 
 impl Store {
@@ -200,15 +213,25 @@ impl Store {
     }
 
     /// How many emails wait since a sending failed, and why the last attempt failed; `None`
-    /// while no email waits after a failure.
+    /// while no email waits after a failure. An arrival email counts once its own sending
+    /// failed: before that it is not late.
     pub fn mail_backlog(&self) -> Result<Option<MailBacklog>, Error> {
         let database = self.database();
         let backlog = database
             .connection
             .prepare_cached(
-                "SELECT (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL), last_failure
-                 FROM outbox WHERE sent_at IS NULL AND last_failure IS NOT NULL
-                 ORDER BY failed_at DESC, id DESC LIMIT 1",
+                "WITH failed (last_failure, failed_at, id) AS (
+                     SELECT last_failure, failed_at, id FROM outbox
+                     WHERE sent_at IS NULL AND last_failure IS NOT NULL
+                     UNION ALL
+                     SELECT last_failure, failed_at, '' FROM arrivals
+                     WHERE noted_at IS NOT NULL AND last_failure IS NOT NULL
+                 )
+                 SELECT (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL)
+                     + (SELECT COUNT(*) FROM arrivals
+                        WHERE noted_at IS NOT NULL AND last_failure IS NOT NULL),
+                     last_failure
+                 FROM failed ORDER BY failed_at DESC, id DESC LIMIT 1",
             )?
             .query_row([], |row| {
                 Ok(MailBacklog {
@@ -218,6 +241,122 @@ impl Store {
             })
             .optional()?;
         Ok(backlog)
+    }
+
+    /// Notes, at the end of an intake cycle that took documents, that new documents are to
+    /// announce. When no email may tell of them, they count as announced instead: turning
+    /// the arrival email on later, or setting a mail server, announces none of them.
+    pub fn note_arrival(&self, announces: bool) -> Result<(), Error> {
+        let database = self.database();
+        let at = now();
+        if announces {
+            database
+                .connection
+                .execute("UPDATE arrivals SET noted_at = ?1", [&at])?;
+        } else {
+            drop_arrival(&database.connection, &at)?;
+        }
+        Ok(())
+    }
+
+    /// Whether new documents are to announce, now or after the pause.
+    pub fn is_arrival_noted(&self) -> Result<bool, Error> {
+        let database = self.database();
+        let is_noted = database.connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM arrivals WHERE noted_at IS NOT NULL)",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(is_noted)
+    }
+
+    /// The arrival email to send now, if one is. `pause` is the time in minutes that must
+    /// lie between two arrival emails, or `None` when the arrival email is off: what was
+    /// noted is then dropped. No email is due either when none of the documents taken since
+    /// the last arrival email still waits, even while older ones do.
+    pub fn due_arrival(&self, pause: Option<i64>) -> Result<Option<DueArrival>, Error> {
+        let mut database = self.database();
+        let transaction = write(&mut database.connection)?;
+        type State = (Option<String>, Option<String>, String);
+        let (noted_at, sent_at, announced_until): State = transaction.query_row(
+            "SELECT noted_at, sent_at, announced_until FROM arrivals",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        if noted_at.is_none() {
+            return Ok(None);
+        }
+        let now = clock();
+        let at = stored_time(now);
+        let Some(pause) = pause else {
+            drop_arrival(&transaction, &at)?;
+            transaction.commit()?;
+            return Ok(None);
+        };
+        // On stored times, so that the pause holds over a restart. A time that cannot be
+        // read holds nothing back.
+        let last: Option<Timestamp> = sent_at.and_then(|sent_at| sent_at.parse().ok());
+        if last.is_some_and(|last| now < last + SignedDuration::from_mins(pause)) {
+            return Ok(None);
+        }
+        let (new, waiting): (i64, i64) = transaction.query_row(
+            &format!(
+                "SELECT COUNT(*) FILTER (WHERE taken_at > ?1), COUNT(*) FROM documents
+                 WHERE state IN {IN_QUEUE}"
+            ),
+            [&announced_until],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        if new == 0 {
+            // They were all routed or discarded meanwhile: nothing is left to tell.
+            drop_arrival(&transaction, &at)?;
+            transaction.commit()?;
+            return Ok(None);
+        }
+        Ok(Some(DueArrival {
+            at,
+            waiting: waiting.unsigned_abs(),
+        }))
+    }
+
+    /// Records that the mail server accepted an arrival email, with the event that the
+    /// journal keeps of it: the pause starts, and the documents counted are announced.
+    /// Returns `false` when nothing was to announce any more.
+    pub fn record_arrival_sent(&self, arrival: &DueArrival) -> Result<bool, Error> {
+        let mut database = self.database();
+        let Database { connection, ids } = &mut *database;
+        let transaction = write(connection)?;
+        let at = now();
+        // A cycle that ended after the count keeps its note: its documents may be new still.
+        let recorded = transaction.execute(
+            "UPDATE arrivals SET sent_at = ?1, announced_until = ?2, last_failure = NULL,
+                 failed_at = NULL, noted_at = CASE WHEN noted_at > ?2 THEN noted_at END
+             WHERE noted_at IS NOT NULL",
+            [&at, &arrival.at],
+        )?;
+        if recorded == 0 {
+            return Ok(false);
+        }
+        let event = Event {
+            kind: "alert.sent",
+            document_id: None,
+            routing_id: None,
+            revision_id: None,
+            data: json!({"email": "arrival", "count": arrival.waiting}),
+        };
+        record(&transaction, ids, &at, &Actor::alerts(), &event)?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    /// Records that the mail server did not take the arrival email, which stays to send.
+    /// Only the row keeps the reason, as for the emails of the outbox.
+    pub fn record_arrival_failure(&self, failure: MailFailure) -> Result<(), Error> {
+        self.database().connection.execute(
+            "UPDATE arrivals SET last_failure = ?1, failed_at = ?2 WHERE noted_at IS NOT NULL",
+            params![failure.as_str(), now()],
+        )?;
+        Ok(())
     }
 }
 
@@ -264,7 +403,18 @@ pub(super) fn cancel(transaction: &Transaction, incident_id: &str) -> rusqlite::
 
 /// Drops every email that waits: the mail server left the configuration, or the database
 /// comes from a snapshot and its emails may have left already.
-pub(super) fn drop_waiting(transaction: &Transaction) -> rusqlite::Result<()> {
+pub(super) fn drop_waiting(transaction: &Transaction, at: &str) -> rusqlite::Result<()> {
     transaction.execute("DELETE FROM outbox WHERE sent_at IS NULL", [])?;
+    drop_arrival(transaction, at)
+}
+
+/// Drops the arrival email that may be due: the documents taken until `at` are never
+/// announced. The time of the last arrival email stays, and so does the pause.
+pub(super) fn drop_arrival(connection: &rusqlite::Connection, at: &str) -> rusqlite::Result<()> {
+    connection.execute(
+        "UPDATE arrivals SET noted_at = NULL, announced_until = ?1, last_failure = NULL,
+             failed_at = NULL",
+        [at],
+    )?;
     Ok(())
 }

@@ -13,6 +13,7 @@
 # 2026-12-14: review of E04 adds the codes path.choose_folder_overlap and path.choose_folder_overlap_now, the outcome copy_unconfirmed with the field unconfirmed of a routing and a discard, what the pages answer to a part of a page that is out of date, and words of its own for consumer = keeps.
 # 2026-12-14: second review of E04 adds the outcome copy_going, the reason unchecked of a copy that stays, the notice copy-unchecked, and the key unconfirmed in routing.started and document.discarded.
 # 2026-12-24: E10 (a failed route reaches the administrator by email) adds the key address and the tables [smtp] and [alerts] in place of their reserved names, the codes address.invalid, address.credentials, host.invalid and email.invalid, the kind alert.sent in place of its reserved name, the notice mail-waiting, the routes /config/mail/password and /config/mail/test, and tells that a snapshot holds the mail password.
+# 2026-12-24: E10 (new documents to triage are announced by email) adds the keys alerts.arrival and alerts.arrival_pause, and the arrival email in the data of alert.sent and in the notice mail-waiting.
 # extend it in the change that adds a key, a kind or a route (spine AD-6). Ids, codes and kinds
 # listed here are stable once released. Every example value is a placeholder (INV-12).
 
@@ -30,7 +31,7 @@ configuration:
     - "Within a table, keys in the order listed below; arrays keep their configured order."
     - "Every optional key with a default is written with its effective value, so [store], [snapshot] and [journal] are always written."
     - "Optional keys without default (label on input and destination, marker, staging, file_mode, file_group, expect_taken_within, subfolder, address, smtp.user) are omitted when unset."
-    - "E10: [smtp] is omitted when there is no mail server, and [alerts] while it holds only defaults, so that a configuration written before E10 keeps its text. alerts.kinds is written in the order of its allowed values, each kind once."
+    - "E10: [smtp] is omitted when there is no mail server, and [alerts] while it holds only defaults, so that a configuration written before E10 keeps its text. alerts.kinds is written in the order of its allowed values, each kind once. alerts.arrival and alerts.arrival_pause, which came after the first [alerts], are each written only with another value than their default, so that a table written before them keeps its text."
     - "Route actions are inline tables, one per line, inside a multi-line array."
     - "No comments. An export starts with no header; the file name carries the revision number."
   id_rule:
@@ -81,7 +82,9 @@ configuration:
       keys:
         kinds:    { type: array of strings, required: false, default: [route_not_completed, undo_incomplete, snapshot_failed, copy_not_taken], allowed: [route_not_completed, undo_incomplete, snapshot_failed, copy_not_taken, correction_needed, routing_overdue, purge_failed], req: E10-REQ-10, note: "the kinds of incident that send an email; a set: order and repetition mean nothing. The settings in force when an incident opens decide for it" }
         language: { type: string, required: false, default: en, allowed: [en, fr], req: E10-REQ-08 }
-        later: "S2 and S3 of E10 add the arrival email with its pause, and the days and time of the digest"
+        arrival:       { type: boolean, required: false, default: true, req: E10-REQ-19, note: "whether an email tells that new documents wait; it needs [smtp]. The documents that arrive while it is false, or without a mail server, are never announced" }
+        arrival_pause: { type: integer, required: false, default: 60, range: "1..=10080", unit: minutes, req: E10-REQ-21, note: "the least time between two arrival emails; what arrives meanwhile is announced by one email at its end (E10-REQ-22)" }
+        later: "S3 of E10 adds the days and time of the digest"
     destination:
       kind: array of tables
       keys:
@@ -372,10 +375,11 @@ journal:
       actor: "system:startup"
       data: { snapshot_at: str, held: int }
     alert.sent:
-      when: the mail server accepts an email (E10-REQ-17, OKR-4); the same transaction sets outbox.sent_at
+      when: the mail server accepts an email (E10-REQ-17, OKR-4); the same transaction sets outbox.sent_at, or arrivals.sent_at for an arrival email
       actor: "system:alerts"
-      refs: [document_id, routing_id]   # those of the incident, when it has any
+      refs: [document_id, routing_id]   # those of the incident, when it has any; none for an arrival email
       data: { email: "incident", incident_id: str, kind: "the kind of the incident" }
+      data_arrival: { email: "arrival", count: "int, how many documents waited when the email left: the number that it told (E10-REQ-20)" }
       note: "no event for a failed attempt, a test email, or a change of the mail password; the event holds no address and no name (INV-12, INV-14)"
   reserved_names:
     note: "Names only; the owning epic settles data and may rename before first use."

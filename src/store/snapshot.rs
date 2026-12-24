@@ -231,7 +231,7 @@ impl Store {
             json!({"snapshot_at": snapshot_at, "held": held}),
         )?;
         // The emails that waited at the time of the snapshot may have left since.
-        mail::drop_waiting(&transaction)?;
+        mail::drop_waiting(&transaction, &at)?;
         transaction.execute("DELETE FROM meta WHERE key = ?1", [MARK])?;
         transaction.commit()?;
         tracing::info!(held, "started from a snapshot");

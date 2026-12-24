@@ -60,6 +60,8 @@ impl Fields {
             fields.set(KINDS, kind);
         }
         fields.set("alerts.language", config.alerts.language.code());
+        fields.set("alerts.arrival", config.alerts.arrival);
+        fields.set("alerts.arrival_pause", config.alerts.arrival_pause);
         fields
     }
 
