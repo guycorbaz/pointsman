@@ -3,7 +3,7 @@ id: 3
 type: story
 title: "A digest states what waits"
 parent: epic-alerts
-covers: [E10-REQ-24, E10-REQ-25, E10-REQ-26, E10-REQ-27, E10-REQ-28, E10-REQ-29, E10-REQ-30]
+covers: [E10-REQ-24, E10-REQ-25, E10-REQ-26, E10-REQ-27, E10-REQ-28, E10-REQ-29, E10-REQ-30, E10-REQ-35]
 okrs: []
 invariants: [INV-13, INV-14]
 context:
@@ -21,7 +21,7 @@ risk: low
 
 ## Description
 
-On the days and at the hour that the administrator chose, one email states, per kind, how many documents, files and incidents wait, and says so when nothing waits.
+On the days and at the hour that the administrator chose, one email states, per kind, how many documents, files and incidents wait, and says so when nothing waits. It goes out through the mail server and the sending of S1.
 
 ## Requirements
 
@@ -39,7 +39,10 @@ On the days and at the hour that the administrator chose, one email states, per 
 **Pages**
 
 - **Link:** WHERE the address of Pointsman is set, the digest shall hold a link to the overview (E10-REQ-32, built in S1).
+- **One digest waits:** WHILE a digest waits for the mail server, Pointsman shall not add a second one.
+- **First start:** WHEN Pointsman first starts with a digest setting, Pointsman shall send no digest for a time before that start.
 - **Two languages:** The web UI shall show every new text in English and in French, with the help of each new setting.
+- **Settings documented:** `docs/configuration.md` shall state the same facts as the help of each new setting.
 
 ## Invariants & Boundaries
 
@@ -51,11 +54,13 @@ On the days and at the hour that the administrator chose, one email states, per 
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E10-REQ-24, 30 | Choose days and an hour in the configurator and by import; choose no day | Same values in both forms; without a day, no digest | Automated test, browser |
+| E10-REQ-24, 30, 35 | Choose days and an hour in the configurator and by import; choose no day | Same values in both forms; without a day, no digest | Automated test, browser |
 | E10-REQ-25 | A chosen day reaches the hour; another day does | One digest; none | Automated test |
 | E10-REQ-26, 28 | Waiting and held documents, files not taken, open incidents | Counts per kind equal to the overview; no name, no age | Automated test |
 | E10-REQ-27 | Nothing waits | A digest that says so | Automated test |
 | E10-REQ-29 | Stopped over two digest times | One digest after the start | Automated test |
+| One digest waits, first start | Mail server down over two digest times; first start after the upgrade | One digest once the server is back; none for the past | Automated test |
+| Two languages, settings documented | Open each new page in English and in French; read `docs/configuration.md` | Every text and help in both languages; each new setting described | Automated test, reading |
 
 Verify: Choose today and the next minute: the digest arrives, with the counts that the overview shows and no name or age. Empty the queues and repeat: the digest says that nothing waits. Stop Pointsman over two digest times and start it: one digest arrives.
 
@@ -65,6 +70,7 @@ Verify: Choose today and the next minute: the digest arrives, with the counts th
 - architecture — _bmad-output/initiative-pointsman-v1/arch-spine-pointsman/arch-spine-pointsman.md, sections AD-3, AD-5, AD-16
 - architecture — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/arch-epic-first-switch/contract.yaml, sections `reserved_keys`, `journal`
 - design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/EXPERIENCE.md#settings
+- design — _bmad-output/initiative-pointsman-v1/tickets/epic-first-switch/ux-epic-first-switch/DESIGN.md
 
 ## Notes
 

@@ -43,7 +43,7 @@ The administrator learns by email of a failed route and of new documents to tria
 
 ### Mail server
 
-- **E10-REQ-01 — Mail settings in both forms:** The configurator and the TOML file shall carry the mail server, its port, its security (TLS or STARTTLS), the user name, the sender and the recipient.
+- **E10-REQ-01 — Mail settings in both forms:** The configurator and the TOML file shall carry the mail server with its port and security, the user name, the sender and the recipient.
 - **E10-REQ-02 — Password kept apart:** Pointsman shall keep the mail password out of every configuration revision and every export.
 - **E10-REQ-03 — Password entered:** The web UI shall let the administrator set, replace or remove the mail password without showing the stored one.
 - **E10-REQ-04 — Test email:** WHEN the administrator asks for a test email, Pointsman shall send one to the recipient.
@@ -98,15 +98,15 @@ The administrator learns by email of a failed route and of new documents to tria
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | A failed route reaches the administrator by email | E10-REQ-01, E10-REQ-02, E10-REQ-03, E10-REQ-04, E10-REQ-05, E10-REQ-06, E10-REQ-07, E10-REQ-08, E10-REQ-09, E10-REQ-10, E10-REQ-11, E10-REQ-12, E10-REQ-13, E10-REQ-14, E10-REQ-15, E10-REQ-16, E10-REQ-17, E10-REQ-18, E10-REQ-31, E10-REQ-32, E10-REQ-33, E10-REQ-34 | INV-12, INV-13, INV-14 | OKR-4 |
-| **S2** | New documents to triage are announced by email | E10-REQ-19, E10-REQ-20, E10-REQ-21, E10-REQ-22, E10-REQ-23 | INV-13, INV-14 | — |
-| **S3** | A digest states what waits | E10-REQ-24, E10-REQ-25, E10-REQ-26, E10-REQ-27, E10-REQ-28, E10-REQ-29, E10-REQ-30 | INV-13, INV-14 | — |
+| **S1** | A failed route reaches the administrator by email | E10-REQ-01, E10-REQ-02, E10-REQ-03, E10-REQ-04, E10-REQ-05, E10-REQ-06, E10-REQ-07, E10-REQ-08, E10-REQ-09, E10-REQ-10, E10-REQ-11, E10-REQ-12, E10-REQ-13, E10-REQ-14, E10-REQ-15, E10-REQ-16, E10-REQ-17, E10-REQ-18, E10-REQ-30, E10-REQ-31, E10-REQ-32, E10-REQ-33, E10-REQ-34, E10-REQ-36, E10-REQ-37, E10-REQ-38 | INV-12, INV-13, INV-14 | OKR-4 |
+| **S2** | New documents to triage are announced by email | E10-REQ-19, E10-REQ-20, E10-REQ-21, E10-REQ-22, E10-REQ-23, E10-REQ-30 | INV-13, INV-14 | — |
+| **S3** | A digest states what waits | E10-REQ-24, E10-REQ-25, E10-REQ-26, E10-REQ-27, E10-REQ-28, E10-REQ-29, E10-REQ-30, E10-REQ-35 | INV-13, INV-14 | — |
 
 ## Done when
 
 - A failed route while nobody watches reaches the administrator by email within the OKR-4 band.
 - A captured incident email, arrival email and digest name no document and carry no age (INV-14), and nothing else leaves the local network (INV-13).
-- One email goes out per incident, not one per scan cycle; the days and the hour of the digest are configurable.
+- One email goes out per incident, not one per scan cycle; the days and the time of the digest are configurable.
 - With the address of Pointsman set, the link of an email opens the page that shows what the email reports.
 - The exported configuration and the journal hold no mail password (INV-12).
 - A mail server that is down delays the emails and loses none.
@@ -146,5 +146,8 @@ The administrator learns by email of a failed route and of new documents to tria
 - Decision (2026-12-24): the administrator confirms one digest after a stop, for all the missed times (E10-REQ-29).
 - Decision (2026-12-24): a held document counts as waiting, and a document that returns after an undo is not new.
 - Assumption: no epic PRD, UX or architecture run for E10; the initiative PRD, the spine (AD-3, AD-5, AD-16) and E02's settings form settle the behaviour, and each story's plan settles its screens and its migration.
-- Assumption: the hour of the digest is read in the time zone of the nightly snapshot.
-- Assumption: S1 amends the spine in the same change: the recipient is a setting until E06 (AD-5, AD-16), and the mail builder also takes the count of an arrival email.
+- Assumption: the time of the digest is read in the time zone of the nightly snapshot.
+- Assumption: Pointsman sends no email without encryption; the security is TLS or STARTTLS (E10-REQ-01).
+- Assumption: an arrival email goes out at the end of an intake cycle, so that a scanned batch taken in one cycle is announced once (E10-REQ-20).
+- Assumption: several stories carry E10-REQ-30, each for its own settings.
+- Assumption: S1 amends the spine in the same change: the recipient is a setting until E06 (AD-5, AD-16), and the mail builder also takes the count of an arrival email. S1 also sets the shape of `[smtp]`, of `[alerts]` and of the event `alert.sent` in `contract.yaml`.
