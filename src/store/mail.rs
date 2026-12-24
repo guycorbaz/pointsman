@@ -87,9 +87,11 @@ pub struct MailBacklog {
 /// An arrival email to send now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DueArrival {
-    /// When the documents were counted, as stored: the documents taken until then are
-    /// announced once the email left.
+    /// When the documents were counted, as stored: a cycle that ended later keeps its note.
     pub at: String,
+    /// The id of the last event of the journal when they were counted: the mark of what
+    /// the email announces.
+    pub last: Option<String>,
     /// How many documents wait, the older ones included: all that the email tells.
     pub waiting: u64,
 }
@@ -248,13 +250,12 @@ impl Store {
     /// the arrival email on later, or setting a mail server, announces none of them.
     pub fn note_arrival(&self, announces: bool) -> Result<(), Error> {
         let database = self.database();
-        let at = now();
         if announces {
             database
                 .connection
-                .execute("UPDATE arrivals SET noted_at = ?1", [&at])?;
+                .execute("UPDATE arrivals SET noted_at = ?1", [now()])?;
         } else {
-            drop_arrival(&database.connection, &at)?;
+            drop_arrival(&database.connection)?;
         }
         Ok(())
     }
@@ -277,9 +278,9 @@ impl Store {
     pub fn due_arrival(&self, pause: Option<i64>) -> Result<Option<DueArrival>, Error> {
         let mut database = self.database();
         let transaction = write(&mut database.connection)?;
-        type State = (Option<String>, Option<String>, String);
-        let (noted_at, sent_at, announced_until): State = transaction.query_row(
-            "SELECT noted_at, sent_at, announced_until FROM arrivals",
+        type State = (Option<String>, Option<String>, Option<String>);
+        let (noted_at, sent_at, announced_after): State = transaction.query_row(
+            "SELECT noted_at, sent_at, announced_after FROM arrivals",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
@@ -289,7 +290,7 @@ impl Store {
         let now = clock();
         let at = stored_time(now);
         let Some(pause) = pause else {
-            drop_arrival(&transaction, &at)?;
+            drop_arrival(&transaction)?;
             transaction.commit()?;
             return Ok(None);
         };
@@ -299,22 +300,31 @@ impl Store {
         if last.is_some_and(|last| now < last + SignedDuration::from_mins(pause)) {
             return Ok(None);
         }
+        // By the ids of the events, which follow the order of the writes and never repeat:
+        // two times can be equal, and the id of a document is made before its copy.
         let (new, waiting): (i64, i64) = transaction.query_row(
             &format!(
-                "SELECT COUNT(*) FILTER (WHERE taken_at > ?1), COUNT(*) FROM documents
-                 WHERE state IN {IN_QUEUE}"
+                "SELECT COUNT(*) FILTER (WHERE EXISTS (
+                     SELECT 1 FROM journal_events AS taken
+                     WHERE taken.document_id = documents.id AND taken.kind = 'document.taken'
+                       AND (?1 IS NULL OR taken.id > ?1))),
+                     COUNT(*)
+                 FROM documents WHERE state IN {IN_QUEUE}"
             ),
-            [&announced_until],
+            [&announced_after],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         if new == 0 {
             // They were all routed or discarded meanwhile: nothing is left to tell.
-            drop_arrival(&transaction, &at)?;
+            drop_arrival(&transaction)?;
             transaction.commit()?;
             return Ok(None);
         }
+        let last =
+            transaction.query_row("SELECT MAX(id) FROM journal_events", [], |row| row.get(0))?;
         Ok(Some(DueArrival {
             at,
+            last,
             waiting: waiting.unsigned_abs(),
         }))
     }
@@ -329,10 +339,10 @@ impl Store {
         let at = now();
         // A cycle that ended after the count keeps its note: its documents may be new still.
         let recorded = transaction.execute(
-            "UPDATE arrivals SET sent_at = ?1, announced_until = ?2, last_failure = NULL,
-                 failed_at = NULL, noted_at = CASE WHEN noted_at > ?2 THEN noted_at END
+            "UPDATE arrivals SET sent_at = ?1, announced_after = ?3, last_failure = NULL,
+                 failed_at = NULL, noted_at = CASE WHEN noted_at >= ?2 THEN noted_at END
              WHERE noted_at IS NOT NULL",
-            [&at, &arrival.at],
+            params![at, arrival.at, arrival.last],
         )?;
         if recorded == 0 {
             return Ok(false);
@@ -403,18 +413,18 @@ pub(super) fn cancel(transaction: &Transaction, incident_id: &str) -> rusqlite::
 
 /// Drops every email that waits: the mail server left the configuration, or the database
 /// comes from a snapshot and its emails may have left already.
-pub(super) fn drop_waiting(transaction: &Transaction, at: &str) -> rusqlite::Result<()> {
+pub(super) fn drop_waiting(transaction: &Transaction) -> rusqlite::Result<()> {
     transaction.execute("DELETE FROM outbox WHERE sent_at IS NULL", [])?;
-    drop_arrival(transaction, at)
+    drop_arrival(transaction)
 }
 
-/// Drops the arrival email that may be due: the documents taken until `at` are never
+/// Drops the arrival email that may be due: the documents taken so far are never
 /// announced. The time of the last arrival email stays, and so does the pause.
-pub(super) fn drop_arrival(connection: &rusqlite::Connection, at: &str) -> rusqlite::Result<()> {
+pub(super) fn drop_arrival(connection: &rusqlite::Connection) -> rusqlite::Result<()> {
     connection.execute(
-        "UPDATE arrivals SET noted_at = NULL, announced_until = ?1, last_failure = NULL,
-             failed_at = NULL",
-        [at],
+        "UPDATE arrivals SET noted_at = NULL, last_failure = NULL, failed_at = NULL,
+             announced_after = (SELECT MAX(id) FROM journal_events)",
+        [],
     )?;
     Ok(())
 }

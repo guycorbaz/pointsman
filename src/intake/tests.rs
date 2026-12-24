@@ -1572,7 +1572,10 @@ fn a_cycle_that_took_documents_notes_their_arrival_once_at_its_end() {
     let noted = |world: &World| world.query::<Option<String>>("SELECT noted_at FROM arrivals");
     // How many documents an arrival email would still announce.
     let new = |world: &World| -> i64 {
-        world.query("SELECT COUNT(*) FROM documents, arrivals WHERE taken_at > announced_until")[0]
+        world.query(
+            "SELECT COUNT(*) FROM documents, arrivals WHERE EXISTS (SELECT 1 FROM journal_events AS taken WHERE taken.document_id = documents.id AND taken.kind = 'document.taken' 
+             AND (announced_after IS NULL OR taken.id > announced_after))",
+        )[0]
     };
     // Without a mail server nothing is noted, and what was taken is never announced.
     world.drop_file("a", "a");

@@ -631,22 +631,27 @@ fn the_documents_that_waited_before_the_upgrade_are_never_announced() {
     drop(database);
 
     let store = Store::open(folder.path()).unwrap();
-    type State = (Option<String>, Option<String>, String, Option<String>);
-    let (noted_at, sent_at, announced_until, last_failure): State = raw(folder.path())
+    type State = (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let (noted_at, sent_at, announced_after, last_failure): State = raw(folder.path())
         .query_row(
-            "SELECT noted_at, sent_at, announced_until, last_failure FROM arrivals",
+            "SELECT noted_at, sent_at, announced_after, last_failure FROM arrivals",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .unwrap();
     assert_eq!((noted_at, sent_at, last_failure), (None, None, None));
-    // Written as every stored time, so that the two compare as texts.
-    let time: Timestamp = announced_until.parse().unwrap();
-    assert_eq!(stored_time(time), announced_until);
+    // The mark is the last document of before: none is past it.
+    assert!(announced_after.is_some());
     assert_eq!(
         count_where(
             folder.path(),
-            "documents, arrivals WHERE taken_at > announced_until"
+            "documents, arrivals, journal_events AS taken
+             WHERE taken.document_id = documents.id AND taken.id > announced_after"
         ),
         0
     );

@@ -107,6 +107,8 @@ context:
 
 ## Review Triage Log
 
+After pass 1, CI (2026-12-24): `the_documents_that_waited_before_the_upgrade_are_never_announced` failed once on GitHub. "New" was decided by comparing times to the millisecond, and a document taken in the millisecond of a mark fell on the wrong side. Verdict medium, route patch: the mark is now the id of the last event of the journal (`arrivals.announced_after`), and a document is new when its event `document.taken` comes after it; the ids of the events follow the order of the writes and never repeat. Migration 0011, not yet released, was changed for it. Where the notes above and the tasks say `announced_until` or "announced until", read this mark.
+
 Pass 1 (quick, 2026-12-24): 0 high, 1 medium, 5 low, 1 false, 0 maybe-false.
 
 | # | Finding | Verdict | Route | Evidence |

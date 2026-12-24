@@ -536,7 +536,10 @@ async fn an_email_about_a_document_names_nothing_that_a_person_named() {
     assert_eq!(app.count("SELECT COUNT(*) FROM outbox"), 1);
 
     server.set(Mode::RefuseMessage);
-    // Tests that run beside this one, without a log, may have turned these lines off.
+    // A first refusal makes every line of the task known. Tests that run beside this one,
+    // without a log, may have turned these lines off as they met them first: once they
+    // are all known, they are turned on again for the log of this test.
+    app.send_emails();
     tracing::callsite::rebuild_interest_cache();
     app.send_emails();
     server.set(Mode::Accept);
