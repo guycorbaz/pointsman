@@ -10,6 +10,7 @@ mod configurator;
 mod discard;
 mod folders;
 mod incidents;
+mod mail;
 mod moves;
 mod retention;
 mod routing;

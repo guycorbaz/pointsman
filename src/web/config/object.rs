@@ -6,14 +6,14 @@ use std::sync::Arc;
 
 use axum::Extension;
 use axum::extract::rejection::FormRejection;
-use axum::extract::{Form, FromRequestParts, Path, RawQuery};
+use axum::extract::{Form, FromRequestParts, Path, Query, RawQuery};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Redirect, Response};
 
 use super::form::{EXISTING, ObjectForm, Report, Target, link_to_object};
 use super::{
-    Administrator, CONFIRM_PURGE, FindingLink, Outcome, Unconfirmed, config_page, editable,
+    Administrator, CONFIRM_PURGE, FindingLink, Outcome, Unconfirmed, config_page, editable, mail,
     message, page_with_form, ready,
 };
 use crate::auth::ConfigActor;
@@ -42,18 +42,31 @@ pub async fn open(
     } else {
         Target::Object(kind, id)
     };
-    show_form(language, context, target)
+    show_form(language, context, target, Outcome::None)
+}
+
+#[derive(serde::Deserialize)]
+pub struct SettingsQuery {
+    /// What a change of the mail password or a test email led to.
+    notice: Option<String>,
 }
 
 pub async fn open_settings(
     language: Language,
     _: Administrator,
     Extension(context): Extension<Arc<Context>>,
+    Query(SettingsQuery { notice }): Query<SettingsQuery>,
 ) -> Response {
-    show_form(language, context, Target::Settings)
+    let outcome = notice.map_or(Outcome::None, |notice| mail::outcome(language, &notice));
+    show_form(language, context, Target::Settings, outcome)
 }
 
-fn show_form(language: Language, context: Arc<Context>, target: Target) -> Response {
+fn show_form(
+    language: Language,
+    context: Arc<Context>,
+    target: Target,
+    outcome: Outcome,
+) -> Response {
     let page = Page::new(language, context);
     let form = match editable(&page.context) {
         None => return Redirect::to("/config").into_response(),
@@ -63,7 +76,7 @@ fn show_form(language: Language, context: Arc<Context>, target: Target) -> Respo
         }),
     };
     match form {
-        Some(form) => page_with_form(StatusCode::OK, page, Outcome::None, Some(form), None),
+        Some(form) => page_with_form(StatusCode::OK, page, outcome, Some(form), None),
         None => not_found(page),
     }
 }

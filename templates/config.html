@@ -143,6 +143,9 @@
       <div class="section-content">
         {% if let Some(form) = form %}
         {% include "config_form.html" %}
+        {% if form.is_settings() %}
+        {% include "config_mail.html" %}
+        {% endif %}
         {% endif %}
         {% for section in sections %}
         {% if section.is_shown %}

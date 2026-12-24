@@ -17,6 +17,34 @@ Nothing to do: the snapshot is on from the start. Section~\ref{sec:settings} cha
   \item When a snapshot fails, every page says so until the next one succeeds.
 \end{itemize}
 
+\section{Emails about incidents}
+\label{sec:emails}
+
+\concept
+Pointsman can send one email when an incident opens (section~\ref{sec:incidents}). The email tells the kind of the incident and names no document. Without a mail server, Pointsman sends no email.
+
+\howto
+\begin{steps}
+  \item Open \ui{Configuration} and click \ui{Change the settings}.
+  \item Fill in \ui{Name of the mail server}, \ui{Sender address} and \ui{Recipient address}.
+  \item Under \ui{Incidents that send an email}, tick the kinds that you want.
+  \item Click \ui{Save}.
+  \item If the mail server asks for one, type the \ui{New password}.
+  \item Click \ui{Set or replace the password}.
+  \item Click \ui{Send a test email} and read the answer of the page.
+\end{steps}
+
+\rules
+\begin{itemize}
+  \item Each incident sends one email, never a second one. An incident that was open before sends none.
+  \item The connection is always encrypted, and Pointsman checks the certificate of the mail server. It refuses a certificate that the server signed itself.
+  \item No page shows the password, and no export holds it. The database and the snapshot hold it, unencrypted.
+  \item When the mail server refuses or does not answer, the email waits. Pointsman tries again every minute, and every page says why.
+  \item An incident that closes before its email left sends nothing.
+  \item With \ui{Address of Pointsman} filled in, the email links to the incidents page.
+  \item The file \filepath{docs/configuration.md} of the project describes every setting.
+\end{itemize}
+
 \section{Your own backup}
 \label{sec:backup}
 

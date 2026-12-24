@@ -69,3 +69,14 @@ restore-held-notice =
         [one] { $count } document est retenu après une restauration. Il doit être vérifié avant l'envoi.
        *[other] { $count } documents sont retenus après une restauration. Chacun doit être vérifié avant l'envoi.
     }
+mail-waiting =
+    { $count ->
+        [one] 1 courriel attend d'être envoyé : { $reason }. Pointsman réessaie chaque minute.
+       *[other] { $count } courriels attendent d'être envoyés : { $reason }. Pointsman réessaie chaque minute.
+    }
+mail-failure-no-answer = le serveur de messagerie n'a pas répondu à temps
+mail-failure-connection-refused = Pointsman n'a pas pu se connecter au serveur de messagerie
+mail-failure-encryption-refused = la connexion n'a pas pu être chiffrée, ou le certificat du serveur de messagerie n'a pas été accepté
+mail-failure-sign-in-refused = le serveur de messagerie a refusé le nom d'utilisateur ou le mot de passe, ou aucun mot de passe n'est enregistré
+mail-failure-message-refused = le serveur de messagerie a refusé l'expéditeur, le destinataire ou le courriel
+mail-failure-other = erreur interne

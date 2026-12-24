@@ -2,6 +2,7 @@
 
 mod form;
 mod import;
+mod mail;
 mod object;
 mod sections;
 
@@ -26,6 +27,7 @@ use crate::i18n::Language;
 use form::{Control, ObjectForm};
 use import::ValidImport;
 pub use import::{CONFIRM_LIMIT, check_import, confirm_import};
+pub use mail::{send_test, set_password};
 pub use object::{add, change, leave, open, open_settings, remove, save_settings, shift};
 use sections::Section;
 

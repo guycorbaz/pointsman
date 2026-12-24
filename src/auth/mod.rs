@@ -38,6 +38,11 @@ impl Actor {
         Self::system("watch")
     }
 
+    /// The task that sends the emails.
+    pub fn alerts() -> Self {
+        Self::system("alerts")
+    }
+
     /// What Pointsman does before it serves anything.
     pub fn startup() -> Self {
         Self::system("startup")

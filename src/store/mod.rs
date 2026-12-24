@@ -10,6 +10,7 @@ mod ids;
 mod incidents;
 mod journal;
 mod late;
+mod mail;
 mod migrations;
 mod moves;
 mod retention;
@@ -45,6 +46,7 @@ pub use incidents::{Incident, IncidentKind, SettledAs, Settling};
 use journal::Event;
 pub use journal::Pause;
 pub use late::LateCopy;
+pub use mail::{MailBacklog, MailFailure, MailPassword};
 pub use moves::Moving;
 pub use retention::{Future, Original, Purge, PurgeEnd, Purged, Rule};
 pub use routings::{
@@ -366,6 +368,10 @@ impl Store {
             if config.retention().is_none() {
                 let kind = IncidentKind::PurgeFailed;
                 incidents::close_about_itself(&transaction, ids, at, actor.actor(), kind)?;
+            }
+            // Without a mail server nothing can leave, and nothing waits for the next one.
+            if config.smtp.is_none() {
+                mail::drop_waiting(&transaction)?;
             }
         }
         transaction.commit()?;

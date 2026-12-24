@@ -25,7 +25,7 @@ impl App {
         active.map_or(0, |active| active.number)
     }
 
-    fn toml(&self) -> String {
+    pub fn toml(&self) -> String {
         self.store.active().unwrap().unwrap().toml.clone()
     }
 
@@ -1235,8 +1235,17 @@ async fn every_form_has_its_words_in_both_languages_and_runs_no_inline_code() {
         contains_all(&page, &[french, "<html lang=\"fr\">"]);
         let page = app.get_in(uri, "de").await.body;
         contains_all(&page, &["<html lang=\"en\">"]);
+        // Nothing is loaded from elsewhere, and nothing is sent elsewhere. The help of the
+        // address of Pointsman may name an address: it is a text.
         for text in [
-            "style=", "<style", "hx-on", "onclick", "http://", "https://",
+            "style=",
+            "<style",
+            "hx-on",
+            "onclick",
+            "=\"http://",
+            "=\"https://",
+            "=\"//",
+            "url(",
         ] {
             assert!(!page.contains(text), "{uri}: {text}");
         }

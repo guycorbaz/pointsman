@@ -451,6 +451,143 @@ fn error_cases() -> Vec<Case> {
             "]\n[[entry]]\nid = \"mail\"\nqueue = \"inbox\"\nlabel = \"Mail\"\ndescription = \"Opens the mail\"\nopens = \"\"",
             &[("text.empty", 26, "entry[1].opens")],
         ),
+        // ---- the emails ----
+        case(
+            1,
+            "schema = 1\naddress = \"ftp://pointsman.example.org\"",
+            &[("address.invalid", 2, "address")],
+        ),
+        case(
+            1,
+            "schema = 1\naddress = \"pointsman.example.org\"",
+            &[("address.invalid", 2, "address")],
+        ),
+        case(
+            1,
+            "schema = 1\naddress = \"https://\"",
+            &[("address.invalid", 2, "address")],
+        ),
+        case(
+            1,
+            "schema = 1\naddress = \"https://pointsman.example.org/?page=1\"",
+            &[("address.invalid", 2, "address")],
+        ),
+        case(
+            1,
+            "schema = 1\naddress = \"https://pointsman.example.org/a b\"",
+            &[("address.invalid", 2, "address")],
+        ),
+        case(
+            1,
+            "schema = 1\naddress = \"https://someone:secret@pointsman.example.org\"",
+            &[("address.credentials", 2, "address")],
+        ),
+        case(
+            1,
+            "schema = 1\naddress = \"someone@pointsman.example.org\"",
+            &[("address.credentials", 2, "address")],
+        ),
+        case(
+            1,
+            "schema = 1\naddress = \"https:/someone:secret@pointsman.example.org\"",
+            &[("address.credentials", 2, "address")],
+        ),
+        case(
+            1,
+            "schema = 1\naddress = \"\"",
+            &[("text.empty", 2, "address")],
+        ),
+        case(
+            1,
+            "schema = 1\naddress = 8080",
+            &[("value.type", 2, "address")],
+        ),
+        case(
+            1,
+            "schema = 1\nsmtp = \"mail\"",
+            &[("value.type", 2, "smtp")],
+        ),
+        case(
+            1,
+            "schema = 1\n[smtp]\nhost = \"mail.example.org\"",
+            &[
+                ("key.missing", 2, "smtp.recipient"),
+                ("key.missing", 2, "smtp.sender"),
+            ],
+        ),
+        case(
+            1,
+            "schema = 1\n[smtp]\nsender = \"pointsman@example.org\"\nrecipient = \"admin@example.org\"",
+            &[("key.missing", 2, "smtp.host")],
+        ),
+        case(
+            1,
+            "schema = 1\n[smtp]\nsender = \"pointsman@example.org\"\nrecipient = \"admin@example.org\"\nhost = \"mail.example.org:587\"",
+            &[("host.invalid", 5, "smtp.host")],
+        ),
+        case(
+            1,
+            "schema = 1\n[smtp]\nsender = \"pointsman@example.org\"\nrecipient = \"admin@example.org\"\nhost = \"smtp://mail.example.org\"",
+            &[("host.invalid", 5, "smtp.host")],
+        ),
+        case(
+            1,
+            "schema = 1\n[smtp]\nsender = \"pointsman@example.org\"\nrecipient = \"admin@example.org\"\nhost = \"\"",
+            &[("text.empty", 5, "smtp.host")],
+        ),
+        case(
+            1,
+            "schema = 1\n[smtp]\nhost = \"mail.example.org\"\nrecipient = \"admin@example.org\"\nsender = \"Pointsman <pointsman@example.org>\"",
+            &[("email.invalid", 5, "smtp.sender")],
+        ),
+        case(
+            1,
+            "schema = 1\n[smtp]\nhost = \"mail.example.org\"\nsender = \"pointsman@example.org\"\nrecipient = \"admin@example.org, other@example.org\"",
+            &[("email.invalid", 5, "smtp.recipient")],
+        ),
+        case(
+            1,
+            "schema = 1\n[smtp]\nhost = \"mail.example.org\"\nsender = \"pointsman@example.org\"\nrecipient = \"admin@example.org\"\nport = 0",
+            &[("number.range", 6, "smtp.port")],
+        ),
+        case(
+            1,
+            "schema = 1\n[smtp]\nhost = \"mail.example.org\"\nsender = \"pointsman@example.org\"\nrecipient = \"admin@example.org\"\nsecurity = \"none\"",
+            &[("value.allowed", 6, "smtp.security")],
+        ),
+        case(
+            1,
+            "schema = 1\n[smtp]\nhost = \"mail.example.org\"\nsender = \"pointsman@example.org\"\nrecipient = \"admin@example.org\"\nuser = \"\"",
+            &[("text.empty", 6, "smtp.user")],
+        ),
+        case(
+            1,
+            "schema = 1\n[smtp]\nhost = \"mail.example.org\"\nsender = \"pointsman@example.org\"\nrecipient = \"admin@example.org\"\npassword = \"secret\"",
+            &[("key.unknown", 6, "smtp.password")],
+        ),
+        case(
+            1,
+            "schema = 1\n[alerts]\nkinds = [\"snapshot_failed\", \"all\", 3]",
+            &[
+                ("value.allowed", 3, "alerts.kinds[1]"),
+                ("value.type", 3, "alerts.kinds[2]"),
+            ],
+        ),
+        case(
+            1,
+            "schema = 1\n[alerts]\nkinds = \"snapshot_failed\"",
+            &[("value.type", 3, "alerts.kinds")],
+        ),
+        case(
+            1,
+            "schema = 1\n[alerts]\nlanguage = \"de\"",
+            &[("value.allowed", 3, "alerts.language")],
+        ),
+        case(
+            1,
+            "schema = 1\n[alerts]\ndigest = true",
+            &[("key.unknown", 3, "alerts.digest")],
+        ),
         // A malformed step or table does not shift the place of the next ones.
         case(
             18,
@@ -750,6 +887,136 @@ fn the_canonical_text_of_the_smallest_configuration_holds_the_defaults() {
     );
 }
 
+/// A configuration written before the emails existed stays valid and keeps its text; the
+/// mail server and what differs from the defaults are written, in one fixed form.
+#[test]
+fn the_mail_settings_are_written_only_when_they_are_set() {
+    let plain = parse(VALID).unwrap().config;
+    assert_eq!(plain.address, None);
+    assert_eq!(plain.smtp, None);
+    assert_eq!(plain.alerts, AlertSettings::default());
+    assert_eq!(
+        plain.alerts.kinds,
+        [
+            "route_not_completed",
+            "undo_incomplete",
+            "snapshot_failed",
+            "copy_not_taken"
+        ]
+    );
+    assert_eq!(plain.alerts.language, Language::English);
+    let text = to_canonical_toml(&plain);
+    for absent in ["address", "smtp", "alerts"] {
+        assert!(!text.contains(absent), "{absent}");
+    }
+    // The defaults, written out, are not written again.
+    let written = format!(
+        "{VALID}[alerts]\nlanguage = \"en\"\nkinds = [\"copy_not_taken\", \"snapshot_failed\", \
+         \"undo_incomplete\", \"route_not_completed\", \"snapshot_failed\"]\n"
+    );
+    assert_eq!(to_canonical_toml(&parse(&written).unwrap().config), text);
+
+    let full = with_line(
+        1,
+        "schema = 1\naddress = \" https://pointsman.example.org:8443/pointsman \"\n\
+         [alerts]\nlanguage = \"fr\"\nkinds = [\"purge_failed\", \"route_not_completed\"]\n\
+         [smtp]\nrecipient = \" admin@example.org \"\nsender = \"pointsman@example.org\"\n\
+         host = \" mail.example.org \"",
+    );
+    let config = parse(&full).unwrap().config;
+    assert_eq!(
+        config.address.as_deref(),
+        Some("https://pointsman.example.org:8443/pointsman")
+    );
+    assert_eq!(config.alerts.kinds, ["route_not_completed", "purge_failed"]);
+    assert!(config.alerts.sends("purge_failed") && !config.alerts.sends("snapshot_failed"));
+    assert_eq!(config.alerts.language, Language::French);
+    let smtp = config.smtp.clone().unwrap();
+    assert_eq!((smtp.host.as_str(), smtp.port), ("mail.example.org", 587));
+    assert_eq!(smtp.security, Security::Starttls);
+    assert_eq!(smtp.user, None);
+    assert_eq!(smtp.recipient, "admin@example.org");
+    let canonical = to_canonical_toml(&config);
+    assert!(
+        canonical.starts_with(
+            "schema = 1\naddress = \"https://pointsman.example.org:8443/pointsman\"\n\n[store]\n"
+        ),
+        "{canonical}"
+    );
+    assert!(
+        canonical.contains(
+            "\n[journal]\nretention_days = 365\n\n[smtp]\nhost = \"mail.example.org\"\n\
+             port = 587\nsecurity = \"starttls\"\nsender = \"pointsman@example.org\"\n\
+             recipient = \"admin@example.org\"\n\n[alerts]\n\
+             kinds = [\"route_not_completed\", \"purge_failed\"]\nlanguage = \"fr\"\n\n\
+             [[destination]]\n"
+        ),
+        "{canonical}"
+    );
+    assert_eq!(parse(&canonical).unwrap().config, config);
+
+    // No kind at all is a choice, and stays one.
+    let none = parse("schema = 1\nalerts.kinds = []").unwrap().config;
+    assert!(none.alerts.kinds.is_empty());
+    let canonical = to_canonical_toml(&none);
+    assert!(canonical.ends_with("\n[alerts]\nkinds = []\nlanguage = \"en\"\n"));
+    assert_eq!(parse(&canonical).unwrap().config, none);
+
+    for (text, user, security, port) in [
+        (
+            "user = \" mailer \"\nsecurity = \"tls\"\nport = 465",
+            Some("mailer"),
+            Security::Tls,
+            465,
+        ),
+        ("host = \"2001:db8::25\"", None, Security::Starttls, 587),
+        (
+            "host = \"192.0.2.25\"\nport = 65535",
+            None,
+            Security::Starttls,
+            65535,
+        ),
+    ] {
+        let text = format!(
+            "schema = 1\n[smtp]\nhost = \"mail.example.org\"\nsender = \"a@example.org\"\n\
+             recipient = \"b@example.org\"\n{text}"
+        );
+        // The later key of a pair wins nowhere: a host given twice is a syntax error.
+        let text = match text.matches("host =").count() {
+            2 => text.replacen("host = \"mail.example.org\"\n", "", 1),
+            _ => text,
+        };
+        let smtp = parse(&text).unwrap().config.smtp.unwrap();
+        assert_eq!(smtp.user.as_deref(), user, "{text}");
+        assert_eq!((smtp.security, smtp.port), (security, port), "{text}");
+    }
+    for address in [
+        "http://nas.example.org:8080",
+        "https://pointsman.example.org/",
+        "HTTPS://Pointsman.Example.Org",
+        "http://[2001:db8::1]:8080/pointsman",
+    ] {
+        let text = format!("schema = 1\naddress = \"{address}\"");
+        assert_eq!(
+            parse(&text).unwrap().config.address.as_deref(),
+            Some(address)
+        );
+    }
+}
+
+/// The store names the kinds of incident; the configuration must know each of them.
+#[test]
+fn every_kind_of_incident_can_send_an_email() {
+    let mut known: Vec<&str> = crate::store::IncidentKind::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect();
+    let mut listed = INCIDENT_KINDS.to_vec();
+    known.sort_unstable();
+    listed.sort_unstable();
+    assert_eq!(listed, known);
+}
+
 #[test]
 fn the_canonical_text_gives_the_same_configuration_again() {
     let full = r#"schema = 1
@@ -890,6 +1157,19 @@ fn the_codes_and_english_messages_are_those_of_the_contract() {
             let has_next = sentences.any(|it| it.starts_with(char::is_uppercase));
             assert!(has_next, "no next step: {text}");
         }
+    }
+}
+
+/// An address that holds a password is refused without being repeated.
+#[test]
+fn a_secret_in_the_address_is_not_quoted() {
+    let text = "schema = 1\naddress = \"https://someone:hunter2@pointsman.example.org\"";
+    let findings = parse(text).unwrap_err();
+    assert_eq!(findings.len(), 1);
+    assert!(findings[0].args.is_empty(), "{findings:?}");
+    for language in [Language::English, Language::French] {
+        let message = language.text_with(&findings[0].message_key(), findings[0].message_args());
+        assert!(!message.contains("hunter2") && !message.contains("someone"));
     }
 }
 

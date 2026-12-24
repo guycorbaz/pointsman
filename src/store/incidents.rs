@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::history::reason_spot;
 use super::ids::IdGenerator;
 use super::journal::{Event, record};
+use super::mail;
 use super::routings::{CopyState, Delivered, Spot, states};
 use super::{Database, Error, Store, now, write};
 use crate::auth::{Actor, PersonActor};
@@ -28,6 +29,19 @@ states!(IncidentKind {
     SnapshotFailed "snapshot_failed",
     PurgeFailed "purge_failed",
 });
+
+impl IncidentKind {
+    #[cfg(test)]
+    pub const ALL: [Self; 7] = [
+        Self::CorrectionNeeded,
+        Self::UndoIncomplete,
+        Self::RouteNotCompleted,
+        Self::RoutingOverdue,
+        Self::CopyNotTaken,
+        Self::SnapshotFailed,
+        Self::PurgeFailed,
+    ];
+}
 
 states!(
     /// What a person says of a copy that stayed downstream.
@@ -227,7 +241,8 @@ impl Store {
 }
 
 /// Opens an incident, unless the same one is open or, about a copy, was answered by a
-/// person. One that Pointsman closed by itself opens again.
+/// person. One that Pointsman closed by itself opens again. Its email, when it sends one, is
+/// written here, so that no incident opens without it.
 pub(super) fn open(
     transaction: &Transaction,
     ids: &mut IdGenerator,
@@ -263,6 +278,7 @@ pub(super) fn open(
             at
         ],
     )?;
+    mail::enqueue(transaction, ids, at, &id, kind)?;
     let mut data = json!({
         "incident_id": id,
         "kind": kind.as_str(),
@@ -378,6 +394,7 @@ pub(super) fn close(
              WHERE id = ?1",
             params![id, at, actor.kind().as_str(), actor.id(), answer],
         )?;
+        mail::cancel(transaction, &id)?;
         let event = Event {
             kind: "incident.resolved",
             document_id: document_id.as_deref(),

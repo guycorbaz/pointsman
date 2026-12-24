@@ -1,10 +1,10 @@
 ---
 title: "Pointsman v1 — Architecture Spine"
 template: arch-spine
-version: 1.9.0
+version: 1.10.0
 status: final
 created: "2026-12-11"
-updated: "2026-12-14"
+updated: "2026-12-24"
 sources:
   - _bmad-output/initiative-pointsman-v1/initiative-pointsman-v1.md
   - _bmad-output/initiative-pointsman-v1/prd-pointsman/prd-pointsman.md
@@ -60,6 +60,8 @@ Stakes: launch. Pointsman runs in a household and must also run in an SME (initi
 **Revision 1.8.0 (2026-12-14)** records what the first story of E04 builds: an entry that opens another queue, with its key (AD-6), the move and the way back (AD-10), their rows and the purge (AD-13), the claim, the triage time and the next document (AD-15), the rights on both queues (AD-37) and the person (AD-38).
 
 **Revision 1.9.0 (2026-12-14)** records what the second story of E04 builds: a destination where a person chooses a folder for each document, with its keys in place of `[[option_list]]` (AD-6); the subfolder and what the executor checks first (AD-11); the recovery (AD-12); the rows (AD-13); the reading of the folders (AD-15); the marker and the late copies (AD-34); the place of a copy, which is the destination and the chosen folder together (AD-35). The review of that story added, on the same day: nothing else inside such a destination (AD-6), a copy that nothing tells of (AD-12), one file that is two copies (AD-35) and the words for files that stay (AD-34). A second review changed what an answer about a lost copy is worth (AD-12), the comparison of two copies, and what happens when a removal and a routing meet on one file (AD-35).
+
+**Revision 1.10.0 (2026-12-24)** records what the first story of E10 builds: the mail server, the kinds that send an email and the address of Pointsman as settings, with the recipient among them until E06 brings users, and the password in a table of its own that the snapshot keeps (AD-5); the outbox row decided at the opening of the incident, cancelled at its closing and dropped by a restore, the count in what the mail builder takes, and the closed list of failures (AD-16); the TLS library behind `lettre` (stack).
 
 OKR bounds every AD is checked against:
 
@@ -210,6 +212,8 @@ Telemetry hooks for the OKRs, all read from the database (no external telemetry,
 - **Rule:** WHEN a new Pointsman version changes the configuration schema, Pointsman converts the active revision into a new revision at start, with actor `system`. Older revisions stay readable as text.
 - **Rule:** IF the active revision is invalid at start, THEN Pointsman starts, takes no file, routes nothing, and shows the errors to the administrator.
 - **Rule:** the configuration holds no secret and no user. The SMTP password lives in a separate database table, entered in the web UI (E10), and never appears in a revision or an export. Users live in the database (AD-14).
+- **Rule (2026-12-24, E10):** `[smtp]` (host, port, security, user, sender, recipient), `[alerts]` (kinds, language) and the top-level `address` are optional and have defaults or none, so `schema` stays 1 and a revision written before them keeps its text. Until E06 brings users, the one recipient is a setting of `[smtp]`: an address in a revision, which is no secret. The password is stored as text in the table `mail_password`, set and removed on the settings page without a revision and without an event; the nightly snapshot keeps it, as the database does (administrator, 2026-12-24), so a snapshot file holds it in clear text.
+- **Rule (2026-12-24, E10):** a revision without `[smtp]` drops the outbox rows that wait, in the transaction that activates it.
 - **Why:** the web UI is the normal way to configure (E05, OKR-5). Whole revisions keep the history, allow a rollback, tie each routing to its configuration, and let an epic add a setting without a migration. Comments give way to `description` fields.
 
 ### AD-20 — A web configurator from E02; TOML is the exchange format
@@ -415,6 +419,10 @@ stateDiagram-v2
 - **Prevents:** an alert email that names a document; an email lost when SMTP is down.
 - **Rule:** opening an incident writes an outbox row in the same transaction. The `alerts` task sends pending rows and retries every minute.
 - **Rule:** the mail builder takes only a struct of kinds and counts. That struct has no field that can hold a name, path or content.
+- **Rule (2026-12-24, E10):** the struct holds a kind, a count, a language and the optional address of Pointsman, which is a setting. A link leads to the incidents page or to the overview and holds no identifier.
+- **Rule (2026-12-24, E10):** the row is written only when the active revision of that transaction has a mail server and lists the kind; an incident opened before, or while its kind was off, never gets one. Closing an incident deletes its unsent row in the closing transaction; a restore deletes every unsent row (AD-42). One row per incident (`UNIQUE`), deleted with it.
+- **Rule (2026-12-24, E10):** the task holds no lock of the database while it talks to the mail server, and every exchange has a time limit of 30 s. It stops a pass at the first failure and waits a minute. A failure is recorded as one of a closed list (`no_answer`, `connection_refused`, `encryption_refused`, `sign_in_refused`, `message_refused`, `other`); the words of the server go nowhere. An accepted email sets `sent_at` and writes `alert.sent` in one transaction. A stop between the acceptance and that transaction can send an email twice.
+- **Rule (2026-12-24, E10; INV-13):** the connection is encrypted before a name, a password or an email is sent (TLS, or STARTTLS that the server must offer), and the certificate is checked against the authorities of the system. No setting skips either (administrator, 2026-12-24).
 - **Rule:** the mailer sends one email per incident and one digest per configured period; it never sends one per scan cycle.
 - **Rule (WF-I6):** the digest carries, per kind, the count of waiting documents and the count of files present but not taken in inputs. It carries no age (OQ-18, decided 2026-12-12): INV-14 stays as written, and the age of the oldest waiting document shows on the overview only.
 - **Check:** retry every minute keeps incident-to-email under 15 minutes while SMTP answers, inside OKR-4 Good (< 1 h).
@@ -586,7 +594,7 @@ Versions read from crates.io, GitHub and static.rust-lang.org on 2026-12-11.
 | globset | 0.4.22 | Input ignore patterns (E02), exclusion patterns (E04) |
 | unicode-normalization | 0.1.26 | Search in the names of folders without accents (E04) |
 | rustix | 1.1.6, feature `fs` | `access(W_OK)`, `renameat2` with `RENAME_NOREPLACE`, `posix_fadvise` (from E02; function names from memory, checked by S3) |
-| lettre | 0.11.26, rustls | SMTP (E10) |
+| lettre | 0.11.26, rustls with aws-lc-rs and the certificates of the system (2026-12-24: rustls 0.23 deprecates its ring provider) | SMTP (E10) |
 | argon2 | 0.6.0 | Password hashing (E06) |
 | tracing | 0.1.44 | Logs |
 | tempfile | 3.27.0, dev only | Temporary folders and database in fault tests |

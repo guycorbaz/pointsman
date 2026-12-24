@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::documents::RESTORED;
 use super::incidents::{self, IncidentKind, Subject};
 use super::journal::{Event, record};
+use super::mail;
 use super::{DATABASE_FILE, Database, Error, Store, now, stored_time, write};
 use crate::auth::Actor;
 
@@ -74,7 +75,8 @@ pub struct SnapshotHistory {
 
 impl Store {
     /// Writes a consistent copy of the database to a new file, marks it with this time,
-    /// and returns the document files it refers to. Other work on the database goes on
+    /// and returns the document files it refers to. The copy holds everything, also the
+    /// password of the mail server, so that a restore needs nothing more. Other work on the database goes on
     /// meanwhile. The copy is a single file, not yet synced.
     pub fn copy_database(&self, target: &Path, at: Timestamp) -> Result<Vec<StoredFile>, Error> {
         let source = Connection::open_with_flags(
@@ -228,6 +230,8 @@ impl Store {
             None,
             json!({"snapshot_at": snapshot_at, "held": held}),
         )?;
+        // The emails that waited at the time of the snapshot may have left since.
+        mail::drop_waiting(&transaction)?;
         transaction.execute("DELETE FROM meta WHERE key = ?1", [MARK])?;
         transaction.commit()?;
         tracing::info!(held, "started from a snapshot");

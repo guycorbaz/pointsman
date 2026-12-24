@@ -135,6 +135,60 @@ at the time that `at` gives, and when the snapshot was skipped or failed.
 | --- | --- | --- |
 | `retention_days` | `365` | For how many days the [journal](journal.md) and the history are kept, 7 to 36500, and at least as long as the `retention_days` of `[store]`. It counts only with `purge` |
 
+### `address`
+
+A key at the top of the file, before the first table. Without it, the emails hold no link.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `address` | none | The address under which people open Pointsman in a browser, for example `"https://pointsman.example.org"`. It starts with `http://` or `https://` and names a host, in at most 200 characters, without a space, a question mark or a hash |
+
+With it, the email about an incident links to the incidents page, and a test email to the
+overview. A link names no document and no incident. The address must hold no user name and no
+password, because every email shows it. Leave it out if the address itself should stay inside
+your network.
+
+### `[smtp]`
+
+The mail server that takes the emails of Pointsman. It is the only server that Pointsman
+ever connects to. Without this table, Pointsman sends no email.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `host` | required | Name or IP address of the mail server, alone: no port and no slash |
+| `port` | `587` | Port on which the server takes emails from programs, 1 to 65535 |
+| `security` | `"starttls"` | `starttls`: the connection starts in clear and is encrypted before Pointsman sends a name, a password or an email. `tls`: it is encrypted from the first byte, usually on port 465 |
+| `user` | none | Name of the account that signs in. Leave it out when the server asks for no sign-in |
+| `sender` | required | The address that shows as the sender of every email. Many servers accept only the address of the account that signs in |
+| `recipient` | required | The one address that receives every email |
+
+- **Always encrypted.** There is no value of `security` without encryption. When the server
+  offers none, Pointsman sends nothing.
+- **The certificate is always checked**, against the authorities that the system knows. No
+  setting trusts another certificate: a server with a certificate that it signed itself is
+  refused.
+- **The password is not in the configuration.** You set, replace or remove it under the
+  settings form of the page, and no page shows it afterwards. No export, no revision and no
+  journal event holds it. It lies in the database, unencrypted, and therefore also in the
+  nightly [snapshot](backup-and-restore.md#what-your-backup-must-do). After an import on another
+  Pointsman, set it again there.
+- **A test email** can be sent from the same page, with the saved settings. The page then
+  tells whether the mail server accepted it, or why not. A test email that fails opens no
+  incident.
+- When you remove this table, the emails that still wait are dropped. They are not sent when
+  you add it again.
+
+### `[alerts]`
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `kinds` | `["route_not_completed", "undo_incomplete", "snapshot_failed", "copy_not_taken"]` | The kinds of incident that send an email. The other kinds are `correction_needed`, `routing_overdue` and `purge_failed`. An empty list sends none |
+| `language` | `"en"` | Language of the emails, `en` or `fr`. The pages follow each browser; an email has none to follow |
+
+The table is written in an export only when it differs from these defaults.
+
+[Emails about incidents](#emails-about-incidents) tells when an email leaves.
+
 ### `[[destination]]`
 
 A folder that receives copies. Pointsman never creates it. It may also hold folders from
@@ -387,6 +441,30 @@ A destination without `expect_taken_within` is not looked at.
 The delay needs a marker file. An unmounted share shows an empty folder, and without a
 marker Pointsman would believe that every copy was taken. A configuration with a delay and no
 `marker` is refused (`expect_taken_within.needs_marker`).
+
+## Emails about incidents
+
+With a mail server in `[smtp]`, Pointsman sends one email when an incident of a kind listed
+in `[alerts]` opens.
+
+- **One email for each incident**, never a second one, however long the incident stays open.
+- **The settings at the opening decide.** An incident that was open before you set the mail
+  server, or before you added its kind, sends nothing. An email that already waits still
+  leaves when you remove its kind.
+- **An email names nothing.** It tells the kind of the incident, in the language of
+  `[alerts]`, and links to the incidents page when `address` is set. It holds no name of a
+  document, a queue, a folder or a destination, and no identifier. The incidents page tells the
+  rest.
+- **An email waits until the server takes it.** When the mail server does not answer or
+  refuses, Pointsman tries again every minute, also after a restart. Meanwhile every page
+  tells how many emails wait, and why: the server did not answer in time, the connection was
+  refused, the encryption or the certificate was refused, the sign-in was refused, or the
+  server refused the sender, the recipient or the email. Routing goes on as usual.
+- **An incident that closes before its email left sends nothing.**
+- The [journal](journal.md#alertsent) tells when each email left.
+
+Pointsman does not know whether an email reached its mailbox: it knows that the mail server
+accepted it. Send a test email after each change of the mail server.
 
 ## How long things are kept
 

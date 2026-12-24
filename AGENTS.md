@@ -3,7 +3,7 @@
 
 ## pointsman
 
-Watches an inbox folder and routes each incoming file through configurable routes (copy to one or more destinations, then remove the source), with a web UI so it can be used from several places, packaged as a Docker container. Rust. Early development, in use: intake, verified routing, queues opened by entries, folders chosen from the disk, undo, discard, incidents and retention (off by default) work; login and alerts do not exist yet. Planning artifacts live in `_bmad-output/`.
+Watches an inbox folder and routes each incoming file through configurable routes (copy to one or more destinations, then remove the source), with a web UI so it can be used from several places, packaged as a Docker container. Rust. Early development, in use: intake, verified routing, queues opened by entries, folders chosen from the disk, undo, discard, incidents, retention (off by default) and one email for each incident (off without a mail server) work; login, the email about new documents and the digest do not exist yet. Planning artifacts live in `_bmad-output/`.
 
 ## Policy
 

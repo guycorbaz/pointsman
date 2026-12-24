@@ -8,15 +8,19 @@ use toml::de::{DeTable, DeValue};
 use toml::{Spanned, de};
 
 use super::{
-    Action, Checked, Code, Config, Consumer, Destination, Entry, Finding, Input, JournalSettings,
-    Lines, OnNameTaken, Queue, SCHEMA, Severity, SnapshotSettings, StoreSettings, is_folder_name,
-    is_inside,
+    Action, AlertSettings, Checked, Code, Config, Consumer, Destination, Entry, Finding,
+    INCIDENT_KINDS, Input, JournalSettings, LANGUAGES, Lines, OnNameTaken, Queue, SCHEMA, Security,
+    Severity, SmtpSettings, SnapshotSettings, StoreSettings, is_folder_name, is_inside,
 };
 
 const LONGEST_ID: usize = 48;
 const LONGEST_LABEL: usize = 80;
 const LONGEST_DESCRIPTION: usize = 200;
 const LONGEST_PATTERN: usize = 200;
+const LONGEST_ADDRESS: usize = 200;
+/// Of a host name, as the names of the network allow.
+const LONGEST_HOST: usize = 253;
+const LONGEST_USER: usize = 200;
 /// In days.
 const SHORTEST_PERIOD: i64 = 7;
 const LONGEST_PERIOD: i64 = 36_500;
@@ -168,9 +172,12 @@ impl Check<'_> {
             &top,
             &[
                 "schema",
+                "address",
                 "store",
                 "snapshot",
                 "journal",
+                "smtp",
+                "alerts",
                 "destination",
                 "queue",
                 "input",
@@ -180,9 +187,12 @@ impl Check<'_> {
         self.schema(&top);
         let (store, snapshot) = (self.store(&top), self.snapshot(&top));
         Config {
+            address: self.address(&top),
             journal: self.journal(&top, &store),
             store,
             snapshot,
+            smtp: self.smtp(&top),
+            alerts: self.alerts(&top),
             destinations: self.objects(&top, "destination", Self::destination),
             queues: self.objects(&top, "queue", Self::queue),
             inputs: self.objects(&top, "input", Self::input),
@@ -288,6 +298,129 @@ impl Check<'_> {
             }
         };
         SnapshotSettings { enabled, at }
+    }
+
+    /// The address under which people open Pointsman. It goes into every email, so it must
+    /// hold no secret.
+    fn address(&mut self, top: &Table) -> Option<String> {
+        let address = self.filled_string(top, "address")?.trim().to_owned();
+        let (scheme, rest) = address.split_once("://").unwrap_or(("", &address));
+        let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        // Wherever it stands, also in an address that is wrong otherwise.
+        if address.contains('@') {
+            // Not quoted: what stands there may be a password.
+            self.report_key(Code::AddressCredentials, "address", &[]);
+            return None;
+        }
+        let is_web = ["http", "https"]
+            .iter()
+            .any(|known| scheme.eq_ignore_ascii_case(known));
+        let is_plain = |c: char| !c.is_whitespace() && !c.is_control() && !"?#\\".contains(c);
+        if !is_web
+            || host.is_empty()
+            || !address.chars().all(is_plain)
+            || address.chars().count() > LONGEST_ADDRESS
+        {
+            let args = [("address", address.as_str())];
+            self.report_key(Code::AddressInvalid, "address", &args);
+            return None;
+        }
+        Some(address)
+    }
+
+    /// The mail server. Without the table there is none, and Pointsman sends no email.
+    fn smtp(&mut self, top: &Table) -> Option<SmtpSettings> {
+        if !top.values.contains_key("smtp") {
+            return None;
+        }
+        let empty = DeTable::new();
+        let table = self.section(top, "smtp", &empty);
+        if std::ptr::eq(table.values, &empty) {
+            // Not a table: reported.
+            return None;
+        }
+        let known = ["host", "port", "security", "user", "sender", "recipient"];
+        self.known_keys(&table, &known);
+        Some(SmtpSettings {
+            host: self.required(&table, "host", Self::host),
+            port: self.integer(&table, "port", SmtpSettings::PORT, 1, 65_535),
+            security: self.choice(&table, "security", &Security::ALL, Security::Starttls),
+            user: self.line_of_text(&table, "user", LONGEST_USER),
+            sender: self.required(&table, "sender", Self::email),
+            recipient: self.required(&table, "recipient", Self::email),
+        })
+    }
+
+    /// The name or the IP address of a host, alone.
+    fn host(&mut self, table: &Table, key: &str) -> Option<String> {
+        let host = self.filled_string(table, key)?.trim().to_owned();
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || ".-:".contains(c);
+        // One colon would be a port; an IPv6 address has more.
+        let has_port = host.matches(':').count() == 1;
+        if host.len() > LONGEST_HOST || !host.chars().all(is_plain) || has_port {
+            let args = [("host", host.as_str())];
+            self.report_key(Code::HostInvalid, &table.key_path(key), &args);
+        }
+        Some(host)
+    }
+
+    /// One email address, without a name beside it.
+    fn email(&mut self, table: &Table, key: &str) -> Option<String> {
+        let address = self.filled_string(table, key)?.trim().to_owned();
+        if address.parse::<lettre::Address>().is_err() {
+            let args = [("key", key), ("value", address.as_str())];
+            self.report_key(Code::EmailInvalid, &table.key_path(key), &args);
+        }
+        Some(address)
+    }
+
+    /// What sends an email. The kinds are a set: their order and a repeated one mean nothing.
+    fn alerts(&mut self, top: &Table) -> AlertSettings {
+        let empty = DeTable::new();
+        let table = self.section(top, "alerts", &empty);
+        self.known_keys(&table, &["kinds", "language"]);
+        let default = AlertSettings::default();
+        let kinds = match self.kinds(&table) {
+            None => default.kinds,
+            Some(chosen) => INCIDENT_KINDS
+                .into_iter()
+                .filter(|kind| chosen.iter().any(|it| it == kind))
+                .collect(),
+        };
+        AlertSettings {
+            kinds,
+            language: self.choice(&table, "language", &LANGUAGES, default.language),
+        }
+    }
+
+    fn kinds(&mut self, table: &Table) -> Option<Vec<String>> {
+        let (key, path) = ("kinds", table.key_path("kinds"));
+        let items = match self.value(table, key)?.get_ref() {
+            DeValue::Array(items) => items,
+            _ => {
+                self.wrong_type(&path, key, "strings");
+                return None;
+            }
+        };
+        let mut kinds = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            let path = format!("{path}[{index}]");
+            let line = self.index.line(item.span().start);
+            match item.get_ref() {
+                DeValue::String(kind) if INCIDENT_KINDS.contains(&kind.as_ref()) => {
+                    kinds.push(kind.clone().into_owned());
+                }
+                DeValue::String(_) => {
+                    let args = [("key", key), ("allowed", &INCIDENT_KINDS.join(", "))];
+                    self.report(Code::ValueAllowed, &path, line, &args);
+                }
+                _ => {
+                    let args = [("key", key), ("expected", "strings")];
+                    self.report(Code::ValueType, &path, line, &args);
+                }
+            }
+        }
+        Some(kinds)
     }
 
     fn destination(&mut self, table: &Table) -> Destination {
